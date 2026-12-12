@@ -1,0 +1,281 @@
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+
+namespace NetworkLedger;
+
+sealed class ViewPreferences
+{
+    public bool SystemTheme {get;set;}=true;
+    public bool Dark {get;set;}
+    public int Scope {get;set;}
+    public bool Columns {get;set;}
+    public List<string> Searches {get;set;}=new();
+    public double[] Widths {get;set;}=[1,1,1,1,1,1];
+    public double[] Heights {get;set;}=[1,2.4,3.2];
+}
+
+partial class Dashboard
+{
+    ViewPreferences view=new();
+    string ViewFile=>Path.GetFullPath(Path.Combine(ledger.DirectoryPath,"..","view.json"));
+    string? viewError;
+    bool invalidView,settingTheme;
+    Border[] tiles=[];
+    static readonly string[] titles=["Total usage","Downloaded","Uploaded","Apps used","Live traffic","Top applications"];
+    readonly Dictionary<int,(Window Window,Action<Traffic,List<Entry>> Update)> widgets=new();
+    bool Docked(int i)=>!widgets.ContainsKey(i);
+    void InitializeView()
+    {
+        try
+        {
+            if(File.Exists(ViewFile))
+            {
+                var saved=JsonSerializer.Deserialize<ViewPreferences>(File.ReadAllText(ViewFile));
+                if(saved is not {Scope:>=0 and <=2,Widths.Length:6,Heights.Length:3,Searches.Count:<=30} || saved.Searches.Any(string.IsNullOrWhiteSpace) ||
+                    saved.Widths.Concat(saved.Heights).Any(n=>!double.IsFinite(n)||n<=0||n>100000))
+                    throw new InvalidDataException("Invalid dashboard settings.");
+                view=saved;
+            }
+        }
+        catch(Exception e){invalidView=true;viewError="Check view.json. "+e.Message;}
+        ApplyTheme();
+        foreach(var name in new[]{"All traffic","Internet","Local"})
+        {
+            int index=Scopes.Children.Count;
+            var button=new Button{Content=name,Padding=new Thickness(13,5,13,5),Margin=new Thickness(0,0,4,0)};
+            button.Click+=(_,_)=>ScopeBox.SelectedIndex=index;
+            Scopes.Children.Add(button);
+        }
+        UpdateScopeButtons();
+        tiles=Cards.Children.OfType<Border>().ToArray();
+        for(int i=0;i<tiles.Length;i++)
+        {
+            var tile=tiles[i];
+            var content=(StackPanel)tile.Child;
+            tile.Child=null;
+            tile.Margin=new Thickness(0);
+            tile.Padding=new Thickness(12,8,8,8);
+            var grid=new Grid();
+            tile.Child=grid;
+            grid.Children.Add(new Viewbox{StretchDirection=StretchDirection.DownOnly,HorizontalAlignment=HorizontalAlignment.Left,
+                VerticalAlignment=VerticalAlignment.Center,Child=content,Margin=new Thickness(0,0,20,0)});
+            var button=new Button{Style=(Style)FindResource("Flat"),Padding=new Thickness(4),Tag=i,ToolTip="Detach "+titles[i],
+                HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,
+                Content=new TextBlock{Style=(Style)FindResource("Glyph"),Text="\uE8A7",FontSize=14}};
+            button.Click+=DetachClick;
+            grid.Children.Add(button);
+            Cards.ColumnDefinitions.Add(new());
+            Grid.SetColumn(tile,2*i);
+            if(i==3) continue;
+            Cards.ColumnDefinitions.Add(new());
+            var bar=new GridSplitter{ResizeDirection=GridResizeDirection.Columns,Style=(Style)FindResource("ResizeBar")};
+            bar.DragCompleted+=SaveLayout;
+            Grid.SetColumn(bar,2*i+1);
+            Cards.Children.Add(bar);
+        }
+    }
+    void SaveView()
+    {
+        if(invalidView) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(ViewFile)!);
+            File.WriteAllText(ViewFile+".tmp",JsonSerializer.Serialize(view));
+            File.Move(ViewFile+".tmp",ViewFile,true);
+            viewError=null;
+        }
+        catch(Exception e){viewError="Could not save dashboard settings. "+e.Message;}
+    }
+    void UpdateScopeButtons()
+    {
+        for(int i=0;i<3;i++)
+        {
+            var button=(Button)Scopes.Children[i];
+            button.SetResourceReference(BackgroundProperty,i==view.Scope?"NavSelected":"PanelFill");
+            button.SetResourceReference(ForegroundProperty,i==view.Scope?"Blue":"Ink");
+            button.SetResourceReference(BorderBrushProperty,i==view.Scope?"Blue":"CardEdge");
+            button.FontWeight=i==view.Scope?FontWeights.SemiBold:FontWeights.Normal;
+        }
+    }
+    void SelectTheme(object sender,SelectionChangedEventArgs e)
+    {
+        if(settingTheme || !ready || ThemeChoice.SelectedIndex<0) return;
+        view.Dark=ThemeChoice.SelectedIndex==1;
+        view.SystemTheme=false;
+        ApplyTheme();SaveView();
+    }
+    void FollowTheme(object sender,RoutedEventArgs e)
+    {
+        view.Dark=Appearance.Dark;
+        view.SystemTheme=FollowSystem.IsChecked==true;
+        ApplyTheme();SaveView();
+    }
+    void ApplyTheme()
+    {
+        settingTheme=true;
+        bool dark=view.SystemTheme?Appearance.SystemDark:view.Dark;
+#pragma warning disable WPF0001
+        Application.Current.ThemeMode=view.SystemTheme?ThemeMode.System:dark?ThemeMode.Dark:ThemeMode.Light;
+#pragma warning restore WPF0001
+        Appearance.Apply(Application.Current,dark);
+        FollowSystem.IsChecked=view.SystemTheme;
+        ThemeChoice.SelectedIndex=dark?1:0;
+        settingTheme=false;
+        if(!ready) return;
+        UpdateBackdrop();Graph.InvalidateVisual();
+        foreach(var item in widgets.Values) Appearance.Backdrop(item.Window,2);
+        rows.Clear();Refresh();
+    }
+    void ShowPanels()
+    {
+        Cards.Visibility=ShowIf(History || Home && widgets.Keys.Count(i=>i<4)<4);
+        ChartPanel.Visibility=ShowIf(History || Home && Docked(4));
+        TablePanel.Visibility=ShowIf(UsagePage && (!Home || Docked(5)));
+    }
+    static GridLength Stars(double weight)=>new(weight,GridUnitType.Star);
+    void ArrangeBoard()
+    {
+        ShowPanels();
+        bool chart=ChartPanel.Visibility==Visibility.Visible,table=TablePanel.Visibility==Visibility.Visible;
+        bool cards=Cards.Visibility==Visibility.Visible;
+        bool side=Home && view.Columns && chart && table;
+        LayoutButton.Visibility=DetachChart.Visibility=DetachTable.Visibility=ShowIf(Home);
+        CardSplit.Visibility=ShowIf(Home && cards && (chart || table));
+        StackSplit.Visibility=ShowIf(Home && !side && chart && table);
+        SideSplit.Visibility=ShowIf(side);
+        ChartLegend.Visibility=ShowIf(!side);
+        ChartTitle.TextTrimming=TextTrimming.CharacterEllipsis;
+        var columns=Board.ColumnDefinitions;
+        columns[0].MinWidth=side?305:0;
+        columns[0].Width=Stars(side?view.Widths[4]:1);
+        columns[1].Width=new(side?12:0);
+        columns[2].MinWidth=side?320:0;
+        columns[2].Width=side?Stars(view.Widths[5]):new(0);
+        Grid.SetColumn(TablePanel,side?2:0);
+        Grid.SetRow(TablePanel,side || Home && !chart?2:4);
+        var lines=Board.RowDefinitions;
+        lines[0].MinHeight=cards?82:0;
+        lines[0].Height=Home && cards?Stars(view.Heights[0]):GridLength.Auto;
+        lines[2].MinHeight=Home && (chart||table)?155:0;
+        lines[2].Height=Home && (chart||table)?Stars(chart?view.Heights[1]:view.Heights[2]):GridLength.Auto;
+        lines[4].MinHeight=Home && table && chart && !side?136:0;
+        lines[4].Height=Home && (side || !chart || !table)?new(0):Stars(view.Heights[2]);
+        Cards.Margin=ChartPanel.Margin=new Thickness(0,0,0,History?12:0);
+        var order=Enumerable.Range(0,4).OrderBy(i=>Home && !Docked(i)).ToArray();
+        for(int slot=0;slot<4;slot++)
+        {
+            int i=order[slot];
+            Grid.SetColumn(tiles[i],slot*2);
+            bool visible=!Home || Docked(i);
+            tiles[i].Visibility=ShowIf(visible);
+            ((Grid)tiles[i].Child).Children[1].Visibility=ShowIf(Home);
+            var col=Cards.ColumnDefinitions[2*slot];
+            col.MinWidth=visible?134:0;
+            col.Width=visible?Stars(Home?view.Widths[i]:1):new(0);
+            if(slot==3) continue;
+            var splitter=(GridSplitter)Cards.Children[slot+4];
+            bool gap=visible && (!Home || Docked(order[slot+1]));
+            Cards.ColumnDefinitions[2*slot+1].Width=new(gap?12:0);
+            splitter.Visibility=ShowIf(Home && gap);
+        }
+        Fit();
+    }
+    void SaveLayout(object sender,DragCompletedEventArgs e)
+    {
+        if(!Home) return;
+        for(int i=0;i<4;i++)
+            if(Docked(i)) view.Widths[i]=Cards.ColumnDefinitions[Grid.GetColumn(tiles[i])].Width.Value;
+        if(SideSplit.Visibility==Visibility.Visible)
+        {
+            view.Widths[4]=Board.ColumnDefinitions[0].Width.Value;
+            view.Widths[5]=Board.ColumnDefinitions[2].Width.Value;
+        }
+        if(CardSplit.Visibility==Visibility.Visible) view.Heights[0]=Board.RowDefinitions[0].Height.Value;
+        if(Docked(4)) view.Heights[1]=Board.RowDefinitions[2].Height.Value;
+        if(Docked(5) && SideSplit.Visibility!=Visibility.Visible) view.Heights[2]=Board.RowDefinitions[Docked(4)?4:2].Height.Value;
+        SaveView();
+    }
+    void LayoutClick(object sender,RoutedEventArgs e)
+    {
+        var menu=new ContextMenu{PlacementTarget=LayoutButton,Placement=PlacementMode.Bottom};
+        void Option(string label,Action action,bool selected=false)
+        {
+            var item=new MenuItem{Header=label,IsChecked=selected};
+            item.Click+=(_,_)=>{action();ArrangeBoard();SaveView();Refresh();};
+            menu.Items.Add(item);
+        }
+        Option("Stack chart and apps",()=>view.Columns=false,!view.Columns);
+        Option("Side by side",()=>view.Columns=true,view.Columns);
+        foreach(var (i,item) in widgets) Option("Dock "+titles[i],item.Window.Close);
+        Option("Reset dashboard",()=>
+        {
+            foreach(var widget in widgets.Values.ToArray()) widget.Window.Close();
+            var defaults=new ViewPreferences();
+            view.Widths=defaults.Widths;view.Heights=defaults.Heights;view.Columns=false;
+        });
+        menu.IsOpen=true;
+    }
+    void DetachClick(object sender,RoutedEventArgs e)=>Detach(Convert.ToInt32(((Button)sender).Tag));
+    internal Window Detach(int index,Action<Window>? prepare=null)
+    {
+        if(!Docked(index)) return widgets[index].Window;
+        var win=new Window{Title=titles[index]+"  ·  Network Ledger",Width=index<4?280:540,Height=index<4?160:330,
+            MinWidth=index<4?185:360,MinHeight=index<4?125:200,Icon=Icon,WindowStartupLocation=WindowStartupLocation.CenterScreen};
+        var panel=new DockPanel{Margin=new Thickness(12)};
+        win.Content=panel;
+        var toolbar=new DockPanel{Margin=new Thickness(0,0,0,6)};
+        DockPanel.SetDock(toolbar,Dock.Top);panel.Children.Add(toolbar);
+        var pin=new CheckBox{Content="On top",VerticalAlignment=VerticalAlignment.Center};
+        pin.Click+=(_,_)=>win.Topmost=pin.IsChecked==true;
+        DockPanel.SetDock(pin,Dock.Right);toolbar.Children.Add(pin);
+        var label=new TextBlock{VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
+        label.SetResourceReference(ForegroundProperty,"Muted");toolbar.Children.Add(label);
+        Action<Traffic,List<Entry>> render;
+        if(index<4)
+        {
+            var text=new TextBlock{FontWeight=FontWeights.SemiBold};
+            panel.Children.Add(new Viewbox{Child=text});
+            render=(t,list)=>text.Text=index==3?list.Count.ToString("N0"):Usage.Size(index==0?t.Total:index==1?t.Down:t.Up);
+        }
+        else if(index==4)
+        {
+            var graph=new TrafficChart{ClipToBounds=true};
+            panel.Children.Add(graph);
+            render=(_,_)=>{
+                var speed=meter.Latest?.Rate(Scope)??default;
+                label.Text+=$"   ↓ {Usage.Size(speed.Down)}/s   ↑ {Usage.Size(speed.Up)}/s";
+                graph.Live(meter.Samples,Scope,liveIndex switch{1=>300,2=>900,_=>60},lastTick,false);
+            };
+        }
+        else
+        {
+            var grid=new DataGrid{IsReadOnly=true,AutoGenerateColumns=false,CanUserAddRows=false,HeadersVisibility=DataGridHeadersVisibility.Column};
+            foreach(string key in new[]{"Name","Total","Speed"})
+                grid.Columns.Add(new DataGridTextColumn{Header=key=="Speed"?"Live rate":key,Binding=new System.Windows.Data.Binding(key),
+                    Width=key=="Name"?new DataGridLength(1,DataGridLengthUnitType.Star):new DataGridLength(102)});
+            panel.Children.Add(grid);
+            render=(_,list)=>grid.ItemsSource=list.OrderByDescending(x=>x.Bytes.Total).Select(x=>new{x.Name,Total=Usage.Size(x.Bytes.Total),Speed=Usage.Size(x.Rate.Total)+"/s"}).ToList();
+        }
+        widgets[index]=(win,(t,list)=>{label.Text=(string)((Button)Scopes.Children[(int)Scope]).Content;render(t,list);});
+        win.SourceInitialized+=(_,_)=>Appearance.Backdrop(win,2);
+        win.Closed+=(_,_)=>{widgets.Remove(index);if(!closed){ArrangeBoard();Refresh();}};
+        prepare?.Invoke(win);
+        win.Show();ArrangeBoard();Refresh();return win;
+    }
+    void UpdateWidgets()
+    {
+        if(widgets.Count==0 || closed || !ready) return;
+        try
+        {
+            var range=Range();
+            var list=ledger.Read(range.From,range.To).Select(x=>new Entry(x.Key,Traffic.From(x.Value,Scope),meter.Rate(x.Key,Scope),0))
+                .Where(x=>x.Bytes.Total>0).ToList();
+            var total=list.Aggregate(default(Traffic),(sum,x)=>sum+x.Bytes);
+            foreach(var widget in widgets.Values) widget.Update(total,list);
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException){historyError=ex.Message;}
+    }
+}

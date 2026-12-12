@@ -1,0 +1,24 @@
+<Window x:Class="NetworkLedger.VirusTotalDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Submit to VirusTotal" ShowInTaskbar="False"
+ SizeToContent="Height" Width="510" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+ Background="{DynamicResource BaseFill}" Foreground="{DynamicResource Ink}" FontSize="14">
+ <StackPanel Margin="24,20">
+  <TextBlock Text="Submit this file for scanning?" FontSize="19" FontWeight="SemiBold"/>
+  <TextBox x:Name="FilePath" IsReadOnly="True" TextWrapping="Wrap" Margin="0,12" Padding="8"
+   MaxHeight="90" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Executable path"/>
+  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource WarnInk}" FontWeight="SemiBold"
+   Text="VirusTotal may share uploaded files with others. Only submit files you have permission to share. Never upload confidential software or personal data."/>
+  <TextBlock Text="VirusTotal API key" FontWeight="SemiBold" Margin="0,18,0,5"/>
+  <PasswordBox x:Name="ApiKey" PasswordChanged="KeyChanged" AutomationProperties.Name="VirusTotal API key"/>
+  <TextBlock TextWrapping="Wrap" Margin="0,6,0,14" Foreground="{DynamicResource Muted}"
+   Text="Your key is used for this upload only. Without a key, choose Open website to copy the file path and select the file yourself."/>
+  <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,0,0,12" Visibility="Collapsed"/>
+  <DockPanel>
+   <Button x:Name="Web" Content="Open website" Click="OpenWebsite" DockPanel.Dock="Left"/>
+   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+    <Button x:Name="Cancel" Content="Cancel" IsCancel="True" Margin="0,0,8,0"/>
+    <Button x:Name="Upload" Content="Upload file" IsEnabled="False" Click="UploadFile"/>
+   </StackPanel>
+  </DockPanel>
+ </StackPanel>
+</Window>

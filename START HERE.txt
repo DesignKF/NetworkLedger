@@ -1,0 +1,218 @@
+NETWORK LEDGER 3.0  |  Windows x64
+
+Quit older versions from Settings > Quit Network Ledger. Closing the window
+keeps the old version running. Open the Network Ledger 3.0 folder and run
+NetworkLedger.exe. If you received a ZIP, extract the entire folder first.
+Keep the DLLs, amd64 and WinDivert folders next to the program.
+Windows requests administrator access for network events and firewall rules.
+The executable is unsigned. It needs Microsoft .NET 10 Desktop Runtime x64.
+https://dotnet.microsoft.com/en-us/download/dotnet/10.0
+
+Monitoring
+- Pick Light or Dark at the top, or check Follow system. The choice is
+  saved between launches. Settings > Window backdrop
+  offers Mica, Mica Alt and Solid. Windows can fall back to solid color
+  when transparency is off or the desktop does not support Mica.
+- Check for Recording in the sidebar. Use the pause or resume button there.
+  Closing the window leaves the app in the notification area. Double-click
+  its icon to reopen it. Use Settings > Quit Network Ledger to stop it.
+- To record after reboots, install the full app folder under the exact name
+  C:\Program Files\Network Ledger, run that copy, then turn on
+  Settings > Start when I sign in. This creates a Windows sign-in task.
+  Recording starts after sign-in. It cannot recover earlier traffic.
+
+Dashboard and history
+- Drag the handles between panels. Layout switches between stacking the
+  chart and table or resizing them side by side. Each pop-out icon opens
+  a separate resizable widget. Check On top to pin it. Close it to dock
+  again. Widgets continue updating while the main window is hidden.
+  Docked panel proportions and theme are stored in view.json. Widgets
+  start docked on each launch. Layout > Reset dashboard restores defaults.
+- All traffic, Internet and Local switch the chart, totals, app list,
+  history and connections together. The choice persists. Internet is an
+  estimate based on addresses, not a measurement from the ISP.
+- Ctrl+1 through Ctrl+9 open pages in sidebar order, including Settings.
+  Ctrl+F focuses search. Space freezes the live dashboard chart.
+- The cards show the selected dates and network scope. Hover over the live
+  graph to inspect a point. Press Space on Dashboard or use the chart's
+  pause button to freeze the chart and its two rate labels. Press again to
+  catch up. Recording, alerts and the app table continue. The graph animates
+  between measured readings when Windows animation effects are enabled.
+  Live rate combines current download and upload in bytes per second.
+- Select a column heading to sort, then select again to reverse the order.
+  Applications can search by name or path and filter to Active now.
+  The blue bar shows each program's share of the displayed bytes.
+- Right-click an application to open its location, copy its path, search
+  Google by filename, view Windows properties or check its history.
+  File actions are disabled if the executable is unavailable.
+- Check VirusTotal report opens a browser lookup using the file's SHA-256
+  hash. Submit to VirusTotal opens a separate dialog. Open website copies
+  the path for manual selection. For direct upload, enter your VirusTotal
+  API key and choose Upload file. The key is not saved. VirusTotal may share
+  submissions. Only submit files you are authorized to share.
+- Use the clock next to an app to see its daily or monthly totals. Choose
+  Show all apps to return to overall history. Missing days have no records.
+  All recorded and Custom dates support comparisons over multiple years.
+- Export CSV saves the displayed list or history in bytes.
+- Settings > Data alert tracks estimated external downloads plus uploads
+  for the current calendar month. Set a threshold in GiB. Windows can
+  suppress notifications. The alert never blocks traffic. Enter 0 to disable.
+
+Connections
+- Search by path, IP, port, PID or cached name. The filter icon saves a
+  search to view.json. Group by app, IP or port. Select a recent connection
+  for a live chart or check App chart to follow the entire app. Inspect
+  shows the current account, Windows services and package when accessible.
+- The log keeps up to 10,000 recently observed sockets and excludes
+  loopback. A socket can be reused. Active means seen in the last 10 seconds.
+  Save history opts into saving endpoint addresses, ports, paths, process
+  IDs and totals in connections.json. Turning it off deletes the saved log.
+  Export writes individual filtered connections, including in grouped views.
+- Firewall log reads up to 500 recent 5156 and 5157 decisions if Windows
+  already audits them. This does not enable auditing or show every drop.
+- Settings > Update countries downloads the monthly DB-IP Lite country file.
+  IP geolocation by DB-IP.com, licensed under CC BY 4.0. Results are estimates.
+  https://db-ip.com/db/download/ip-to-country-lite
+
+Alerts
+- All four categories are enabled by default under Alerts. Choose Test
+  notification to check desktop delivery. Windows notification settings and
+  Do not disturb may suppress popups. The app groups alerts over 12 seconds
+  and keeps up to 200 recent entries in memory for the current session.
+- First app connection on each network shows only New connection and the
+  executable name. It remembers each path and Windows network profile across
+  restarts. Local traffic and unidentified networks do not trigger it.
+  An app can notify once on each network after upgrading from 2.3 because
+  older versions did not record the network. Moving an executable or
+  recreating a Windows network profile can produce a new notification.
+- For new apps only, leave First internet use by a new app on and uncheck
+  First app connection on each network. Enabling both gives a single notice
+  when the first connection qualifies for both. Muted connections are still
+  remembered. Clearing the list does not reset them. The app stores hashes
+  in known-apps.json and preferences in alert-options.json beside History.
+- Review alerts flag uploads of 100 MiB or more externally in a rolling minute
+  by one source or across this PC, 60 different external addresses reached by
+  one source in a minute, or first external activity from a Temp folder.
+  Change the volume and address thresholds in Alerts. These are indicators
+  to check, not malware verdicts. Review alerts have a five-minute cooldown
+  per source. No traffic is automatically blocked.
+- Alerts > Update threat list downloads HaGeZi TIF Mini domains and TIF IPs
+  from jsDelivr. Refresh regularly. The cached list in threats.txt is used
+  locally. https://github.com/hagezi/dns-blocklists
+- Unusual traffic also checks for possible RDP on TCP/UDP 3389, a gateway
+  MAC change within the current Windows network and session, and Internet
+  rates above 2 MiB/s and five times the recent per-app average after 20
+  samples. A port match does not prove an RDP login. Router replacement
+  and failover can change MACs. DNS cache matches are approximate and may
+  miss private DNS or flag a shared IP. These checks are advisory.
+- Optional Ask prompts offer an app block after a first connection notice.
+  The initial traffic can already have passed. Ask is off by default.
+
+Devices and router access
+- Use only on networks you administer. Select Devices and choose Wi-Fi
+  or Ethernet. Windows may see only some IPv4 clients, including wired
+  clients. The list excludes this PC and its gateway. Reachable reflects
+  Windows neighbor state. Cached and History do not confirm current access.
+  Router means a connected Home Assistant tracker reported the device home.
+- Use Open router to see the router's own client list. To add missing
+  clients, copy rows into Import list. Include a local IPv4 address and a
+  colon- or hyphen-separated MAC on each line. Names and trust are personal
+  labels only. Private addresses can change and vendor names are estimates.
+- Save history opts into recording client MAC and IPv4 addresses, labels,
+  timestamps and up to 80 activity entries per device on this PC under
+  %LOCALAPPDATA%\NetworkLedger\Networks. Turn it off to clear that network's
+  stored records. Device alerts check the selected network every 10 seconds
+  even in the tray. After the initial baseline, an alert can report a newly
+  reachable device or a return after more than three minutes without recent
+  evidence. This is an estimate, not an exact Wi-Fi join time. Device alerts
+  can run without saving device history. Per-network preferences persist
+  only with Save history. Pausing app recording does not stop device alerts.
+- Select a device and use Copy MAC and open router. Check the address in
+  the router's own client list before changing access. Available controls
+  and menu names depend on your router.
+- For in-app pause and resume, a compatible router integration in Home
+  Assistant must expose a per-device access switch. In Devices > Router link,
+  enter your trusted Home Assistant HTTPS URL and a dedicated account token.
+  The login is held in memory only. Router tracker entries are matched by
+  MAC and local IP. Use Link access switch for each client and check whether
+  On allows internet access or blocks it. Never select a power switch, a
+  router-wide switch, or the device you use for administration.
+- The app checks the switch's reported state after a change. This is not a
+  connectivity test. An internet pause may leave a client associated with
+  Wi-Fi. Closing the app or disconnecting the link leaves the switch in its
+  current state. To restore access later, relink it or use the router.
+  No account token, switch mapping or router password is saved to disk.
+
+Traffic rules
+- One rule per executable, Windows user or PC. Set rule in Connections
+  pre-fills the endpoint and ports for the app. Review before saving,
+  especially if replacing an existing rule. Port numbers can be reused.
+- Set daily start and end times in local 24-hour time, including overnight.
+  Equal times apply all day. A positive quota delays enforcement until
+  the threshold is reached that calendar month. App and PC rules without
+  filters count recorded Internet traffic. Filtered and account rules
+  count matching non-loopback bytes from setup in quota-counters.json.
+  Pausing recording also stops counting new usage toward quotas.
+- Domain rules use recent Windows DNS cache entries. Shared addresses
+  can affect unrelated sites. An address outside that cache can escape.
+  For priorities, set an unfiltered PC speed limit and give apps weights.
+  Weighted caps divide that rate among apps with eligible sockets.
+  The PC cap applies to all matching traffic including unweighted apps.
+- Choose Traffic rules > Choose program or the center graph button on an
+  app row. Enter whole KiB/s for each direction. For example 2048 down
+  and 512 up means 2 MiB/s down and 0.5 MiB/s up. Zero means unlimited.
+- Select Block uploads, Block downloads or both. Each block overrides its
+  rate while selected. Uncheck it and save to restore that rate. Blocking
+  uploads can prevent download requests and vice versa. The Firewall lock
+  is a separate, persistent full-program network block.
+- Saving the first rule or a directional block requires confirmation.
+  Version 3 reads limits.json until the first edit. Changes then go to
+  limits-v3.json so older versions retain their own rules. Rules resume
+  on launch. The bundled WinDivert 2.2.2 driver loads on demand.
+  Remove a rule to stop filtering that app. Quitting stops all traffic
+  rules until the next launch. Pausing recording leaves them in effect.
+- These are best-effort limits on TCP and UDP data packets across processes
+  matching an executable path. Port ownership is sampled about every 200 ms
+  with directional blocks or 750 ms for rate limits alone.
+  New or short connections may escape limits. Recently reused ports may be
+  misattributed until the next check. Shared ports and loopback are excluded.
+  Helper executables may need their own rule. Low caps can add latency or
+  packet loss. Received UDP data may still consume upstream internet capacity.
+- Check the saved rule status. If Windows refuses the driver, leave its
+  security settings in place. Edit and save the rule to retry.
+
+Firewall
+- Click the lock beside an app or use Block a program to choose an .exe.
+  Confirm the exact path. This adds inbound and outbound Windows Defender
+  Firewall rules for that executable on local networks and the internet.
+  Helper programs can require separate rules. Unknown paths, executables
+  in the Windows folder and Network Ledger itself are protected.
+- Firewall lists Network Ledger's managed rules, including apps with no
+  recent traffic. Use the open lock to remove a block. Partial means one
+  direction has a rule. No block means no managed block was found.
+  Other rules, disabled profiles or organizational policy can affect access.
+- Blocks persist after quitting or removing Network Ledger. Unblock apps
+  and turn off sign-in startup before removal. The managed rule group in
+  Windows Defender Firewall with Advanced Security is Network Ledger (managed).
+
+Remote management
+- Settings > Manage sessions starts an optional Windows named-pipe session.
+  Use only trusted PCs on a private network with existing Windows sharing.
+  Do not expose SMB to the Internet. The app does not change sharing settings.
+  Set the Windows account to allow. The default is read-only. Enabling rate
+  changes permits editing basic app limits. Advanced rules, system programs
+  and firewall rules stay out of remote editing. Close the session to stop.
+- On the client enter the trusted computer name and verify the session
+  fingerprint using a separate trusted channel. Read snapshot shows today's
+  app paths, totals and limits for up to 2,000 apps. Use . for this PC.
+
+Local data
+- Daily totals are kept indefinitely in %LOCALAPPDATA%\NetworkLedger\History.
+  Use Settings > Open history folder for backups. Version 1 daily files are
+  compatible. Data is saved every 30 seconds and on normal quit.
+  The optional monthly alert uses budget.json beside the History folder.
+- App usage history excludes IPs, websites and packet contents. Traffic represents
+  Windows TCP/UDP events across adapters. VPNs, loopback, kernel activity,
+  private addresses and dropped events can cause differences from ISP totals.
+  Unresolved programs can appear as Windows System or unattributed.
+

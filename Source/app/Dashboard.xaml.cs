@@ -1,0 +1,335 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using System.Diagnostics;
+
+namespace NetworkLedger;
+
+partial class Dashboard : Window
+{
+    readonly Ledger ledger;
+    readonly Meter meter = new();
+    readonly DispatcherTimer timer = new(){Interval=TimeSpan.FromSeconds(1)};
+    readonly Stopwatch clock = new();
+    readonly ObservableCollection<AppRow> rows = new();
+    readonly Dictionary<string,ImageSource?> icons=new(StringComparer.OrdinalIgnoreCase);
+    Dictionary<string,int> blocked = new(StringComparer.OrdinalIgnoreCase);
+    List<Entry> displayed = new();
+    SortedDictionary<DateOnly,Traffic> history = new();
+    Ranking sort = Ranking.Total;
+    bool descending=true,ready,closed,exiting;
+    int liveIndex,historyIndex,ticks;
+    string? focusApp;
+    string? historyError,dateError;
+    DateTime lastTick=DateTime.UtcNow;
+    Scope Scope => (Scope)ScopeBox.SelectedIndex;
+    bool Home => HomeNav.IsChecked==true;
+    bool Apps => AppsNav.IsChecked==true;
+    bool History => HistoryNav.IsChecked==true;
+    bool Rules => RulesNav.IsChecked==true;
+    bool Settings => SettingsNav.IsChecked==true;
+    bool UsagePage => Home || Apps || Rules || History;
+    static Visibility ShowIf(bool value)=>value?Visibility.Visible:Visibility.Collapsed;
+
+    internal Dashboard(Ledger ledger)
+    {
+        this.ledger=ledger;
+        bandwidth=new Bandwidth(ledger.DirectoryPath,ledger);
+        InitializeComponent();
+        InitializeView();
+        IEnumerable<string> prior=[];
+        try{prior=ledger.Read(DateOnly.MinValue,DateOnly.MaxValue).Keys;}
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){historyError=ex.Message;}
+        alerts=new NetworkAlerts(ledger.DirectoryPath,prior);
+        InitializeNotifications();
+        InitializeFlows();
+        PreviewKeyDown+=DashboardKeyDown;
+        SourceInitialized+=(_,_)=>UpdateBackdrop();
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged+=ThemeChanged;
+        Width=Math.Min(Width,SystemParameters.WorkArea.Width-20);
+        Height=Math.Min(Height,SystemParameters.WorkArea.Height-20);
+        RangeBox.ItemsSource=new[]{"Today","Last 7 days","This month","Last month","Last 30 days","Last 90 days","Last 180 days","Last 365 days","All recorded","Custom dates"};
+        ScopeBox.ItemsSource=new[]{"All traffic","External only","Local only"};
+        RangeBox.SelectedIndex=4;
+        ScopeBox.SelectedIndex=view.Scope;
+        DateEnd.SelectedDate=DateTime.Today;
+        DateStart.SelectedDate=DateTime.Today.AddDays(-29);
+        Programs.ItemsSource=rows;
+        SizeChanged+=(_,_)=>Fit();
+        Closing+=(_,e)=>{if(!exiting && !closed){e.Cancel=true;Hide();}};
+        ready=true;
+        HomeNav.IsChecked=true;
+    }
+
+    void ThemeChanged(object sender,Microsoft.Win32.UserPreferenceChangedEventArgs e)
+    {
+        Dispatcher.BeginInvoke(()=>
+        {
+            if(!closed && view.SystemTheme) ApplyTheme();
+        });
+    }
+
+    void Fit()
+    {
+        bool narrow=Home && SideSplit.Visibility==Visibility.Visible;
+        bool small=ActualWidth<1110 || narrow;
+        Programs.Columns[4].Visibility=ShowIf(!Rules);
+        Programs.Columns[5].Visibility=Programs.Columns[6].Visibility=ShowIf(!narrow);
+        Programs.Columns[1].Visibility=Programs.Columns[2].Visibility=ShowIf(!Rules && !narrow);
+        Programs.FontSize=small?12:14;
+        Programs.Columns[0].MinWidth=small?120:143;
+        Programs.Columns[3].Width=small?104:115;
+        Programs.Columns[4].Width=small?99:116;
+        Programs.Columns[6].Width=small?94:108;
+        Programs.Columns[1].Width=small?96:116;
+        Programs.Columns[2].Width=small?86:108;
+        Programs.Columns[5].Width=small?88:112;
+        Graph.Height=Home?double.NaN:Math.Clamp(ActualHeight-700-(CustomDates.IsVisible?48:0)-(Warning.IsVisible?44:0),80,206);
+    }
+
+    void Navigate(object sender,RoutedEventArgs e)
+    {
+        if(!ready) return;
+        ready=false;
+        PageTitle.Text=sender==AlertNav?"Alerts":(string)((RadioButton)sender).Content;
+        AlertPage.Visibility=ShowIf(AlertNav.IsChecked==true);
+        FlowPage.Visibility=ShowIf(FlowNav.IsChecked==true);
+        if(AlertNav.IsChecked==true) ReadAlerts();
+        FreezeButton.Visibility=ShowIf(Home);
+        if(!Home) ResumeChart();
+        if(!History) focusApp=null;
+        if(Home || Rules){sort=Rules?Ranking.App:Ranking.Total;descending=!Rules;}
+        for(int i=1;i<=3;i++) Programs.Columns[i].Visibility=ShowIf(!Rules);
+        Search.Clear();
+        ActiveOnly.IsChecked=false;
+        Filters.Visibility=ShowIf(UsagePage || FlowNav.IsChecked==true);
+        Devices.Visibility=ShowIf(DevicesNav.IsChecked==true);
+        RangeBox.Visibility=ShowIf(!Rules && FlowNav.IsChecked!=true);
+        Scopes.Visibility=ShowIf(!Rules);
+        Preferences.Visibility=ShowIf(Settings);
+        SpeedPage.Visibility=ShowIf(SpeedPageOpen);
+        CapEditor.Visibility=Visibility.Collapsed;
+        ChartPanel.Visibility=Cards.Visibility=ShowIf(Home || History);
+        Tools.Visibility=ShowIf(Apps || Rules);
+        ActiveOnly.Visibility=ShowIf(Apps);
+        RefreshButton.Visibility=ShowIf(Rules);
+        TablePanel.Visibility=ShowIf(UsagePage);
+        Programs.Visibility=ShowIf(!History);
+        DatesGrid.Visibility=ShowIf(History);
+        ViewAll.Visibility=ShowIf(Home);
+        ChartRange.ItemsSource=History?new[]{"Daily","Monthly"}:new[]{"Last minute","Last 5 min","Last 15 min"};
+        ChartRange.SelectedIndex=History?historyIndex:liveIndex;
+        ChartTitle.Text=History?"Usage history":"Live traffic";
+        DatesGrid.Tag=null;
+        if(Rules && firewall!=null) ReadFirewall();
+        if(Settings) UpdateStartup();
+        if(DevicesNav.IsChecked==true) _=Devices.RefreshNetwork();
+        ready=true;
+        ArrangeBoard();
+        Refresh();
+    }
+
+    (DateOnly From,DateOnly To) Range()
+    {
+        var period=(Period)RangeBox.SelectedIndex;
+        if(period==Period.Custom && (!DateStart.SelectedDate.HasValue || !DateEnd.SelectedDate.HasValue))
+            throw new ArgumentException("Choose both dates.");
+        return Statistics.Dates(period,DateOnly.FromDateTime(DateTime.Today),
+            DateOnly.FromDateTime(DateStart.SelectedDate??DateTime.Today),DateOnly.FromDateTime(DateEnd.SelectedDate??DateTime.Today));
+    }
+
+    void FilterChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(!ready) return;
+        if(sender==ScopeBox){view.Scope=ScopeBox.SelectedIndex;UpdateScopeButtons();SaveView();}
+        historyIndex=RangeBox.SelectedIndex is 5 or 6 or 7 or 8?1:0;
+        if(History) ChartRange.SelectedIndex=historyIndex;
+        Refresh();
+    }
+    void CustomChanged(object sender,SelectionChangedEventArgs e)=>Refresh();
+    void ChartChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(!ready || ChartRange.SelectedIndex<0) return;
+        if(History) historyIndex=ChartRange.SelectedIndex; else liveIndex=ChartRange.SelectedIndex;
+        Refresh();
+    }
+    void SearchChanged(object sender,TextChangedEventArgs e)=>Refresh();
+    void ResetSearch(object sender,RoutedEventArgs e)=>Search.Clear();
+    void RefreshClick(object sender,RoutedEventArgs e)=>Refresh();
+    void OpenApps(object sender,RoutedEventArgs e)=>AppsNav.IsChecked=true;
+    void AppHistory(object sender,RoutedEventArgs e)
+    {
+        focusApp=((AppRow)((Button)sender).DataContext).Item.Key;
+        HistoryNav.IsChecked=true;
+    }
+    void AllHistory(object sender,RoutedEventArgs e){focusApp=null; Refresh();}
+    void Sort(object sender,DataGridSortingEventArgs e)
+    {
+        e.Handled=true;
+        var key=Enum.Parse<Ranking>(e.Column.SortMemberPath);
+        descending=key==sort?!descending:key!=Ranking.App;
+        sort=key;
+        Refresh();
+    }
+
+    void Refresh()
+    {
+        if(!ready || closed) return;
+        CustomDates.Visibility=ShowIf(!Rules && UsagePage && RangeBox.SelectedIndex==(int)Period.Custom);
+        Placeholder.Visibility=ShowIf(Search.Text.Length==0);
+        ClearSearch.Visibility=ShowIf(Search.Text.Length!=0);
+        ResetHistory.Visibility=ShowIf(History && focusApp!=null);
+        dateError=null;
+        if(SpeedPageOpen) UpdateCaps();
+        if(FlowNav.IsChecked==true) ShowFlows();
+        (DateOnly From,DateOnly To) range=default;
+        if(!Rules && UsagePage)
+        {
+            try { range=Range(); }
+            catch(ArgumentException ex){ dateError=ex.Message; }
+        }
+        ExportButton.IsEnabled=dateError==null;
+        Board.Visibility=ShowIf(UsagePage && dateError==null);
+        ShowPanels();
+        if(UsagePage && dateError==null)
+        {
+            try
+            {
+                var data=Rules?new Dictionary<string,Counters>(StringComparer.OrdinalIgnoreCase):ledger.Read(range.From,range.To);
+                if(Apps && ActiveOnly.IsChecked==true)
+                    foreach(var key in meter.ActivePaths) data.TryAdd(key,default);
+                foreach(var key in blocked.Keys) data.TryAdd(key,default);
+                var entries=data.Select(pair=>new Entry(pair.Key,Traffic.From(pair.Value,Scope),meter.Rate(pair.Key,Scope),blocked.GetValueOrDefault(pair.Key))).ToList();
+                var totals=entries.Where(r=>r.Bytes.Total>0 && (focusApp==null || string.Equals(r.Key,focusApp,StringComparison.OrdinalIgnoreCase))).ToList();
+                var sum=totals.Aggregate(default(Traffic),(total,r)=>total+r.Bytes);
+                TotalValue.Text=Usage.Size(sum.Total);
+                DownValue.Text=Usage.Size(sum.Down);
+                UpValue.Text=Usage.Size(sum.Up);
+                AppCountValue.Text=totals.Count.ToString("N0");
+                if(History) ShowHistory(range.From,range.To,sum);
+                else ShowPrograms(entries);
+                if(Home)
+                {
+                    ShowLive();
+                }
+                if(!Rules) historyError=null;
+            }
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
+            {
+                historyError=ex.Message;
+                ExportButton.IsEnabled=false;
+                ChartPanel.Visibility=Cards.Visibility=TablePanel.Visibility=Visibility.Collapsed;
+            }
+        }
+        UpdateStatus();
+        Fit();
+        UpdateWidgets();
+    }
+
+    void ShowHistory(DateOnly from,DateOnly to,Traffic sum)
+    {
+        var monthly=historyIndex==1;
+        var values=Statistics.Trend(ledger.Days(from,to,focusApp),Scope,monthly);
+        CurrentDown.Text=Usage.Size(sum.Down);
+        CurrentUp.Text=Usage.Size(sum.Up);
+        string name=focusApp==null?"All apps":Path.GetFileName(focusApp);
+        TableTitle.Text=$"{name}   ·   {values.Count:N0} recorded "+(monthly?"month":"day")+(values.Count==1?"":"s");
+        TableTitle.ToolTip=focusApp;
+        Empty.Text=values.Count==0?"No history recorded for this period.":"";
+        if(values.SequenceEqual(history) && Equals(DatesGrid.Tag,monthly)) return;
+        history=values;
+        DatesGrid.Tag=monthly;
+        DatesGrid.ItemsSource=values.Reverse().Select(pair=>new {
+            Label=pair.Key.ToString(monthly?"MMMM yyyy":"ddd, dd MMM yyyy"),
+            Down=Usage.Size(pair.Value.Down),Up=Usage.Size(pair.Value.Up),Total=Usage.Size(pair.Value.Total),
+            Share=sum.Total>0?((double)pair.Value.Total/sum.Total).ToString("P1"):"—"
+        }).ToArray();
+        Graph.History(history,monthly);
+    }
+
+    void ShowPrograms(List<Entry> entries)
+    {
+        var active=Apps && ActiveOnly.IsChecked==true;
+        displayed=Statistics.Rank(entries,sort,descending,Search.Text,active,Rules);
+        var total=displayed.Sum(r=>r.Bytes.Total);
+        TableTitle.ToolTip=null;
+        TableTitle.Text=Rules?$"Managed blocks  ·  {displayed.Count:N0}":Home?"Top applications":$"{displayed.Count:N0} applications   ·   {Usage.Size(total)} shown";
+        Empty.Text=displayed.Count!=0?"":Rules && Search.Text.Length==0?"No programs blocked by Network Ledger.":
+            active || Search.Text.Length>0?"No matching applications.":"No usage recorded for this period.";
+        foreach(var col in Programs.Columns)
+        {
+            col.SortDirection=null;
+            if(col.Header is string text && text.Length>0)
+                col.Header=text.TrimEnd(' ','↓','↑')+(col.SortMemberPath==sort.ToString()?(descending?" ↓":" ↑"):"");
+        }
+        while(rows.Count>displayed.Count) rows.RemoveAt(rows.Count-1);
+        for(int i=0;i<displayed.Count;i++)
+        {
+            var item=displayed[i];
+            var cap=bandwidth.Limits.FirstOrDefault(c=>string.Equals(c.Path,item.Key,StringComparison.OrdinalIgnoreCase));
+            double fraction=total>0?Math.Round((double)item.Bytes.Total/total,3):0;
+            if(i<rows.Count && rows[i].Item==item && rows[i].Limit==cap && rows[i].Fraction==fraction && rows[i].Available==Available && rows[i].ShowPath==Rules) continue;
+            var row=new AppRow(item,fraction,Available,AppIcon(item.Key),Rules,cap);
+            if(i==rows.Count) rows.Add(row); else rows[i]=row;
+        }
+    }
+
+    ImageSource? AppIcon(string path)
+    {
+        if(!Usage.LooksLikeExe(path)) return null;
+        if(icons.TryGetValue(path,out var icon)) return icon;
+        try
+        {
+            if(new DriveInfo(path[..1]).DriveType==DriveType.Fixed && File.Exists(path))
+            {
+                using var fileIcon=System.Drawing.Icon.ExtractAssociatedIcon(path);
+                if(fileIcon!=null)
+                {
+                    icon=Imaging.CreateBitmapSourceFromHIcon(fileIcon.Handle,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());
+                    icon.Freeze();
+                }
+            }
+        }
+        catch(Exception ex) when(ex is ArgumentException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.ExternalException) {}
+        if(icons.Count<2048) icons[path]=icon;
+        return icon;
+    }
+
+    sealed record AppRow(Entry Item,double Fraction,bool Available,ImageSource? Icon,bool ShowPath,Cap? Limit)
+    {
+        public Visibility PathVisible=>ShowIf(ShowPath);
+        public Visibility Fallback=>ShowIf(Icon==null);
+        public string Name=>Item.Name;
+        public string Key=>Item.Key;
+        public string Down=>Usage.Size(Item.Bytes.Down);
+        public string Up=>Usage.Size(Item.Bytes.Up);
+        public string Total=>Usage.Size(Item.Bytes.Total);
+        public string Speed=>Usage.Size(Item.Rate.Total)+"/s";
+        public double Bar=>86d*Fraction;
+        public string Share=>Fraction.ToString("P1")+" of displayed usage";
+        bool Blocked=>Item.Rules!=0;
+        bool Directional=>Limit is {BlockDownload:true} or {BlockUpload:true};
+        public string State=>!Available?"Unknown":Blocked || !Directional?Item.State:
+            Limit!.BlockDownload && Limit.BlockUpload?"↓ ↑ rule":Limit.BlockDownload?"↓ rule":"↑ rule";
+        public string StateTip=>!Available?"Firewall status unavailable":!Blocked && Directional?CapTip+" · See Traffic rules for current status":Item.Rules switch {
+            3=>"Network Ledger inbound and outbound rules are set",1=>"Inbound rule only",2=>"Outbound rule only",_=>"No Network Ledger block rules"};
+        public Brush StateInk=>Appearance.Brush(Blocked || Directional?"BadInk":"Muted");
+        public Brush StateBrush=>Appearance.Brush(Blocked || Directional?"BadFill":"TableHead");
+        public Brush ActionInk=>Appearance.Brush(Blocked?"Green":"BadInk");
+        public string ActionIcon=>Blocked?"\uE785":"\uE72E";
+        public bool CanLimit=>Usage.LooksLikeExe(Key) && !Firewall.IsProtected(Key);
+        public Brush CapInk=>Appearance.Brush(Limit==null?"Muted":Limit.BlockDownload || Limit.BlockUpload?"BadInk":"Green");
+        public string CapTip=>!CanLimit?"Protected or unknown executable":Limit==null?"Block or limit uploads and downloads":$"Download {Limit.Describe(false)} · Upload {Limit.Describe(true)}";
+        public bool CanChange=>Available && Usage.LooksLikeExe(Key) && (Blocked || !Firewall.IsProtected(Key));
+        public string ActionTip=>!Available?"Firewall unavailable":Blocked?"Remove managed block":CanChange?"Block network access":"Protected or unknown executable";
+    }
+}
+
+
+
+

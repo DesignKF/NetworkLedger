@@ -1,0 +1,94 @@
+using NetworkLedger;
+using System.Net;
+using System.Text;
+
+static class DeviceTests
+{
+    public static async Task Run(string temp,Action<bool,string> check)
+    {
+        var router=new NetworkView("Wi-Fi","one","192.168.1.3",24,"192.168.1.1","02:11:22:33:44:01","02:11:22:33:44:03",[]);
+        var alice=new Observation("02:00:00:00:00:04","192.168.1.4",false);
+        var bob=new Observation("02:00:00:00:00:05","192.168.1.5",true,"Phone",true);
+        var book=new DeviceBook();
+        var now=DateTimeOffset.UtcNow;
+        check(LocalNetwork.Mac("aa-00-00-00-00-01")=="AA:00:00:00:00:01" && LocalNetwork.Mac("ff:ff:ff:ff:ff:ff")=="" &&
+            LocalNetwork.Mac("01:02:03:04:05:06")=="" && LocalNetwork.Mac("bad")=="","validate unicast hardware addresses");
+        var baseline=book.Update(router,[alice,alice,new(router.GatewayMac,router.Gateway,true),new(router.LocalMac,router.Address,true),
+            new("02:00:00:00:00:06","192.168.2.1",true)],now);
+        check(baseline.Count==0 && book.Clients.Count==1 && book.Clients.Single().LastConfirmed==null,"baseline excludes router, this PC, duplicates and off-network devices");
+        check(book.Update(router,[bob,alice],now).Single().Mac==bob.Mac && book.Clients.Count==2,"only newly observed clients trigger alerts");
+        var confirmed=book.Update(router,[alice with {Ip="192.168.1.27",Reachable=true}],now.AddMinutes(2));
+        check(confirmed.Single().Mac==alice.Mac,"a cached baseline device alerts on first confirmed activity");
+        var target=book.Clients.First();
+        book.Update(router,[],now.AddMinutes(3));
+        book.Update(router,[alice with {Ip="192.168.1.27",Reachable=true}],now.AddMinutes(6));
+        check(book.Returns.Single()==target,"returning device after a quiet period");
+        check(target.Ip=="192.168.1.27" && target.Events.Count==3 && !book.Clients.Last().Recent,"address changes and missing clients stay distinct");
+        target.Trusted=true;target.Label="Test PC";
+        var file=Path.Combine(temp,"devices.json");
+        book.Save(file);
+        var reloaded=DeviceBook.Load(file);
+        check(reloaded.Clients.First() is {Label:"Test PC",Trusted:true,Recent:false} &&
+            reloaded.Update(router,[alice,bob],now.AddMinutes(3)).Count==0,"saved labels persist without stale online claims or duplicate alerts");
+        check(router.Key!=(router with {GatewayMac=alice.Mac}).Key && (router with {GatewayMac=""}).Key=="","trust isolated by router, no empty identity");
+        string pasted="Printer 192.168.1.9 02-33-44-55-66-aa\n192.168.1.9 02:33:44:55:66:AA\n192.168.1.1 02:11:22:33:44:01\n192.168.2.100 02:33:44:55:66:AA";
+        check(reloaded.Import(router,pasted,now)==1 && reloaded.Clients.Last() is {Recent:false,LastConfirmed:null},"manual client list import deduplicates and never asserts presence");
+        File.WriteAllText(file,"{bad");
+        try{DeviceBook.Load(file);throw new Exception("Corrupt history accepted");}
+        catch(System.Text.Json.JsonException){check(File.ReadAllText(file)=="{bad","unreadable device history retained");}
+
+        using var fake=new FakeRouter();
+        using var api=new RouterLink("https://home.test","test-token",fake);
+        var listing=await api.Read();
+        check(listing.Devices.Count==1 && listing.Devices[0].Mac==alice.Mac && listing.Switches.Count==1,"only router trackers with MAC and IP are imported");
+        var normal=new SwitchBinding("switch.test_access",true);
+        await api.Set(normal,false,()=>true);
+        check(fake.State=="off" && fake.Writes==1,"pause sends turn_off and checks state");
+        await api.Set(normal,true,()=>true);
+        check(fake.State=="on" && fake.Writes==2,"resume sends turn_on and checks state");
+        await api.Set(normal with {OnAllows=false},true,()=>true);
+        check(fake.State=="off","inverted block switch supported");
+        try{await api.Set(normal,true,()=>false);throw new Exception("Network change ignored");}
+        catch(InvalidOperationException){check(fake.Writes==3,"router change prevents sending a command");}
+        try{await api.Set(new("switch.bad/path",true),true,()=>true);throw new Exception("Invalid switch accepted");}
+        catch(InvalidOperationException){check(fake.Writes==3,"reject invalid device switches");}
+        fake.FailVerify=true;
+        try{await api.Set(normal,true,()=>true);throw new Exception("Unconfirmed response accepted");}
+        catch(InvalidOperationException){check(fake.Writes==4,"unavailable state never confirms access");}
+        try{using var bad=new RouterLink("http://home.test","dummy");throw new Exception("Unsecured address accepted");}
+        catch(ArgumentException){check(true,"reject cleartext remote token transport");}
+    }
+
+    sealed class FakeRouter:HttpMessageHandler
+    {
+        public int Writes;
+        public string State="on";
+        public bool FailVerify;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken cancellation)
+        {
+            if(req.Headers.Authorization?.ToString()!="Bearer test-token") throw new Exception("Missing session token");
+            var path=req.RequestUri!.AbsolutePath;
+            string result;
+            if(path=="/api/states") result="""
+              [{"entity_id":"device_tracker.mobile","state":"home","attributes":{"mac":"02:00:00:00:00:04","ip":"192.168.1.4","source_type":"router"}},
+               {"entity_id":"device_tracker.gps","state":"home","attributes":{"source_type":"gps"}},
+               {"entity_id":"switch.test_access","state":"on","attributes":{"friendly_name":"Test PC internet"}}]
+              """;
+            else if(path=="/api/states/switch.test_access") result="{\"entity_id\":\"switch.test_access\",\"state\":\""+State+"\"}";
+            else
+            {
+                if(req.Method!=HttpMethod.Post || await req.Content!.ReadAsStringAsync(cancellation)!="{\"entity_id\":\"switch.test_access\"}")
+                    throw new Exception("Wrong target");
+                Writes++;
+                State=FailVerify?"unavailable":path switch
+                {
+                    "/api/services/switch/turn_on"=>"on",
+                    "/api/services/switch/turn_off"=>"off",
+                    _=>throw new Exception("Unexpected operation")
+                };
+                result="[]";
+            }
+            return new(HttpStatusCode.OK){Content=new StringContent(result,Encoding.UTF8,"application/json")};
+        }
+    }
+}

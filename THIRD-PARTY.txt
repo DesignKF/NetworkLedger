@@ -1,0 +1,59 @@
+Bundled packages (NuGet metadata and included notices). Any included third-party notices apply to the named components.
+
+Microsoft.Diagnostics.NETCore.Client/0.2.661903
+https://www.nuget.org/packages/Microsoft.Diagnostics.NETCore.Client/0.2.661903
+
+Microsoft.Diagnostics.Tracing.TraceEvent/4.0.2
+https://www.nuget.org/packages/Microsoft.Diagnostics.Tracing.TraceEvent/4.0.2
+
+Microsoft.Extensions.DependencyInjection.Abstractions/8.0.2
+https://www.nuget.org/packages/Microsoft.Extensions.DependencyInjection.Abstractions/8.0.2
+
+Microsoft.Extensions.Logging.Abstractions/8.0.3
+https://www.nuget.org/packages/Microsoft.Extensions.Logging.Abstractions/8.0.3
+
+Microsoft.NETCore.Platforms/5.0.0
+https://www.nuget.org/packages/Microsoft.NETCore.Platforms/5.0.0
+
+Microsoft.Win32.Registry/5.0.0
+https://www.nuget.org/packages/Microsoft.Win32.Registry/5.0.0
+
+System.Collections.Immutable/10.0.7
+https://www.nuget.org/packages/System.Collections.Immutable/10.0.7
+
+System.IO.Pipelines/10.0.3
+https://www.nuget.org/packages/System.IO.Pipelines/10.0.3
+
+System.Reflection.Metadata/9.0.8
+https://www.nuget.org/packages/System.Reflection.Metadata/9.0.8
+
+System.Reflection.TypeExtensions/4.7.0
+https://www.nuget.org/packages/System.Reflection.TypeExtensions/4.7.0
+
+System.Runtime.CompilerServices.Unsafe/6.1.2
+https://www.nuget.org/packages/System.Runtime.CompilerServices.Unsafe/6.1.2
+
+System.Security.AccessControl/5.0.0
+https://www.nuget.org/packages/System.Security.AccessControl/5.0.0
+
+System.Security.Principal.Windows/5.0.0
+https://www.nuget.org/packages/System.Security.Principal.Windows/5.0.0
+
+System.Text.Encodings.Web/10.0.3
+https://www.nuget.org/packages/System.Text.Encodings.Web/10.0.3
+
+System.Text.Json/10.0.3
+https://www.nuget.org/packages/System.Text.Json/10.0.3
+
+Microsoft TraceEvent (PerfView): https://github.com/microsoft/perfview/blob/main/LICENSE.TXT
+Microsoft .NET libraries: https://github.com/dotnet/runtime/blob/main/LICENSE.TXT
+
+WinDivert 2.2.2-A x64 (LGPLv3) - see WinDivert\NOTICE.txt and LICENSE.
+
+Vendors.tsv is derived from the IEEE Registration Authority public MA-L,
+MA-M and MA-S assignment lists. Network Ledger uses only the assigned
+prefixes and organization names for offline hardware vendor lookup.
+https://standards.ieee.org/products-programs/regauth/
+https://standards-oui.ieee.org/oui/oui.csv
+https://standards-oui.ieee.org/oui28/mam.csv
+https://standards-oui.ieee.org/oui36/oui36.csv

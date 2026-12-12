@@ -1,0 +1,620 @@
+<Window x:Class="NetworkLedger.Dashboard" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:NetworkLedger"
+ Title="Network Ledger" Icon="Ledger.ico" Width="1220" Height="838" MinWidth="980" MinHeight="630"
+ WindowStartupLocation="CenterScreen" Background="{DynamicResource BaseFill}" Foreground="{DynamicResource Ink}"
+ FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" UseLayoutRounding="True">
+ <Window.Resources>
+  <ContextMenu x:Key="AppContext" Opened="AppMenuOpened"/>
+  <Style x:Key="ResizeBar" TargetType="GridSplitter">
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="ResizeBehavior" Value="PreviousAndNext"/>
+   <Setter Property="HorizontalAlignment" Value="Stretch"/>
+   <Setter Property="VerticalAlignment" Value="Stretch"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="GridSplitter">
+    <Grid Background="{TemplateBinding Background}">
+     <Border x:Name="Grip" Background="{DynamicResource Muted}" Opacity="0.46" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="2" Width="32" Height="3"/>
+    </Grid>
+    <ControlTemplate.Triggers>
+     <Trigger Property="ResizeDirection" Value="Columns"><Setter TargetName="Grip" Property="Width" Value="3"/><Setter TargetName="Grip" Property="Height" Value="26"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Opacity" Value="1"/><Setter TargetName="Grip" Property="Background" Value="{DynamicResource Blue}"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <FontFamily x:Key="Symbols">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+  <Style x:Key="Glyph" TargetType="TextBlock">
+   <Setter Property="FontFamily" Value="{StaticResource Symbols}"/>
+   <Setter Property="FontSize" Value="16"/><Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style x:Key="Panel" TargetType="Border">
+   <Setter Property="Background" Value="{DynamicResource PanelFill}"/><Setter Property="CornerRadius" Value="10"/>
+   <Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="{DynamicResource CardEdge}"/>
+  </Style>
+  <Style x:Key="Heading" TargetType="TextBlock">
+   <Setter Property="FontSize" Value="17"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style x:Key="Flat" TargetType="Button">
+   <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource Blue}"/>
+   <Setter Property="Padding" Value="10,6"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border x:Name="Surface" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}" CornerRadius="5">
+     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="{DynamicResource HoverFill}"/></Trigger>
+     <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Background" Value="#280070E0"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Nav" TargetType="RadioButton">
+   <Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="Height" Value="38"/>
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,2"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+    <Border x:Name="Item" CornerRadius="6" Background="Transparent">
+     <Grid>
+      <Border x:Name="Mark" Background="{DynamicResource Blue}" Width="3" Height="21" CornerRadius="2" HorizontalAlignment="Left" Visibility="Collapsed"/>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+       <TextBlock Text="{TemplateBinding Tag}" Style="{StaticResource Glyph}" Margin="15,0,13,0" FontSize="18"/>
+       <ContentPresenter VerticalAlignment="Center"/>
+      </StackPanel>
+     </Grid>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Item" Property="Background" Value="{DynamicResource HoverFill}"/></Trigger>
+     <Trigger Property="IsChecked" Value="True">
+      <Setter TargetName="Item" Property="Background" Value="{DynamicResource NavSelected}"/>
+      <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
+      <Setter Property="Foreground" Value="{DynamicResource Blue}"/><Setter Property="FontWeight" Value="SemiBold"/>
+     </Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}">
+   <Setter Property="IsReadOnly" Value="True"/><Setter Property="AutoGenerateColumns" Value="False"/>
+   <Setter Property="CanUserAddRows" Value="False"/><Setter Property="CanUserReorderColumns" Value="False"/>
+   <Setter Property="CanUserResizeRows" Value="False"/><Setter Property="CanUserResizeColumns" Value="False"/>
+   <Setter Property="SelectionMode" Value="Single"/><Setter Property="HeadersVisibility" Value="Column"/>
+   <Setter Property="Background" Value="{DynamicResource PanelFill}"/><Setter Property="BorderThickness" Value="0"/>
+   <Setter Property="RowHeight" Value="47"/><Setter Property="ColumnHeaderHeight" Value="35"/>
+   <Setter Property="GridLinesVisibility" Value="Horizontal"/><Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource RulesLine}"/>
+  </Style>
+  <Style TargetType="DataGridColumnHeader">
+   <Setter Property="Background" Value="{DynamicResource TableHead}"/><Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+   <Setter Property="FontSize" Value="13"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="12,0,0,0"/>
+   <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+  <Style TargetType="DataGridRow">
+   <Setter Property="Background" Value="{DynamicResource PanelFill}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Style.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource HoverFill}"/></Trigger>
+    <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource RowSelected}"/></Trigger>
+   </Style.Triggers>
+  </Style>
+  <Style TargetType="DataGridCell">
+   <Setter Property="BorderThickness" Value="0"/><Setter Property="Background" Value="Transparent"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="DataGridCell">
+    <Border Background="Transparent" Padding="12,0,3,0"><ContentPresenter VerticalAlignment="Center"/></Border>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+ </Window.Resources>
+ <Grid>
+  <Grid.ColumnDefinitions><ColumnDefinition Width="196"/><ColumnDefinition/></Grid.ColumnDefinitions>
+  <Border BorderThickness="0,0,1,0" BorderBrush="{DynamicResource CardEdge}">
+   <DockPanel Margin="12,0">
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="7,25,0,28">
+     <Image Source="Ledger.ico" Width="33" Height="33" RenderOptions.BitmapScalingMode="HighQuality"/>
+     <TextBlock FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" Text="Network Ledger" Margin="9,0,0,0"/>
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,14">
+     <StackPanel x:Name="BudgetCard" Margin="10,0,10,22" Visibility="Collapsed">
+      <TextBlock Text="Monthly usage" FontWeight="SemiBold"/>
+      <ProgressBar x:Name="BudgetBar" Height="5" Margin="0,10"/>
+      <TextBlock x:Name="BudgetText" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Muted}"/>
+     </StackPanel>
+     <RadioButton Style="{StaticResource Nav}" x:Name="SettingsNav" Tag="&#xE713;" Content="Settings" GroupName="Pages" Checked="Navigate"/>
+     <Border BorderBrush="{DynamicResource CardEdge}" BorderThickness="0,1,0,0" Margin="5,10,5,0" Padding="7,13,0,0">
+      <DockPanel>
+       <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="Toggle" x:Name="PauseButton" Padding="7" ToolTip="Pause monitoring">
+        <TextBlock Style="{StaticResource Glyph}" x:Name="PauseGlyph" Text="&#xE769;"/>
+       </Button>
+       <StackPanel>
+        <StackPanel Orientation="Horizontal">
+         <Ellipse Width="8" Height="8" Fill="#149769" x:Name="Dot" Margin="0,1,8,0"/>
+         <TextBlock x:Name="Status" Text="Recording" FontWeight="SemiBold"/>
+        </StackPanel>
+        <TextBlock x:Name="EventCount" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
+       </StackPanel>
+      </DockPanel>
+     </Border>
+    </StackPanel>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
+     <RadioButton Style="{StaticResource Nav}" x:Name="HomeNav" Tag="&#xE80F;" Content="Dashboard" GroupName="Pages" Checked="Navigate"/>
+     <RadioButton Style="{StaticResource Nav}" x:Name="FlowNav" Tag="&#xE774;" Content="Connections" GroupName="Pages" Checked="Navigate"/>
+     <RadioButton Style="{StaticResource Nav}" x:Name="DevicesNav" Tag="&#xE701;" Content="Devices" GroupName="Pages" Checked="Navigate"/>
+     <RadioButton Style="{StaticResource Nav}" x:Name="AppsNav" Tag="&#xE71D;" Content="Applications" GroupName="Pages" Checked="Navigate"/>
+     <RadioButton Style="{StaticResource Nav}" x:Name="LimitsNav" Tag="&#xE9D9;" Content="Traffic rules" GroupName="Pages" Checked="Navigate"/>
+     <RadioButton Style="{StaticResource Nav}" x:Name="HistoryNav" Tag="&#xE81C;" Content="History" GroupName="Pages" Checked="Navigate"/>
+     <RadioButton Style="{StaticResource Nav}" x:Name="RulesNav" Tag="&#xEA18;" Content="Firewall" GroupName="Pages" Checked="Navigate"/>
+     <RadioButton Style="{StaticResource Nav}" x:Name="AlertNav" Tag="&#xEA8F;" Content="Alerts" GroupName="Pages" Checked="Navigate"/>
+    </StackPanel></ScrollViewer>
+   </DockPanel>
+  </Border>
+  <Border Grid.Column="1" Background="{DynamicResource MainFill}"/>
+  <Grid Grid.Column="1" Margin="26,20,26,22">
+   <Grid.RowDefinitions>
+    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/>
+   </Grid.RowDefinitions>
+   <StackPanel Margin="0,0,0,12">
+    <DockPanel>
+     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+      <Button x:Name="LayoutButton" Click="LayoutClick" Margin="0,0,16,0" ToolTip="Choose dashboard layout or return widgets">Layout</Button>
+      <ComboBox x:Name="ThemeChoice" Width="96" SelectionChanged="SelectTheme" AutomationProperties.Name="Color theme">
+       <ComboBoxItem Content="Light"/><ComboBoxItem Content="Dark"/>
+      </ComboBox>
+      <CheckBox x:Name="FollowSystem" Margin="12,0,0,0" Content="Follow system" Click="FollowTheme"/>
+     </StackPanel>
+     <TextBlock x:Name="PageTitle" FontSize="27" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    </DockPanel>
+    <DockPanel x:Name="Filters" Margin="0,10,0,0">
+     <Button DockPanel.Dock="Right" x:Name="ExportButton" Click="Export">
+      <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xEDE1;" Margin="0,0,8,0"/><TextBlock Text="Export CSV"/></StackPanel>
+     </Button>
+     <ComboBox x:Name="RangeBox" Width="152" AutomationProperties.Name="History period" SelectionChanged="FilterChanged"/>
+     <ComboBox x:Name="ScopeBox" Visibility="Collapsed" SelectionChanged="FilterChanged"/>
+     <StackPanel x:Name="Scopes" Orientation="Horizontal" Margin="14,0,0,0"
+      ToolTip="External estimates internet traffic. Local covers private, loopback and link-local addresses."/>
+    </DockPanel>
+   </StackPanel>
+   <StackPanel Grid.Row="1">
+    <StackPanel x:Name="CustomDates" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,12">
+     <TextBlock Text="From" VerticalAlignment="Center"/><DatePicker x:Name="DateStart" Margin="9,0,18,0" SelectedDateChanged="CustomChanged"/>
+     <TextBlock Text="Through" VerticalAlignment="Center"/><DatePicker x:Name="DateEnd" Margin="9,0,0,0" SelectedDateChanged="CustomChanged"/>
+    </StackPanel>
+    <Border Background="{DynamicResource WarnFill}" CornerRadius="6" x:Name="Warning" Padding="12,8" Margin="0,0,0,12" Visibility="Collapsed">
+     <TextBlock TextWrapping="Wrap" x:Name="WarningText" Foreground="{DynamicResource WarnInk}"/>
+    </Border>
+   </StackPanel>
+   <Grid x:Name="Board" Grid.Row="2" Grid.RowSpan="4">
+    <Grid.RowDefinitions>
+     <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+     <RowDefinition Height="Auto"/><RowDefinition/>
+    </Grid.RowDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="0"/><ColumnDefinition Width="0"/></Grid.ColumnDefinitions>
+   <Grid x:Name="Cards" Grid.ColumnSpan="3">
+    <Border Style="{StaticResource Panel}" Margin="6,0" Padding="16,13,6,14">
+     <StackPanel>
+      <StackPanel Orientation="Horizontal">
+       <Border Width="28" Height="28" CornerRadius="8" Background="#E6EDFF">
+        <TextBlock Style="{StaticResource Glyph}" Text="&#xE9D2;" Foreground="#3B5EC9" HorizontalAlignment="Center"/>
+       </Border>
+       <TextBlock Text="Total usage" VerticalAlignment="Center" Margin="9,0,0,0" Foreground="{DynamicResource Muted}"/>
+      </StackPanel>
+      <TextBlock x:Name="TotalValue" FontWeight="SemiBold" FontSize="26" Margin="0,5,0,0"/>
+     </StackPanel>
+    </Border>
+    <Border Style="{StaticResource Panel}" Margin="6,0" Padding="16,13,6,14">
+     <StackPanel>
+      <StackPanel Orientation="Horizontal">
+       <Border Width="28" Height="28" CornerRadius="8" Background="#E1F1FF">
+        <TextBlock Style="{StaticResource Glyph}" Text="&#xE896;" Foreground="#096AC5" HorizontalAlignment="Center"/>
+       </Border>
+       <TextBlock Text="Downloaded" VerticalAlignment="Center" Margin="9,0,0,0" Foreground="{DynamicResource Muted}"/>
+      </StackPanel>
+      <TextBlock x:Name="DownValue" FontWeight="SemiBold" FontSize="26" Margin="0,5,0,0"/>
+     </StackPanel>
+    </Border>
+    <Border Style="{StaticResource Panel}" Margin="6,0" Padding="16,13,6,14">
+     <StackPanel>
+      <StackPanel Orientation="Horizontal">
+       <Border Width="28" Height="28" CornerRadius="8" Background="#DDF6F1">
+        <TextBlock Style="{StaticResource Glyph}" Text="&#xE898;" Foreground="#007D70" HorizontalAlignment="Center"/>
+       </Border>
+       <TextBlock Text="Uploaded" VerticalAlignment="Center" Margin="9,0,0,0" Foreground="{DynamicResource Muted}"/>
+      </StackPanel>
+      <TextBlock x:Name="UpValue" FontWeight="SemiBold" FontSize="26" Margin="0,5,0,0"/>
+     </StackPanel>
+    </Border>
+    <Border Style="{StaticResource Panel}" Margin="6,0" Padding="16,13,6,14">
+     <StackPanel>
+      <StackPanel Orientation="Horizontal">
+       <Border Width="28" Height="28" CornerRadius="8" Background="#F0E9FF">
+        <TextBlock Style="{StaticResource Glyph}" Text="&#xE71D;" Foreground="#784DC4" HorizontalAlignment="Center"/>
+       </Border>
+       <TextBlock Text="Apps used" VerticalAlignment="Center" Margin="9,0,0,0" Foreground="{DynamicResource Muted}"/>
+      </StackPanel>
+      <TextBlock x:Name="AppCountValue" FontWeight="SemiBold" FontSize="26" Margin="0,5,0,0"/>
+     </StackPanel>
+    </Border>
+   </Grid>
+   <GridSplitter x:Name="CardSplit" Grid.ColumnSpan="3" Grid.Row="1" Height="12" ResizeDirection="Rows" Style="{StaticResource ResizeBar}" DragCompleted="SaveLayout"/>
+   <GridSplitter x:Name="StackSplit" Grid.Row="3" Height="12" ResizeDirection="Rows" Style="{StaticResource ResizeBar}" DragCompleted="SaveLayout" ResizeBehavior="PreviousAndNext"/>
+   <GridSplitter x:Name="SideSplit" Grid.Column="1" Grid.Row="2" Width="12" ResizeDirection="Columns" Style="{StaticResource ResizeBar}" DragCompleted="SaveLayout"/>
+   <Border x:Name="ChartPanel" Grid.Row="2" Style="{StaticResource Panel}" Padding="14,10,14,10">
+    <DockPanel>
+     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+      <Button x:Name="DetachChart" DockPanel.Dock="Right" Tag="4" Click="DetachClick" Style="{StaticResource Flat}" Padding="6" Margin="6,0,0,0" ToolTip="Detach live traffic"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8A7;"/></Button>
+      <ComboBox x:Name="ChartRange" DockPanel.Dock="Right" Width="134" SelectionChanged="ChartChanged" AutomationProperties.Name="Graph interval"/>
+      <Button x:Name="FreezeButton" DockPanel.Dock="Right" Margin="0,0,8,0" Click="FreezeClick" ToolTip="Freeze live chart (Space)" AutomationProperties.Name="Pause or resume live traffic chart">
+       <TextBlock x:Name="FreezeGlyph" Style="{StaticResource Glyph}" Text="&#xE769;"/>
+      </Button>
+      <StackPanel x:Name="ChartLegend" DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,12,0">
+       <Ellipse Width="9" Height="9" Fill="{DynamicResource Download}"/>
+       <TextBlock Text="Download" Margin="7,0,6,0" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+       <TextBlock x:Name="CurrentDown" FontWeight="SemiBold" VerticalAlignment="Center"/>
+       <Ellipse Width="9" Height="9" Fill="{DynamicResource Upload}" Margin="20,0,0,0"/>
+       <TextBlock Text="Upload" Margin="7,0,6,0" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+       <TextBlock x:Name="CurrentUp" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      </StackPanel>
+      <TextBlock x:Name="ChartTitle" Style="{StaticResource Heading}" Text="Live traffic"/>
+     </DockPanel>
+     <StackPanel DockPanel.Dock="Bottom" Visibility="{Binding Visibility,ElementName=SideSplit}" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4,0,0">
+      <TextBlock Text="↓ " Foreground="{DynamicResource Download}"/>
+      <TextBlock Text="{Binding Text,ElementName=CurrentDown}" FontWeight="SemiBold"/>
+      <TextBlock Text="↑ " Foreground="{DynamicResource Upload}" Margin="14,0,0,0"/>
+      <TextBlock Text="{Binding Text,ElementName=CurrentUp}" FontWeight="SemiBold"/>
+     </StackPanel>
+     <local:TrafficChart x:Name="Graph" Height="178" ClipToBounds="True"/>
+    </DockPanel>
+   </Border>
+   <DockPanel Grid.Row="3" x:Name="Tools" Margin="0,0,0,14">
+    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+     <CheckBox x:Name="ActiveOnly" Content="Active now" Click="RefreshClick" VerticalAlignment="Center" Margin="0,0,16,0"/>
+     <Button Click="RefreshRules" x:Name="RefreshButton" ToolTip="Refresh managed rules" Margin="0,0,8,0"><TextBlock Style="{StaticResource Glyph}" Text="&#xE72C;"/></Button>
+     <Button Click="Choose" x:Name="ChooseButton">
+      <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE710;" Margin="0,0,8,0"/><TextBlock Text="Block a program"/></StackPanel>
+     </Button>
+    </StackPanel>
+    <Grid x:Name="SearchBar" MaxWidth="385" HorizontalAlignment="Left" Width="310">
+     <TextBox x:Name="Search" TextChanged="SearchChanged" Padding="35,5,28,5" AutomationProperties.Name="Search by app or path"/>
+     <TextBlock Style="{StaticResource Glyph}" Text="&#xE721;" HorizontalAlignment="Left" Margin="11,0" IsHitTestVisible="False" Foreground="{DynamicResource Muted}"/>
+     <TextBlock x:Name="Placeholder" Text="Search by app or path" Margin="36,0" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource Muted}"/>
+     <Button x:Name="ClearSearch" HorizontalAlignment="Right" Style="{StaticResource Flat}" Click="ResetSearch" ToolTip="Clear search">
+      <TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE711;"/>
+     </Button>
+    </Grid>
+   </DockPanel>
+   <Border Style="{StaticResource Panel}" Grid.Row="4" x:Name="TablePanel" Padding="6,0,6,6">
+    <Grid>
+     <Grid.RowDefinitions><RowDefinition Height="52"/><RowDefinition/></Grid.RowDefinitions>
+     <DockPanel Margin="12,0,4,0">
+      <Button x:Name="DetachTable" DockPanel.Dock="Right" Tag="5" Click="DetachClick" Style="{StaticResource Flat}" ToolTip="Detach top applications"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8A7;"/></Button>
+      <Button DockPanel.Dock="Right" x:Name="ViewAll" Click="OpenApps" Style="{StaticResource Flat}" VerticalAlignment="Center">
+       <StackPanel Orientation="Horizontal"><TextBlock Text="View all apps"/><TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE72A;" Margin="9,0,0,0"/></StackPanel>
+      </Button>
+      <Button DockPanel.Dock="Right" x:Name="ResetHistory" Click="AllHistory" Style="{StaticResource Flat}" Content="Show all apps" VerticalAlignment="Center"/>
+      <TextBlock x:Name="TableTitle" Style="{StaticResource Heading}" TextTrimming="CharacterEllipsis"/>
+     </DockPanel>
+     <DataGrid x:Name="Programs" Grid.Row="1" Sorting="Sort">
+      <DataGrid.RowStyle>
+       <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+        <Setter Property="ContextMenu" Value="{StaticResource AppContext}"/>
+       </Style>
+      </DataGrid.RowStyle>
+      <DataGrid.Columns>
+       <DataGridTemplateColumn Header="Application" SortMemberPath="App" Width="*" MinWidth="143">
+        <DataGridTemplateColumn.CellTemplate><DataTemplate>
+         <DockPanel ToolTip="{Binding Key}">
+          <Grid Width="24" Height="24" Margin="0,0,10,0">
+           <TextBlock Style="{StaticResource Glyph}" FontSize="21" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" Text="&#xECAA;" Visibility="{Binding Fallback}"/>
+           <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality"/>
+          </Grid>
+          <StackPanel VerticalAlignment="Center">
+           <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+           <TextBlock Text="{Binding Key}" Visibility="{Binding PathVisible}" FontSize="12" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+         </DockPanel>
+        </DataTemplate></DataGridTemplateColumn.CellTemplate>
+       </DataGridTemplateColumn>
+       <DataGridTextColumn Header="Download" Binding="{Binding Down}" SortMemberPath="Down" Width="108"/>
+       <DataGridTextColumn Header="Upload" Binding="{Binding Up}" SortMemberPath="Up" Width="96"/>
+       <DataGridTemplateColumn Header="Total" SortMemberPath="Total" Width="115">
+        <DataGridTemplateColumn.CellTemplate><DataTemplate>
+         <StackPanel ToolTip="{Binding Share}">
+          <TextBlock Text="{Binding Total}" FontWeight="SemiBold"/>
+          <Grid Height="4" Width="86" Margin="0,4,0,0" HorizontalAlignment="Left">
+           <Border CornerRadius="2" Background="{DynamicResource AppTrack}"/>
+           <Border CornerRadius="2" HorizontalAlignment="Left" Background="#287AE0" Width="{Binding Bar}"/>
+          </Grid>
+         </StackPanel>
+        </DataTemplate></DataGridTemplateColumn.CellTemplate>
+       </DataGridTemplateColumn>
+       <DataGridTextColumn Header="Live rate" Binding="{Binding Speed}" SortMemberPath="Speed" Width="116"/>
+       <DataGridTemplateColumn Header="Firewall" SortMemberPath="Rules" Width="112">
+        <DataGridTemplateColumn.CellTemplate><DataTemplate>
+         <Border Background="{Binding StateBrush}" Padding="9,3" CornerRadius="12" HorizontalAlignment="Left" ToolTip="{Binding StateTip}">
+          <TextBlock FontSize="12" Text="{Binding State}" Foreground="{Binding StateInk}"/>
+         </Border>
+        </DataTemplate></DataGridTemplateColumn.CellTemplate>
+       </DataGridTemplateColumn>
+       <DataGridTemplateColumn Header="" Width="94" CanUserSort="False">
+        <DataGridTemplateColumn.CellTemplate><DataTemplate>
+         <StackPanel Orientation="Horizontal">
+          <Button Style="{StaticResource Flat}" Padding="5,8" ToolTip="View app history" AutomationProperties.Name="View app history" Click="AppHistory">
+           <TextBlock Style="{StaticResource Glyph}" Text="&#xE81C;"/>
+          </Button>
+          <Button Style="{StaticResource Flat}" Padding="5,8" ToolTip="{Binding CapTip}" IsEnabled="{Binding CanLimit}" ToolTipService.ShowOnDisabled="True"
+            AutomationProperties.Name="Block or limit downloads and uploads" Click="CapFromRow">
+           <TextBlock Style="{StaticResource Glyph}" Text="&#xE9D9;" Foreground="{Binding CapInk}"/>
+          </Button>
+          <Button Style="{StaticResource Flat}" Padding="5,8" ToolTip="{Binding ActionTip}" IsEnabled="{Binding CanChange}" ToolTipService.ShowOnDisabled="True"
+            AutomationProperties.Name="{Binding ActionTip}" Click="ChangeRule">
+           <TextBlock Style="{StaticResource Glyph}" Text="{Binding ActionIcon}" Foreground="{Binding ActionInk}"/>
+          </Button>
+         </StackPanel>
+        </DataTemplate></DataGridTemplateColumn.CellTemplate>
+       </DataGridTemplateColumn>
+      </DataGrid.Columns>
+     </DataGrid>
+     <DataGrid x:Name="DatesGrid" Grid.Row="1" CanUserSortColumns="False">
+      <DataGrid.Columns>
+       <DataGridTextColumn Header="Period" Width="1.3*" Binding="{Binding Label}"/>
+       <DataGridTextColumn Header="Download" Width="*" Binding="{Binding Down}"/>
+       <DataGridTextColumn Header="Upload" Width="*" Binding="{Binding Up}"/>
+       <DataGridTextColumn Header="Total" Width="*" Binding="{Binding Total}" FontWeight="SemiBold"/>
+       <DataGridTextColumn Header="Share" Width="0.7*" Binding="{Binding Share}"/>
+      </DataGrid.Columns>
+     </DataGrid>
+     <TextBlock x:Name="Empty" Grid.Row="1" TextAlignment="Center" Margin="4,37,4,0" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
+    </Grid>
+   </Border>
+   </Grid>
+   <local:DevicesPane x:Name="Devices" Grid.Row="2" Grid.RowSpan="4" Visibility="Collapsed"/>
+   <Grid Grid.Row="2" Grid.RowSpan="4" x:Name="FlowPage" Visibility="Collapsed">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <StackPanel>
+     <DockPanel>
+      <Button DockPanel.Dock="Right" Content="Clear" Click="ClearFlows"/>
+      <Button DockPanel.Dock="Right" Content="Firewall log" Click="AuditClick" Margin="0,0,8,0" ToolTip="Read recent Windows Filtering Platform audit events"/>
+      <CheckBox DockPanel.Dock="Right" x:Name="RememberFlows" Content="Save history" Click="ToggleFlows" Margin="12,0"/>
+      <ComboBox DockPanel.Dock="Right" x:Name="FlowMode" Width="150" SelectionChanged="FlowChanged" Margin="8,0,0,0" AutomationProperties.Name="Connection grouping"/>
+      <Button DockPanel.Dock="Right" x:Name="FilterMenu" Style="{StaticResource Flat}" Click="FilterMenuClick" ToolTip="Save or open a connection filter"><TextBlock Style="{StaticResource Glyph}" Text="&#xE71C;"/></Button>
+      <TextBox x:Name="FlowQuery" TextChanged="FlowChanged" AutomationProperties.Name="Filter connections" ToolTip="Filter by application, path, IP, cached domain, port, protocol or process ID"/>
+     </DockPanel>
+     <TextBlock x:Name="FlowSummary" Foreground="{DynamicResource Muted}" Margin="0,7,0,10" TextWrapping="Wrap"/>
+    </StackPanel>
+    <Border Grid.Row="1" Style="{StaticResource Panel}" Padding="4">
+     <DataGrid x:Name="FlowTable" SelectionChanged="SelectFlow" RowHeight="36" CanUserSortColumns="False" Foreground="{DynamicResource Ink}">
+      <DataGrid.CellStyle>
+       <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+       </Style>
+      </DataGrid.CellStyle>
+      <DataGrid.Columns>
+       <DataGridTextColumn Header="Application" Binding="{Binding Name}" Width="1.2*"/>
+       <DataGridTextColumn Header="Remote address" Binding="{Binding Endpoint}" Width="1.5*"/>
+       <DataGridTextColumn Header="Type" Binding="{Binding Protocol}" Width="78"/>
+       <DataGridTextColumn Header="Network" Binding="{Binding Network}" Width="94"/>
+       <DataGridTextColumn Header="Total" Binding="{Binding Total}" Width="112"/>
+       <DataGridTextColumn Header="Last seen" Binding="{Binding When}" Width="150"/>
+      </DataGrid.Columns>
+     </DataGrid>
+    </Border>
+    <Border Grid.Row="2" Style="{StaticResource Panel}" Padding="14,10" Margin="0,10,0,0">
+     <StackPanel>
+      <DockPanel>
+       <Button DockPanel.Dock="Right" x:Name="FlowRule" Content="Set rule" Click="RuleForFlow" IsEnabled="False"/>
+       <Button DockPanel.Dock="Right" x:Name="FlowBlock" Content="Block app" Click="BlockForFlow" IsEnabled="False" Margin="0,0,8,0"/>
+       <Button DockPanel.Dock="Right" Content="Inspect" Click="InspectFlow" Margin="0,0,8,0" IsEnabled="{Binding IsVisible,ElementName=FlowGraph}" ToolTip="Check live process, package, service and account details"/>
+       <CheckBox DockPanel.Dock="Right" Content="App chart" x:Name="AppChart" Click="ChangeTrend" Margin="0,0,12,0" ToolTip="Show traffic for the whole application within the selected scope"/>
+       <TextBlock x:Name="FlowDetail" TextWrapping="Wrap" Margin="0,0,10,0" VerticalAlignment="Center" Text="Select a connection to see its details and live traffic."/>
+      </DockPanel>
+      <local:TrafficChart x:Name="FlowGraph" Height="106" Visibility="Collapsed" ClipToBounds="True"/>
+     </StackPanel>
+    </Border>
+   </Grid>
+   <ScrollViewer Grid.Row="2" Grid.RowSpan="4" x:Name="SpeedPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+    <StackPanel>
+     <DockPanel Margin="0,0,0,16">
+      <Button DockPanel.Dock="Right" Click="PcCap" Margin="8,0,0,0" VerticalAlignment="Center" Content="This PC"/>
+      <Button DockPanel.Dock="Right" Click="UserCap" Margin="8,0,0,0" VerticalAlignment="Center" Content="Windows user"/>
+      <Button DockPanel.Dock="Right" Click="PickCap" Margin="14,0,0,0" VerticalAlignment="Center">
+       <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE710;" Margin="0,0,8,0"/><TextBlock Text="Choose program"/></StackPanel>
+      </Button>
+      <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"
+        Text="Set one rule per target. Edit a saved rule to change its conditions."/>
+     </DockPanel>
+     <Border x:Name="CapEditor" Style="{StaticResource Panel}" Padding="20,17" Visibility="Collapsed" Margin="0,0,0,18">
+      <StackPanel>
+       <TextBlock Style="{StaticResource Heading}" x:Name="CapName"/>
+       <TextBlock TextWrapping="Wrap" x:Name="CapPath" Margin="0,4,0,16" Foreground="{DynamicResource Muted}"/>
+       <UniformGrid Columns="2">
+        <StackPanel Margin="0,0,14,0">
+         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+          <TextBlock Style="{StaticResource Glyph}" Text="&#xE896;" Foreground="{DynamicResource Download}" Margin="0,0,7,0"/>
+          <TextBlock Text="Download  (KiB/s)" FontWeight="SemiBold"/>
+         </StackPanel>
+         <TextBox x:Name="DownloadLimit" MaxLength="7" AutomationProperties.Name="Download KiB per second"/>
+         <CheckBox x:Name="BlockDownload" Content="Block downloads" Margin="0,10,0,0" Checked="DirectionChanged" Unchecked="DirectionChanged"/>
+        </StackPanel>
+        <StackPanel Margin="14,0,0,0">
+         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+          <TextBlock Style="{StaticResource Glyph}" Text="&#xE898;" Foreground="{DynamicResource Upload}" Margin="0,0,7,0"/>
+          <TextBlock Text="Upload  (KiB/s)" FontWeight="SemiBold"/>
+         </StackPanel>
+         <TextBox x:Name="UploadLimit" MaxLength="7" AutomationProperties.Name="Upload KiB per second"/>
+         <CheckBox x:Name="BlockUpload" Content="Block uploads" Margin="0,10,0,0" Checked="DirectionChanged" Unchecked="DirectionChanged"/>
+        </StackPanel>
+       </UniformGrid>
+       <TextBlock Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Text="Use 0 for unlimited. A block overrides the rate. Blocking one direction can also interrupt transfers in the other." Margin="0,10,0,16"/>
+       <UniformGrid Columns="4">
+        <StackPanel Margin="0,0,10,0"><TextBlock Text="Start · HH:mm"/><TextBox x:Name="CapStart" MaxLength="5"/></StackPanel>
+        <StackPanel Margin="0,0,10,0"><TextBlock Text="End · HH:mm"/><TextBox x:Name="CapEnd" MaxLength="5"/></StackPanel>
+        <StackPanel Margin="0,0,10,0"><TextBlock Text="After quota · MiB"/><TextBox x:Name="CapQuota"/></StackPanel>
+        <StackPanel><TextBlock Text="App priority"/><ComboBox x:Name="CapWeight"/></StackPanel>
+       </UniformGrid>
+       <TextBlock Margin="0,6,0,12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Text="Equal times mean all day. Quota 0 applies immediately. App and PC quotas use this month’s Internet totals. User or filtered quotas count matching traffic from setup, including local transfers. Priority divides a PC limit into 1, 2 or 4 shares."/>
+       <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="2.3*"/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <StackPanel Margin="0,0,10,0"><TextBlock Text="Remote IP, CIDR or domain"/><TextBox x:Name="CapAddress"/></StackPanel>
+        <StackPanel Grid.Column="1" Margin="0,0,10,0"><TextBlock Text="Remote port"/><TextBox x:Name="CapPort"/></StackPanel>
+        <StackPanel Grid.Column="2" Margin="0,0,10,0"><TextBlock Text="Local port"/><TextBox x:Name="CapLocal"/></StackPanel>
+        <StackPanel Grid.Column="3"><TextBlock Text="Protocol"/><ComboBox x:Name="CapProtocol"/></StackPanel>
+       </Grid>
+       <TextBlock Margin="0,6,0,12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Text="Blank address and port 0 match all. Domain filters use the Windows DNS cache and may affect shared addresses. A local port can be reused."/>
+       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button Content="Cancel" Click="CancelCap" Margin="0,0,9,0"/>
+        <Button Content="Save rules" Click="SaveCap" Background="{DynamicResource Blue}" Foreground="{DynamicResource BaseFill}"/>
+       </StackPanel>
+      </StackPanel>
+     </Border>
+     <TextBlock Style="{StaticResource Heading}" Text="Saved rules" Margin="0,0,0,10"/>
+     <Border Style="{StaticResource Panel}" Padding="16,6">
+      <Grid>
+       <TextBlock x:Name="NoCaps" Text="No traffic rules set." Foreground="{DynamicResource Muted}" Margin="0,22" HorizontalAlignment="Center"/>
+       <ItemsControl x:Name="CapList">
+        <ItemsControl.ItemTemplate><DataTemplate>
+         <Border Padding="0,12" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource RulesLine}">
+          <DockPanel>
+           <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="14,0,0,0">
+            <Button Content="Edit" Click="EditCap" Margin="0,0,9,0"/>
+            <Button Content="Remove" Click="RemoveCap"/>
+           </StackPanel>
+           <StackPanel>
+            <TextBlock FontWeight="SemiBold" Text="{Binding Rule.Name}" ToolTip="{Binding Rule.Path}"/>
+            <TextBlock Text="{Binding Rates}" Margin="0,3" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+            <TextBlock Text="{Binding Rule.Conditions}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+            <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Blue}" TextWrapping="Wrap"/>
+           </StackPanel>
+          </DockPanel>
+         </Border>
+        </DataTemplate></ItemsControl.ItemTemplate>
+       </ItemsControl>
+      </Grid>
+     </Border>
+     <TextBlock Margin="0,16" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
+      Text="Rules filter TCP and UDP data using WinDivert while Network Ledger runs, even if recording is paused. Short connections may pass before a rule takes effect. Shared ports and loopback traffic are excluded."/>
+    </StackPanel>
+   </ScrollViewer>
+   <ScrollViewer Grid.Row="2" Grid.RowSpan="4" x:Name="AlertPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+    <StackPanel>
+     <Border Style="{StaticResource Panel}" Padding="18,14">
+      <StackPanel>
+       <DockPanel>
+        <Button DockPanel.Dock="Right" Content="Test notification" Click="TestAlert"/>
+        <TextBlock Text="Windows notifications" Style="{StaticResource Heading}"/>
+       </DockPanel>
+       <UniformGrid Columns="2" Margin="0,7,0,5">
+        <CheckBox x:Name="NotifyDevices" Content="New and returning devices" Click="CategoriesChanged"/>
+        <CheckBox x:Name="NotifyFirst" Content="First internet use by a new app" Click="CategoriesChanged"/>
+        <CheckBox x:Name="NotifyConnections" Content="First app connection on each network" Click="CategoriesChanged"/>
+        <CheckBox x:Name="NotifyReview" Content="Unusual traffic" Click="CategoriesChanged"/>
+       </UniformGrid>
+       <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Text="Each app can notify once per Wi-Fi or Ethernet network, even after a restart. Both app options together produce one notice. Mute device alerts on the Devices page."/>
+       <CheckBox x:Name="AskBlock" Content="Ask about blocking a newly connected app" Click="CategoriesChanged" Margin="0,6,0,0"/>
+       <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Text="Optional prompt after a first connection notice. Traffic can pass before you choose. Existing firewall rules remain in place."/>
+       <Border Background="{DynamicResource CardEdge}" Height="1" Margin="0,12"/>
+       <TextBlock FontWeight="SemiBold" Text="Review activity within a minute"/>
+       <WrapPanel Margin="0,10,0,9">
+        <TextBox x:Name="ReviewUpload" Width="76" MaxLength="7" AutomationProperties.Name="External uploads in MiB"/>
+        <TextBlock Text="MiB uploaded externally" VerticalAlignment="Center" Margin="8,0,20,0"/>
+        <TextBox x:Name="ReviewPeers" Width="64" MaxLength="4" AutomationProperties.Name="External addresses per app"/>
+        <TextBlock Text="external addresses per app" VerticalAlignment="Center" Margin="8,0,18,0"/>
+        <Button Content="Apply" Click="SaveThresholds"/>
+       </WrapPanel>
+       <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Text="Also flags first external activity from a temporary folder. These signals can occur during normal use. Nothing is blocked automatically."/>
+       <Border Background="{DynamicResource CardEdge}" Height="1" Margin="0,12"/>
+       <DockPanel>
+        <Button DockPanel.Dock="Right" x:Name="ListUpdate" Content="Update threat list" Click="UpdateList"/>
+        <TextBlock FontWeight="SemiBold" VerticalAlignment="Center" Text="Threat and anomaly detection"/>
+       </DockPanel>
+       <TextBlock TextWrapping="Wrap" Margin="0,6" Foreground="{DynamicResource Muted}" Text="Unusual traffic also checks for sudden Internet spikes, possible RDP traffic, router MAC changes and threat list matches. Cached DNS names may share an IP. Updating downloads HaGeZi lists from jsDelivr without sending your traffic log."/>
+       <TextBlock x:Name="ListStatus" TextWrapping="Wrap" Foreground="{DynamicResource Blue}"/>
+      </StackPanel>
+     </Border>
+     <DockPanel Margin="0,14,0,10">
+      <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Content="Clear list" Click="ClearAlerts"/>
+      <TextBlock Text="Recent alerts" Style="{StaticResource Heading}"/>
+     </DockPanel>
+     <Border Style="{StaticResource Panel}" Padding="16,4">
+      <Grid>
+       <TextBlock x:Name="NoAlerts" Margin="0,18" Foreground="{DynamicResource Muted}" Text="No alerts this session." HorizontalAlignment="Center"/>
+       <ItemsControl x:Name="AlertList">
+        <ItemsControl.ItemTemplate><DataTemplate>
+         <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource RulesLine}" Padding="0,12">
+          <DockPanel>
+           <TextBlock DockPanel.Dock="Left" Text="{Binding Icon}" FontSize="19" Margin="0,0,14,0" Style="{StaticResource Glyph}" Foreground="{DynamicResource Blue}"/>
+           <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" Text="{Binding When}" Foreground="{DynamicResource Muted}" FontSize="12"/>
+           <StackPanel ToolTip="{Binding Path}">
+            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+            <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="13" Margin="0,3,0,0"/>
+           </StackPanel>
+          </DockPanel>
+         </Border>
+        </DataTemplate></ItemsControl.ItemTemplate>
+       </ItemsControl>
+      </Grid>
+     </Border>
+    </StackPanel>
+   </ScrollViewer>
+   <ScrollViewer Grid.Row="2" Grid.RowSpan="4" x:Name="Preferences" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+    <StackPanel>
+     <Border Style="{StaticResource Panel}" Padding="18,14" Margin="0,0,0,16">
+      <DockPanel>
+       <ComboBox x:Name="BackdropChoice" DockPanel.Dock="Right" Width="155" SelectionChanged="BackdropChanged" AutomationProperties.Name="Window backdrop"/>
+       <StackPanel>
+        <TextBlock Text="Window backdrop" FontWeight="SemiBold"/>
+        <TextBlock x:Name="BackdropState" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,4,12,0"/>
+       </StackPanel>
+      </DockPanel>
+     </Border>
+     <TextBlock Text="Monitoring" Style="{StaticResource Heading}" Margin="0,0,0,10"/>
+     <Border Style="{StaticResource Panel}" Padding="18">
+      <StackPanel>
+       <DockPanel>
+        <Button DockPanel.Dock="Right" Click="Toggle" x:Name="ToggleButton" VerticalAlignment="Center"/>
+        <StackPanel><TextBlock Text="Network recording" FontWeight="SemiBold"/>
+         <TextBlock Text="Closing the window keeps recording in the notification area." Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/></StackPanel>
+       </DockPanel>
+       <Separator Margin="0,15"/>
+       <CheckBox x:Name="StartAtLogin" Content="Start when I sign in" Click="ToggleStartup"/>
+       <TextBlock Text="Requires the full app folder in C:\Program Files\Network Ledger." Foreground="{DynamicResource Muted}" Margin="31,2,0,0"/>
+      </StackPanel>
+     </Border>
+     <TextBlock Text="Data alert" Style="{StaticResource Heading}" Margin="0,20,0,10"/>
+     <Border Style="{StaticResource Panel}" Padding="18">
+      <StackPanel>
+       <TextBlock Text="Monthly external traffic limit" FontWeight="SemiBold"/>
+       <TextBlock Text="Show a notification when estimated external downloads and uploads reach this amount. The counter resets on the first of each month. Enter 0 to turn alerts off." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,4,0,14"/>
+       <StackPanel Orientation="Horizontal">
+        <TextBox x:Name="Limit" Width="115" MaxLength="12" AutomationProperties.Name="Monthly external traffic limit"/>
+        <TextBlock Text="GiB" Margin="8,0,18,0" VerticalAlignment="Center"/><Button Content="Save alert" Click="SaveLimit"/>
+        <TextBlock x:Name="LimitStatus" Margin="14,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Green}"/>
+       </StackPanel>
+      </StackPanel>
+     </Border>
+     <TextBlock Text="Connection locations" Style="{StaticResource Heading}" Margin="0,20,0,10"/>
+     <Border Style="{StaticResource Panel}" Padding="18">
+      <DockPanel>
+       <Button DockPanel.Dock="Right" Content="Update countries" Click="CountryUpdate" x:Name="CountryButton" VerticalAlignment="Center" Margin="16,0,0,0"/>
+       <StackPanel>
+        <TextBlock Text="Show approximate country codes on selected connections. Downloads the DB-IP Lite database for offline lookups. IP addresses stay on this PC." TextWrapping="Wrap"/>
+        <TextBlock Foreground="{DynamicResource Muted}" TextWrapping="Wrap" x:Name="CountryStatus" Text="IP geolocation by DB-IP.com · CC BY 4.0 · No database downloaded"/>
+       </StackPanel>
+      </DockPanel>
+     </Border>
+     <TextBlock Text="Remote management" Style="{StaticResource Heading}" Margin="0,20,0,10"/>
+     <Border Style="{StaticResource Panel}" Padding="18">
+      <DockPanel>
+       <Button DockPanel.Dock="Right" Content="Manage sessions" Click="OpenManagement" VerticalAlignment="Center" Margin="16,0,0,0"/>
+       <TextBlock Text="Start a temporary session for one Windows account or inspect another PC. Sharing is off until you start it." TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+      </DockPanel>
+     </Border>
+     <TextBlock Text="Local history" Style="{StaticResource Heading}" Margin="0,20,0,10"/>
+     <Border Style="{StaticResource Panel}" Padding="18">
+      <DockPanel>
+       <Button DockPanel.Dock="Right" Content="Open history folder" Click="OpenFolder" VerticalAlignment="Center" Margin="16,0,0,0"/>
+       <TextBlock Text="Daily app totals are saved locally every 30 seconds. Device history is optional. Recent alerts stay in memory until you quit." TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+      </DockPanel>
+     </Border>
+     <DockPanel Margin="0,22,0,0">
+      <Button Content="Quit Network Ledger" Click="QuitClick" DockPanel.Dock="Right"/>
+      <TextBlock Text="Network Ledger  3.0" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+     </DockPanel>
+    </StackPanel>
+   </ScrollViewer>
+  </Grid>
+ </Grid>
+</Window>
+
+

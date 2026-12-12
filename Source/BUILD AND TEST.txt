@@ -1,0 +1,42 @@
+Use the .NET 10 SDK on Windows x64 from the Source folder.
+
+  dotnet restore app -r win-x64 --source https://api.nuget.org/v3/index.json
+  dotnet run --project tests -c Release
+  dotnet restore smoke -r win-x64 --source https://api.nuget.org/v3/index.json
+  dotnet run --project smoke -c Release -r win-x64 --no-restore
+  dotnet publish app -c Release -r win-x64 --self-contained false --no-restore -p:DebugType=None -o publish
+
+Keep the license files and notices with the published app. It requires
+Microsoft .NET Desktop Runtime 10 x64. The smoke project renders the main
+screens into its output folder with temporary usage data. The normal smoke
+run checks native filter syntax without starting WinDivert, opening live
+capture or changing firewall rules. Keep app/WinDivert with its license.
+It checks local TLS with synthetic data. For the optional online data test
+append -- --lists to the smoke command. It uses temporary files.
+
+Windows integration API
+Start a session in Settings > Manage sessions. See app/Management.cs for
+the reference .NET client, request and response types. Use Management.Call
+with a trusted host, verified SHA-256 session certificate fingerprint and a
+Request("snapshot") or Request("rates",path,downloadKiB,uploadKiB).
+Use the named Windows account. The pipe is NetworkLedger.v3. Each pinned
+TLS connection takes one UTF-8 JSON request with a four-byte big-endian
+length prefix (maximum 8192 bytes). Responses use the same framing.
+
+Elevated Windows verification
+1. Launch the published exe, accept the UAC prompt and confirm Recording.
+2. In a spare browser, download a few MB. Choose Today and All traffic.
+   Confirm graph activity and that the browser's download total grows.
+   Pause, quit and reopen. Confirm the recorded history remains.
+3. Verify the browser path, use the lock, confirm both managed firewall
+   rules and try a fresh connection after closing and reopening the browser.
+   Check another browser still connects. Unblock and test again.
+   Avoid remote access tools and programs essential to your connection.
+4. If using automatic startup, test sign-out and sign-in after installing
+   under Program Files. Check the tray icon and retained totals.
+5. With a nonessential test app, measure a sustained transfer each way
+   against a remote endpoint. Set a download cap of 2048 KiB/s and upload
+   cap of 512 KiB/s. Confirm Active, compare steady rates over 30 seconds
+   and verify an unrelated app is unaffected. Set one side to zero, repeat,
+   remove the rule and verify baseline rates return.
+

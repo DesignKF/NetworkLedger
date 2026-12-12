@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup><Compile Include="../app/Ledger.cs" Link="Ledger.cs"/></ItemGroup>
+  <ItemGroup><Compile Include="../app/Statistics.cs" Link="Statistics.cs"/></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../app/PortOwners.cs" Link="PortOwners.cs"/>
+    <Compile Include="../app/RatePipe.cs" Link="RatePipe.cs"/>
+    <Compile Include="../app/LocalNetwork.cs" Link="LocalNetwork.cs"/>
+    <Compile Include="../app/DeviceBook.cs" Link="DeviceBook.cs"/>
+    <Compile Include="../app/RouterLink.cs" Link="RouterLink.cs"/>
+    <Compile Include="../app/NetworkAlerts.cs" Link="NetworkAlerts.cs"/>
+    <Compile Include="../app/VirusTotal.cs" Link="VirusTotal.cs"/>
+    <Compile Include="../app/Connections.cs" Link="Connections.cs"/>
+    <Compile Include="../app/Threats.cs" Link="Threats.cs"/>
+  </ItemGroup>
+</Project>

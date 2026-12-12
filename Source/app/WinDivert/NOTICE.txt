@@ -1,0 +1,15 @@
+Network Ledger uses the unchanged WinDivert 2.2.2-A x64 DLL and driver
+under LGPLv3. Copyright Basil and contributors. See LICENSE in this folder.
+The native components are loaded only for speed control.
+
+Distribution and corresponding source
+https://reqrypt.org/windivert.html
+https://github.com/basil00/WinDivert/releases/tag/v2.2.2
+https://github.com/basil00/WinDivert/archive/refs/tags/v2.2.2.zip
+
+Archive SHA256 63CB41763BB4B20F600B6DE04E991A9C2BE73279E317D4D82F237B150C5F3F15
+
+The bundled application source includes build instructions. To relink with
+a compatible modified version, replace the native components in app/WinDivert,
+update the two file integrity hashes in app/RatePipe.cs and rebuild.
+Windows driver signing requirements apply.
