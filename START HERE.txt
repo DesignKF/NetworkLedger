@@ -1,12 +1,29 @@
-NETWORK LEDGER 3.0  |  Windows x64
+NETWORK LEDGER 3.1  |  Windows x64
 
 Quit older versions from Settings > Quit Network Ledger. Closing the window
-keeps the old version running. Open the Network Ledger 3.0 folder and run
-NetworkLedger.exe. If you received a ZIP, extract the entire folder first.
+keeps the old version running. Run the Windows x64 MSI for a Start menu
+shortcut or extract the portable ZIP and open Network Ledger\NetworkLedger.exe.
 Keep the DLLs, amd64 and WinDivert folders next to the program.
 Windows requests administrator access for network events and firewall rules.
-The executable is unsigned. It needs Microsoft .NET 10 Desktop Runtime x64.
-https://dotnet.microsoft.com/en-us/download/dotnet/10.0
+The installer and app are unsigned. Both packages include .NET 10.
+Both use the same per-user Windows settings and history. The portable
+edition runs without installation and does not put history in the ZIP.
+
+Theme and updates
+- Settings > Theme colors offers accent presets, a color spectrum, hex
+  entry, separate download and upload colors and a surface tint slider.
+  Reset colors restores the blue from the icon and default graph colors.
+- Settings > Updates checks DesignKF/NetworkLedger on GitHub weekly by
+  default while running. Choose daily, weekly, every two weeks, every
+  30 days or disabled. Check now works even with scheduled checks off.
+- Update and Revert require confirmation. The app checks the size and
+  SHA-256 digest from GitHub before opening the installer. The installed
+  edition uses Windows Installer for both upgrades and downgrades.
+  Portable downloads extract into a new folder. Quit the current app
+  before running the other copy. Older versions may lack newer settings.
+  Back up %LOCALAPPDATA%\NetworkLedger before switching if needed.
+- If a version will not launch, quit it and use a previous MSI or extract
+  the older portable ZIP from https://github.com/DesignKF/NetworkLedger/releases
 
 Monitoring
 - Pick Light or Dark at the top, or check Follow system. The choice is

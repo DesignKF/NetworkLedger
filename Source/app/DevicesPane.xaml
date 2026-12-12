@@ -56,7 +56,7 @@
             <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource Blue}" VerticalAlignment="Center" HorizontalAlignment="Center" Text="&#xE772;"/>
            </Border>
            <StackPanel VerticalAlignment="Center">
-            <TextBlock Text="{Binding Display}" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Text="{Binding Display}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
             <TextBlock Text="{Binding Ip}" Foreground="{DynamicResource Muted}" FontSize="12"/>
            </StackPanel>
           </DockPanel>

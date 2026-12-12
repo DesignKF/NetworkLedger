@@ -13,14 +13,38 @@ static class Appearance
         Registry.GetValue(Personalize,"AppsUseLightTheme",1) is 0;
     public static bool Dark { get; private set; }
     public static SolidColorBrush Brush(string key)=>(SolidColorBrush)Application.Current.FindResource(key);
-    public static void Apply(Application app,bool dark)
+    public const string LogoBlue="#2678E9";
+    public static bool Valid(string? value)=>value is {Length:7} && value[0]=='#' && value.Skip(1).All(char.IsAsciiHexDigit);
+    public static Color Parse(string value)=>(Color)ColorConverter.ConvertFromString(value);
+    public static Color Mix(Color a,Color b,double ratio)=>Color.FromArgb(a.A,
+        (byte)Math.Round(a.R+(b.R-a.R)*ratio),(byte)Math.Round(a.G+(b.G-a.G)*ratio),(byte)Math.Round(a.B+(b.B-a.B)*ratio));
+    static double Luminance(Color color)
+    {
+        static double Channel(double n)=>n<=.04045?n/12.92:Math.Pow((n+.055)/1.055,2.4);
+        return .2126*Channel(color.R/255d)+.7152*Channel(color.G/255d)+.0722*Channel(color.B/255d);
+    }
+    public static Color Contrast(Color color)=>Luminance(color)>.179?Colors.Black:Colors.White;
+    public static Color Selection(Color color,bool dark)
+    {
+        var background=Mix(dark?Parse("#202124"):Colors.White,color,.09);
+        double a=Luminance(background)+.05,b=Luminance(color)+.05;
+        return Math.Max(a,b)/Math.Min(a,b)>=3?background:Mix(Contrast(color),color,.04);
+    }
+    public static void Apply(Application app,bool dark,ViewPreferences? view=null)
     {
         Dark=dark;
-        void Set(string key,string light,string night)
+        Color accent=Parse(view?.Accent??LogoBlue);
+        void Put(object key,Color color)
         {
-            var brush=new SolidColorBrush((Color)ColorConverter.ConvertFromString(dark?night:light));
+            var brush=new SolidColorBrush(color);
             brush.Freeze();
             app.Resources[key]=brush;
+        }
+        void Set(string key,string light,string night)
+        {
+            var c=Parse(dark?night:light);
+            if(key is "PanelFill" or "BaseFill" or "MainFill" or "TableHead") c=Mix(c,accent,(view?.Tint??0)/100d);
+            Put(key,c);
         }
         Set("BaseFill","#EDF2FA","#202124");
         Set("MainFill","#74F6F8FC","#63282A2D");
@@ -28,11 +52,22 @@ static class Appearance
         Set("CardEdge","#DFE4EC","#484B50");
         Set("Ink","#192535","#F3F5F9");
         Set("Muted","#556478","#C3CBD6");
-        Set("Blue","#0967C6","#78C4FF");
+        Put("Accent",accent);
+        Put("OnAccent",Contrast(accent));
+        Put("Blue",Mix(accent,dark?Colors.White:Colors.Black,dark?.33:.16));
+        foreach(string suffix in new[]{"","Light1","Light2","Light3","Dark1","Dark2","Dark3"})
+        {
+            app.Resources["SystemAccentColor"+suffix]=accent;
+            Put("SystemAccentColor"+suffix+"Brush",accent);
+        }
+        Put("AccentFillColorDefaultBrush",accent);
+        Put("TextOnAccentFillColorPrimaryBrush",Contrast(accent));
+        Put(SystemColors.HighlightBrushKey,accent);
+        Put(SystemColors.HighlightTextBrushKey,Contrast(accent));
         Set("Green","#008679","#57DACA");
-        Set("NavSelected","#D9E7F8","#294B64");
+        Put("NavSelected",Selection(accent,dark));
         Set("HoverFill","#100074CB","#19FFFFFF");
-        Set("RowSelected","#EBF4FF","#284458");
+        Put("RowSelected",Selection(accent,dark));
         Set("TableHead","#F7F9FC","#292B2F");
         Set("RulesLine","#EFF1F5","#43464A");
         Set("AppTrack","#E6EDF7","#515B69");
@@ -40,8 +75,8 @@ static class Appearance
         Set("BadFill","#FFECE9","#5C3635");
         Set("WarnFill","#FFF0D3","#554022");
         Set("WarnInk","#74420D","#FFDD99");
-        Set("Download","#1676E8","#61B2FF");
-        Set("Upload","#049E8B","#49CEBC");
+        Set("Download",view?.Download??"#1676E8",view?.Download??"#61B2FF");
+        Set("Upload",view?.Upload??"#049E8B",view?.Upload??"#49CEBC");
     }
 
     [StructLayout(LayoutKind.Sequential)]

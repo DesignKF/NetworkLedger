@@ -42,6 +42,7 @@ partial class Dashboard : Window
         bandwidth=new Bandwidth(ledger.DirectoryPath,ledger);
         InitializeComponent();
         InitializeView();
+        InitializeUpdates();
         IEnumerable<string> prior=[];
         try{prior=ledger.Read(DateOnly.MinValue,DateOnly.MaxValue).Keys;}
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){historyError=ex.Message;}
@@ -267,6 +268,7 @@ partial class Dashboard : Window
             if(col.Header is string text && text.Length>0)
                 col.Header=text.TrimEnd(' ','↓','↑')+(col.SortMemberPath==sort.ToString()?(descending?" ↓":" ↑"):"");
         }
+        var selected=(Programs.SelectedItem as AppRow)?.Key;
         while(rows.Count>displayed.Count) rows.RemoveAt(rows.Count-1);
         for(int i=0;i<displayed.Count;i++)
         {
@@ -277,6 +279,7 @@ partial class Dashboard : Window
             var row=new AppRow(item,fraction,Available,AppIcon(item.Key),Rules,cap);
             if(i==rows.Count) rows.Add(row); else rows[i]=row;
         }
+        if(selected!=null) Programs.SelectedItem=rows.FirstOrDefault(row=>string.Equals(row.Key,selected,StringComparison.OrdinalIgnoreCase));
     }
 
     ImageSource? AppIcon(string path)

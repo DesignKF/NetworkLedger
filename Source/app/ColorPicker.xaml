@@ -1,0 +1,38 @@
+<Window x:Class="NetworkLedger.ColorPicker" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Choose color" WindowStartupLocation="CenterOwner"
+ Width="402" SizeToContent="Height" ResizeMode="NoResize" ShowInTaskbar="False" Background="{DynamicResource BaseFill}" Foreground="{DynamicResource Ink}">
+ <StackPanel Margin="22,18,22,22">
+  <TextBlock FontSize="20" FontWeight="SemiBold" x:Name="Caption" Margin="0,0,0,14"/>
+  <Grid Height="180" x:Name="Plane" MouseLeftButtonDown="Pick" MouseMove="Pick" MouseLeftButtonUp="EndPick" Cursor="Cross" ClipToBounds="True">
+   <Rectangle><Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="White"/><GradientStop Color="#00FFFFFF" Offset="1"/></LinearGradientBrush></Rectangle.Fill></Rectangle>
+   <Rectangle><Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00000000"/><GradientStop Color="Black" Offset="1"/></LinearGradientBrush></Rectangle.Fill></Rectangle>
+   <Canvas IsHitTestVisible="False"><Ellipse x:Name="Marker" Width="16" Height="16" Stroke="White" StrokeThickness="2.5"><Ellipse.Effect><DropShadowEffect BlurRadius="3" ShadowDepth="0"/></Ellipse.Effect></Ellipse></Canvas>
+  </Grid>
+  <Grid Height="34" Margin="0,8,0,8">
+   <Border Height="12" CornerRadius="6" Margin="6,0">
+    <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+     <GradientStop Color="Red"/><GradientStop Color="Yellow" Offset=".16667"/><GradientStop Color="Lime" Offset=".33333"/>
+     <GradientStop Color="Cyan" Offset=".5"/><GradientStop Color="Blue" Offset=".66667"/><GradientStop Color="Magenta" Offset=".83333"/><GradientStop Color="Red" Offset="1"/>
+    </LinearGradientBrush></Border.Background>
+   </Border>
+   <Slider x:Name="Hue" Minimum="0" Maximum="360" IsMoveToPointEnabled="True" ValueChanged="MoveHue" AutomationProperties.Name="Hue">
+    <Slider.Template><ControlTemplate TargetType="Slider">
+     <Track x:Name="PART_Track" VerticalAlignment="Center">
+      <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge" Opacity="0"/></Track.DecreaseRepeatButton>
+      <Track.Thumb><Thumb Width="17" Height="23"><Thumb.Template><ControlTemplate TargetType="Thumb"><Border BorderBrush="White" BorderThickness="3" CornerRadius="5" Background="Transparent"><Border.Effect><DropShadowEffect ShadowDepth="0" BlurRadius="4"/></Border.Effect></Border></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+      <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Opacity="0"/></Track.IncreaseRepeatButton>
+     </Track>
+    </ControlTemplate></Slider.Template>
+   </Slider>
+  </Grid>
+  <DockPanel>
+   <TextBox x:Name="Hex" Width="112" DockPanel.Dock="Right" MaxLength="7" TextChanged="EnterHex" FontFamily="Consolas" AutomationProperties.Name="Hex color"/>
+   <Border x:Name="Sample" DockPanel.Dock="Left" Width="48" CornerRadius="7" Margin="0,0,10,0"/>
+   <TextBlock Text="Hex color" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+  </DockPanel>
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+   <Button Content="Cancel" IsCancel="True" Margin="0,0,10,0"/>
+   <Button x:Name="Apply" Content="Apply color" IsDefault="True" Click="Accept" Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}"/>
+  </StackPanel>
+ </StackPanel>
+</Window>

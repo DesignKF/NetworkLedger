@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+**/*_wpftmp.csproj
+Source/publish/
+dist/
+.build-tools/
+.vs/
+*.user
+desktop.ini

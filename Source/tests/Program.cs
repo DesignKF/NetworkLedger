@@ -18,6 +18,7 @@ try
     AlertTests.Run(temp,Check);
     ConnectionTests.Run(temp,Check);
     await VirusTotalTests.Run(temp,Check);
+    await UpdateTests.Run(temp,Check);
     Check(ledger.Read(first,current).Count==0,"blank history starts empty");
     ledger.Add(first,app,312,true,false);
     ledger.Add(current,app,2048,false,false);

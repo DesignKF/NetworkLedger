@@ -82,6 +82,10 @@ sealed class Management : IDisposable
                 var response=handle(request);
                 status(response.Error??(request.Action=="rates"?"Updated app rates":"Read usage snapshot"));
                 await Write(secure,response,timeout.Token);
+                // Disconnect discards unread pipe data. Let the one-request client
+                // finish reading and close, bounded by the existing session timeout.
+                try{_ = await secure.ReadAsync(new byte[1],timeout.Token);}
+                catch(IOException){}
             }
             catch(Exception ex) when(!token.IsCancellationRequested)
             {

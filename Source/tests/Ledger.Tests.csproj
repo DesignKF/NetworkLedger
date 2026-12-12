@@ -14,5 +14,6 @@
     <Compile Include="../app/VirusTotal.cs" Link="VirusTotal.cs"/>
     <Compile Include="../app/Connections.cs" Link="Connections.cs"/>
     <Compile Include="../app/Threats.cs" Link="Threats.cs"/>
+    <Compile Include="../app/Releases.cs" Link="Releases.cs"/>
   </ItemGroup>
 </Project>

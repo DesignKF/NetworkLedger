@@ -1,5 +1,18 @@
 Use the .NET 10 SDK on Windows x64 from the Source folder.
 
+For the self-contained MSI and portable ZIP run in PowerShell 7 from the
+repository root. Use a new output directory for each build.
+
+  dotnet tool install wix --tool-path .build-tools --version 4.0.6 --add-source https://api.nuget.org/v3/index.json
+  ./Source/Package.ps1 -Wix (Resolve-Path .build-tools/wix.exe).Path -Output dist
+
+Publish the two packages and SHA256.txt together on the stable GitHub
+release tagged vMAJOR.MINOR.PATCH. The update client requires GitHub's
+asset digest, exact package names, and a matching three-part version.
+Keep the MSI UpgradeCode unchanged across versions.
+
+For local development and the framework-dependent build:
+
   dotnet restore app -r win-x64 --source https://api.nuget.org/v3/index.json
   dotnet run --project tests -c Release
   dotnet restore smoke -r win-x64 --source https://api.nuget.org/v3/index.json

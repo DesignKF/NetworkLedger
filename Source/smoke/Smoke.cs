@@ -169,6 +169,34 @@ static class Smoke
                 Console.WriteLine(name+" "+w.TableTitle.Text+" "+w.Programs.Items.Count);
             }
             Render("dashboard");
+            if(w.Frequency.SelectedIndex!=1) throw new Exception("Expected weekly update checks by default");
+            w.SettingsNav.IsChecked=true;
+            w.Frequency.SelectedIndex=4;
+            ((Button)w.Presets.Children[3]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            w.Tint.Value=12;
+            var custom=System.Text.Json.JsonSerializer.Deserialize<ViewPreferences>(File.ReadAllText(Path.Combine(tmp.FullName,"view.json")))!;
+            if(custom.CheckDays!=0 || custom.Accent!="#915CEE" || custom.Tint!=12 || w.SettingsNav.Foreground!=Appearance.Brush("Accent"))
+                throw new Exception("Custom colors or disabled check persistence");
+            var picker=new ColorPicker("Accent color",custom.Accent);
+            if(picker.Selected!=custom.Accent) throw new Exception("Initial color changed");
+            picker.Hex.Text="12AB34";
+            if(!picker.Apply.IsEnabled || picker.Selected!="#12AB34") throw new Exception("Hex color");
+            picker.Hex.Text="INVALID";
+            if(picker.Apply.IsEnabled) throw new Exception("Invalid color accepted");
+            picker.Close();
+            w.Background=Appearance.Brush("BaseFill");
+            Render("theme");
+            w.AppsNav.IsChecked=true;
+            w.Programs.SelectedIndex=0;
+            w.UpdateLayout();
+            var selectedRow=(DataGridRow)w.Programs.ItemContainerGenerator.ContainerFromIndex(0)!;
+            if(selectedRow.BorderBrush!=Appearance.Brush("Accent") || selectedRow.Foreground!=Appearance.Brush("Accent"))
+                throw new Exception("Selected row contrast");
+            Render("selection");
+            typeof(Dashboard).GetMethod("ResetColors",flags)!.Invoke(w,[w,new RoutedEventArgs()]);
+            w.Frequency.SelectedIndex=1;
+            w.HomeNav.IsChecked=true;
+            Console.WriteLine("PASS: accent, text, selected borders, hex input, tint, weekly default and disabled updates");
             var initialWidth=w.Cards.ColumnDefinitions[0].ActualWidth;
             var initialHeight=w.Board.RowDefinitions[2].ActualHeight;
             void Resize(GridSplitter splitter,double horizontal,double vertical)

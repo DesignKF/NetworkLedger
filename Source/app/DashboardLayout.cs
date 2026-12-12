@@ -10,6 +10,12 @@ sealed class ViewPreferences
 {
     public bool SystemTheme {get;set;}=true;
     public bool Dark {get;set;}
+    public string Accent {get;set;}=Appearance.LogoBlue;
+    public string? Download {get;set;}
+    public string? Upload {get;set;}
+    public int Tint {get;set;}
+    public int CheckDays {get;set;}=7;
+    public DateTimeOffset? LastCheck {get;set;}
     public int Scope {get;set;}
     public bool Columns {get;set;}
     public List<string> Searches {get;set;}=new();
@@ -35,12 +41,16 @@ partial class Dashboard
             {
                 var saved=JsonSerializer.Deserialize<ViewPreferences>(File.ReadAllText(ViewFile));
                 if(saved is not {Scope:>=0 and <=2,Widths.Length:6,Heights.Length:3,Searches.Count:<=30} || saved.Searches.Any(string.IsNullOrWhiteSpace) ||
+                    !Appearance.Valid(saved.Accent) || saved.Download!=null && !Appearance.Valid(saved.Download) ||
+                    saved.Upload!=null && !Appearance.Valid(saved.Upload) || saved.Tint is <0 or >25 ||
+                    saved.CheckDays is not (0 or 1 or 7 or 14 or 30) ||
                     saved.Widths.Concat(saved.Heights).Any(n=>!double.IsFinite(n)||n<=0||n>100000))
                     throw new InvalidDataException("Invalid dashboard settings.");
                 view=saved;
             }
         }
         catch(Exception e){invalidView=true;viewError="Check view.json. "+e.Message;}
+        InitializeColors();
         ApplyTheme();
         foreach(var name in new[]{"All traffic","Internet","Local"})
         {
@@ -95,8 +105,8 @@ partial class Dashboard
         {
             var button=(Button)Scopes.Children[i];
             button.SetResourceReference(BackgroundProperty,i==view.Scope?"NavSelected":"PanelFill");
-            button.SetResourceReference(ForegroundProperty,i==view.Scope?"Blue":"Ink");
-            button.SetResourceReference(BorderBrushProperty,i==view.Scope?"Blue":"CardEdge");
+            button.SetResourceReference(ForegroundProperty,i==view.Scope?"Accent":"Ink");
+            button.SetResourceReference(BorderBrushProperty,i==view.Scope?"Accent":"CardEdge");
             button.FontWeight=i==view.Scope?FontWeights.SemiBold:FontWeights.Normal;
         }
     }
@@ -120,14 +130,17 @@ partial class Dashboard
 #pragma warning disable WPF0001
         Application.Current.ThemeMode=view.SystemTheme?ThemeMode.System:dark?ThemeMode.Dark:ThemeMode.Light;
 #pragma warning restore WPF0001
-        Appearance.Apply(Application.Current,dark);
+        Appearance.Apply(Application.Current,dark,view);
+        UpdateColors();
         FollowSystem.IsChecked=view.SystemTheme;
         ThemeChoice.SelectedIndex=dark?1:0;
         settingTheme=false;
         if(!ready) return;
         UpdateBackdrop();Graph.InvalidateVisual();
         foreach(var item in widgets.Values) Appearance.Backdrop(item.Window,2);
+        var selected=(Programs.SelectedItem as AppRow)?.Key;
         rows.Clear();Refresh();
+        if(selected!=null) Programs.SelectedItem=rows.FirstOrDefault(row=>row.Key==selected);
     }
     void ShowPanels()
     {

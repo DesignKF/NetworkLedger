@@ -57,6 +57,7 @@ partial class Dashboard
         if(show?.WaitOne(0)==true) Reveal();
         if(closed) return;
         ticks++;
+        if(ticks%3600==1) ScheduledCheck();
         lastTick=DateTime.UtcNow;
         var elapsed=clock.Elapsed.TotalSeconds;
         clock.Restart();
