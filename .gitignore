@@ -3,6 +3,11 @@
 **/*_wpftmp.csproj
 Source/publish/
 dist/
+dist-signed/
+*.pfx
+*.p12
+*.key
+*.pem
 .build-tools/
 .vs/
 *.user

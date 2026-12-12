@@ -145,7 +145,8 @@ partial class Dashboard
         int mode=FlowMode.SelectedIndex;
         var query=FlowQuery.Text.Trim();
         var now=DateTimeOffset.Now;
-        filtered=flowBook.Records.Where(f=>(Scope==Scope.All || (Scope==Scope.Local)==f.Local) &&
+        var scope=Scope;
+        filtered=flowBook.Records.Where(f=>(scope==Scope.All || (scope==Scope.Local)==f.Local) &&
             (mode!=1 || now-f.Last<TimeSpan.FromSeconds(10)) && (query=="" ||
              $"{f.Key.App} {f.Key.Pid} {f.Endpoint} {f.Key.LocalPort} {f.Protocol}".Contains(query,StringComparison.OrdinalIgnoreCase)
              || Hosts(f).Any(name=>name.Contains(query,StringComparison.OrdinalIgnoreCase)))).OrderByDescending(f=>f.Last).ToList();
@@ -157,11 +158,12 @@ partial class Dashboard
                 .Select(g=>new{Name=mode==2?g.First().Name:"All apps",Endpoint=mode==2?"All addresses":g.Key,Protocol=g.Count()+" rows",
                     Network=Scope==Scope.External?"Internet":Scope.ToString(),Bytes=g.Sum(f=>f.Received+f.Sent),When=g.First().When})
                 .OrderByDescending(x=>x.Bytes).Select(x=>new{x.Name,x.Endpoint,x.Protocol,x.Network,Total=Usage.Size(x.Bytes),x.When}).ToArray();
-            FlowTable.ItemsSource=groups;count=groups.Length;chosen=null;
+            if(FlowTable.ItemsSource is not IEnumerable<object> old || !old.SequenceEqual(groups)) FlowTable.ItemsSource=groups;
+            count=groups.Length;chosen=null;
         }
         else
         {
-            FlowTable.ItemsSource=filtered;
+            if(FlowTable.ItemsSource is not List<Flow> old || !old.SequenceEqual(filtered)) FlowTable.ItemsSource=filtered;
             chosen=filtered.FirstOrDefault(f=>f.Key==chosen?.Key);
             FlowTable.SelectedItem=chosen;
         }

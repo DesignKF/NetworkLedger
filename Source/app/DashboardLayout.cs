@@ -89,6 +89,7 @@ partial class Dashboard
     }
     void SaveView()
     {
+        tintSave.Stop();
         if(invalidView) return;
         try
         {
@@ -138,9 +139,8 @@ partial class Dashboard
         if(!ready) return;
         UpdateBackdrop();Graph.InvalidateVisual();
         foreach(var item in widgets.Values) Appearance.Backdrop(item.Window,2);
-        var selected=(Programs.SelectedItem as AppRow)?.Key;
-        rows.Clear();Refresh();
-        if(selected!=null) Programs.SelectedItem=rows.FirstOrDefault(row=>row.Key==selected);
+        FlowGraph.InvalidateVisual();
+        foreach(var row in rows) row.ThemeChanged();
     }
     void ShowPanels()
     {

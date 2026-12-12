@@ -70,6 +70,7 @@ partial class Dashboard
     readonly string[] swatches=[Appearance.LogoBlue,"#0B9DAF","#16A471","#915CEE","#D85097","#E66735","#E5A72B"];
     void InitializeColors()
     {
+        tintSave.Tick+=(_,_)=>SaveView();
         Tint.Value=view.Tint;
         for(int index=0;index<colorNames.Length;index++)
         {
@@ -124,11 +125,16 @@ partial class Dashboard
         view.Accent=Appearance.LogoBlue;view.Download=null;view.Upload=null;view.Tint=0;Tint.Value=0;
         ApplyTheme();SaveView();
     }
+    readonly System.Windows.Threading.DispatcherTimer tintSave=new(){Interval=TimeSpan.FromMilliseconds(250)};
+    internal void FlushTint()
+    {
+        if(tintSave.IsEnabled) SaveView();
+    }
     void TintChanged(object sender,RoutedPropertyChangedEventArgs<double> e)
     {
-        if(!ready) return;
+        if(!ready || view.Tint==(int)e.NewValue) return;
         view.Tint=(int)e.NewValue;
-        Appearance.Apply(Application.Current,Appearance.Dark,view);
-        UpdateBackdrop();SaveView();
+        Appearance.Tint(Application.Current,Appearance.Brush("Accent").Color,view.Tint);
+        tintSave.Stop();tintSave.Start();
     }
 }

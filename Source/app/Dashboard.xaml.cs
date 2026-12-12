@@ -17,7 +17,10 @@ partial class Dashboard : Window
     readonly DispatcherTimer timer = new(){Interval=TimeSpan.FromSeconds(1)};
     readonly Stopwatch clock = new();
     readonly ObservableCollection<AppRow> rows = new();
-    readonly Dictionary<string,ImageSource?> icons=new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string,Task<ImageSource?>> icons=new(StringComparer.OrdinalIgnoreCase);
+    readonly SemaphoreSlim iconWorkers=new(2);
+    (Ranking Sort,bool Descending)? shownSort;
+    (bool Narrow,bool Small,bool Rules)? fitted;
     Dictionary<string,int> blocked = new(StringComparer.OrdinalIgnoreCase);
     List<Entry> displayed = new();
     SortedDictionary<DateOnly,Traffic> history = new();
@@ -79,6 +82,9 @@ partial class Dashboard : Window
     {
         bool narrow=Home && SideSplit.Visibility==Visibility.Visible;
         bool small=ActualWidth<1110 || narrow;
+        Graph.Height=Home?double.NaN:Math.Clamp(ActualHeight-700-(CustomDates.IsVisible?48:0)-(Warning.IsVisible?44:0),80,206);
+        if(fitted==(narrow,small,Rules)) return;
+        fitted=(narrow,small,Rules);
         Programs.Columns[4].Visibility=ShowIf(!Rules);
         Programs.Columns[5].Visibility=Programs.Columns[6].Visibility=ShowIf(!narrow);
         Programs.Columns[1].Visibility=Programs.Columns[2].Visibility=ShowIf(!Rules && !narrow);
@@ -90,22 +96,21 @@ partial class Dashboard : Window
         Programs.Columns[1].Width=small?96:116;
         Programs.Columns[2].Width=small?86:108;
         Programs.Columns[5].Width=small?88:112;
-        Graph.Height=Home?double.NaN:Math.Clamp(ActualHeight-700-(CustomDates.IsVisible?48:0)-(Warning.IsVisible?44:0),80,206);
     }
 
     void Navigate(object sender,RoutedEventArgs e)
     {
         if(!ready) return;
         ready=false;
-        PageTitle.Text=sender==AlertNav?"Alerts":(string)((RadioButton)sender).Content;
+        PageTitle.Text=(string)((RadioButton)sender).Content;
         AlertPage.Visibility=ShowIf(AlertNav.IsChecked==true);
         FlowPage.Visibility=ShowIf(FlowNav.IsChecked==true);
-        if(AlertNav.IsChecked==true) ReadAlerts();
+        if(AlertNav.IsChecked==true) ShowNoticeOptions(false);
         FreezeButton.Visibility=ShowIf(Home);
         if(!Home) ResumeChart();
         if(!History) focusApp=null;
         if(Home || Rules){sort=Rules?Ranking.App:Ranking.Total;descending=!Rules;}
-        for(int i=1;i<=3;i++) Programs.Columns[i].Visibility=ShowIf(!Rules);
+        Programs.Columns[3].Visibility=ShowIf(!Rules);
         Search.Clear();
         ActiveOnly.IsChecked=false;
         Filters.Visibility=ShowIf(UsagePage || FlowNav.IsChecked==true);
@@ -123,11 +128,12 @@ partial class Dashboard : Window
         Programs.Visibility=ShowIf(!History);
         DatesGrid.Visibility=ShowIf(History);
         ViewAll.Visibility=ShowIf(Home);
-        ChartRange.ItemsSource=History?new[]{"Daily","Monthly"}:new[]{"Last minute","Last 5 min","Last 15 min"};
+        if(ChartRange.Items.Count!=(History?2:3))
+            ChartRange.ItemsSource=History?new[]{"Daily","Monthly"}:new[]{"Last minute","Last 5 min","Last 15 min"};
         ChartRange.SelectedIndex=History?historyIndex:liveIndex;
         ChartTitle.Text=History?"Usage history":"Live traffic";
         DatesGrid.Tag=null;
-        if(Rules && firewall!=null) ReadFirewall();
+        if(Rules) RefreshFirewallAsync();
         if(Settings) UpdateStartup();
         if(DevicesNav.IsChecked==true) _=Devices.RefreshNetwork();
         ready=true;
@@ -262,30 +268,56 @@ partial class Dashboard : Window
         TableTitle.Text=Rules?$"Managed blocks  ·  {displayed.Count:N0}":Home?"Top applications":$"{displayed.Count:N0} applications   ·   {Usage.Size(total)} shown";
         Empty.Text=displayed.Count!=0?"":Rules && Search.Text.Length==0?"No programs blocked by Network Ledger.":
             active || Search.Text.Length>0?"No matching applications.":"No usage recorded for this period.";
-        foreach(var col in Programs.Columns)
+        if(shownSort!=(sort,descending))
         {
-            col.SortDirection=null;
-            if(col.Header is string text && text.Length>0)
-                col.Header=text.TrimEnd(' ','↓','↑')+(col.SortMemberPath==sort.ToString()?(descending?" ↓":" ↑"):"");
+            shownSort=(sort,descending);
+            foreach(var col in Programs.Columns)
+            {
+                col.SortDirection=null;
+                if(col.Header is string text && text.Length>0)
+                    col.Header=text.TrimEnd(' ','↓','↑')+(col.SortMemberPath==sort.ToString()?(descending?" ↓":" ↑"):"");
+            }
         }
         var selected=(Programs.SelectedItem as AppRow)?.Key;
+        Dictionary<string,AppRow>? prior=null;
+        if(rows.Count>displayed.Count) prior=rows.ToDictionary(r=>r.Key,StringComparer.OrdinalIgnoreCase);
         while(rows.Count>displayed.Count) rows.RemoveAt(rows.Count-1);
+        var limits=bandwidth.Limits;
+        var byPath=limits.Count==0?null:limits.DistinctBy(c=>c.Path,StringComparer.OrdinalIgnoreCase).ToDictionary(c=>c.Path,StringComparer.OrdinalIgnoreCase);
         for(int i=0;i<displayed.Count;i++)
         {
             var item=displayed[i];
-            var cap=bandwidth.Limits.FirstOrDefault(c=>string.Equals(c.Path,item.Key,StringComparison.OrdinalIgnoreCase));
+            var cap=byPath?.GetValueOrDefault(item.Key);
             double fraction=total>0?Math.Round((double)item.Bytes.Total/total,3):0;
-            if(i<rows.Count && rows[i].Item==item && rows[i].Limit==cap && rows[i].Fraction==fraction && rows[i].Available==Available && rows[i].ShowPath==Rules) continue;
-            var row=new AppRow(item,fraction,Available,AppIcon(item.Key),Rules,cap);
-            if(i==rows.Count) rows.Add(row); else rows[i]=row;
+            var row=i<rows.Count?rows[i]:null;
+            if(row==null || !string.Equals(row.Key,item.Key,StringComparison.OrdinalIgnoreCase))
+            {
+                if(row!=null) prior??=rows.ToDictionary(r=>r.Key,StringComparer.OrdinalIgnoreCase);
+                row=prior?.GetValueOrDefault(item.Key)??new AppRow(this,item);
+                if(i==rows.Count) rows.Add(row); else rows[i]=row;
+            }
+            row.Update(item,fraction,Available,Rules,cap);
         }
-        if(selected!=null) Programs.SelectedItem=rows.FirstOrDefault(row=>string.Equals(row.Key,selected,StringComparison.OrdinalIgnoreCase));
+        if(selected!=null && (Programs.SelectedItem as AppRow)?.Key!=selected)
+            Programs.SelectedItem=rows.FirstOrDefault(row=>string.Equals(row.Key,selected,StringComparison.OrdinalIgnoreCase));
     }
 
-    ImageSource? AppIcon(string path)
+    Task<ImageSource?> AppIcon(string path)
+    {
+        if(icons.TryGetValue(path,out var cached)) return cached;
+        if(icons.Count>=512) icons.Remove(icons.Keys.First());
+        return icons[path]=LoadIcon(path);
+    }
+    async Task<ImageSource?> LoadIcon(string path)
+    {
+        await iconWorkers.WaitAsync(lifetime.Token).ConfigureAwait(false);
+        try{return await Task.Run(()=>ExtractIcon(path),lifetime.Token).ConfigureAwait(false);}
+        finally{iconWorkers.Release();}
+    }
+    static ImageSource? ExtractIcon(string path)
     {
         if(!Usage.LooksLikeExe(path)) return null;
-        if(icons.TryGetValue(path,out var icon)) return icon;
+        ImageSource? icon=null;
         try
         {
             if(new DriveInfo(path[..1]).DriveType==DriveType.Fixed && File.Exists(path))
@@ -299,12 +331,53 @@ partial class Dashboard : Window
             }
         }
         catch(Exception ex) when(ex is ArgumentException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.ExternalException) {}
-        if(icons.Count<2048) icons[path]=icon;
         return icon;
     }
 
-    sealed record AppRow(Entry Item,double Fraction,bool Available,ImageSource? Icon,bool ShowPath,Cap? Limit)
+    sealed class AppRow(Dashboard owner,Entry initial):INotifyPropertyChanged
     {
+        public event PropertyChangedEventHandler? PropertyChanged;
+        public Entry Item {get;private set;}=initial;
+        double Fraction;
+        bool Available,ShowPath,requested;
+        Cap? Limit;
+        ImageSource? icon;
+        public ImageSource? Icon
+        {
+            get
+            {
+                if(!requested){requested=true;RequestIcon();}
+                return icon;
+            }
+        }
+        async void RequestIcon()
+        {
+            try
+            {
+                icon=await owner.AppIcon(Key);
+                if(icon!=null && !owner.closed){Changed(nameof(Icon));Changed(nameof(Fallback));}
+            }
+            catch(OperationCanceledException){}
+            catch(Exception ex){Debug.WriteLine(ex.Message);}
+        }
+        void Changed(string property)=>PropertyChanged?.Invoke(this,new(property));
+        public void ThemeChanged()
+        {
+            Changed(nameof(StateInk));Changed(nameof(StateBrush));Changed(nameof(ActionInk));Changed(nameof(CapInk));
+        }
+        public void Update(Entry item,double fraction,bool available,bool showPath,Cap? limit)
+        {
+            var old=Item;
+            bool state=old.Rules!=item.Rules || Available!=available || ShowPath!=showPath || Limit!=limit;
+            bool share=Fraction!=fraction;
+            Item=item;Fraction=fraction;Available=available;ShowPath=showPath;Limit=limit;
+            if(state){Changed("");return;}
+            if(old.Bytes.Down!=item.Bytes.Down) Changed(nameof(Down));
+            if(old.Bytes.Up!=item.Bytes.Up) Changed(nameof(Up));
+            if(old.Bytes.Total!=item.Bytes.Total) Changed(nameof(Total));
+            if(old.Rate.Total!=item.Rate.Total) Changed(nameof(Speed));
+            if(share){Changed(nameof(Bar));Changed(nameof(Share));}
+        }
         public Visibility PathVisible=>ShowIf(ShowPath);
         public Visibility Fallback=>ShowIf(Icon==null);
         public string Name=>Item.Name;

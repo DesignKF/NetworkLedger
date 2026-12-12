@@ -1,6 +1,41 @@
 # Windows x64, PowerShell 7, .NET 10 SDK and WiX 4.
-param([string]$Root=(Split-Path $PSScriptRoot),[string]$Wix='wix',[string]$Output='dist')
+param([string]$Root=(Split-Path $PSScriptRoot),[string]$Wix='wix',[string]$Output='dist',
+      [string]$CertificateThumbprint=$env:NETWORKLEDGER_SIGNING_THUMBPRINT,
+      [ValidateSet('CurrentUser','LocalMachine')][string]$CertificateStore='CurrentUser',
+      [switch]$RequireSignature)
 $ErrorActionPreference='Stop'
+if($CertificateThumbprint){
+    $CertificateThumbprint=$CertificateThumbprint -replace '\s',''
+    if($CertificateThumbprint -notmatch '^[a-fA-F0-9]{40}$'){throw 'Invalid certificate thumbprint.'}
+    $cert=Get-ChildItem "Cert:\$CertificateStore\My" -CodeSigningCert |
+        Where-Object Thumbprint -eq $CertificateThumbprint | Select-Object -First 1
+    if(!$cert -or !$cert.HasPrivateKey -or !$cert.Verify() -or $cert.Subject -eq $cert.Issuer){
+        throw 'A valid, trusted code-signing certificate with a private key is required.'
+    }
+    $tool=Get-Command signtool.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+    if(!$tool){
+        $tool=Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+            Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1 -ExpandProperty FullName
+    }
+    if(!$tool){throw 'Install the Windows SDK signing tools before making a signed release.'}
+}elseif($RequireSignature -or $PSBoundParameters.ContainsKey('CertificateThumbprint')){
+    throw 'No signing thumbprint provided. Refusing to create an unsigned release.'
+}else{
+    Write-Warning 'No certificate configured. Creating an unsigned build.'
+}
+function Add-ReleaseSignature([string]$Path){
+    if(!$CertificateThumbprint){return}
+    $storeArgs=@()
+    if($CertificateStore -eq 'LocalMachine'){$storeArgs+='/sm'}
+    & $tool sign @storeArgs /s My /sha1 $CertificateThumbprint /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d 'Network Ledger' $Path
+    if($LASTEXITCODE){throw "Signing failed for $Path"}
+    & $tool verify /pa /tw $Path
+    if($LASTEXITCODE){throw "Timestamp or signature verification failed for $Path"}
+    $signature=Get-AuthenticodeSignature -LiteralPath $Path
+    if($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or $signature.SignerCertificate.Thumbprint -ne $CertificateThumbprint){
+        throw "Unexpected signer or missing timestamp for $Path"
+    }
+}
 $Root=(Resolve-Path $Root).Path
 $Output=[IO.Directory]::CreateDirectory($Output).FullName
 $source=Join-Path $Root 'Source'
@@ -24,6 +59,8 @@ foreach($name in 'NetworkLedger.exe','NetworkLedger.dll','WinDivert/WinDivert64.
 $portable=Join-Path $Output "NetworkLedger-$version-portable-win-x64.zip"
 $msi=Join-Path $Output "NetworkLedger-$version-win-x64.msi"
 if((Test-Path $portable) -or (Test-Path $msi)){throw 'Use an empty release output directory.'}
+Add-ReleaseSignature (Join-Path $target 'NetworkLedger.dll')
+Add-ReleaseSignature (Join-Path $target 'NetworkLedger.exe')
 [IO.Compression.ZipFile]::CreateFromDirectory($target,$portable,[IO.Compression.CompressionLevel]::Optimal,$true)
 $xml=[Text.StringBuilder]::new()
 function Write-PackageDirectory([string]$path){
@@ -69,4 +106,5 @@ $wxs=Join-Path $build 'Setup.wxs'
 "@ | Set-Content -LiteralPath $wxs -Encoding utf8
 & $Wix build $wxs -arch x64 -intermediateFolder $build -pdbtype none -o $msi
 if($LASTEXITCODE){throw 'Windows Installer build failed'}
+Add-ReleaseSignature $msi
 Get-FileHash -LiteralPath $portable,$msi | ForEach-Object {"$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))"} | Set-Content (Join-Path $Output "NetworkLedger-$version-SHA256.txt") -Encoding ascii

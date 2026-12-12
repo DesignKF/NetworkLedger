@@ -6,6 +6,29 @@ repository root. Use a new output directory for each build.
   dotnet tool install wix --tool-path .build-tools --version 4.0.6 --add-source https://api.nuget.org/v3/index.json
   ./Source/Package.ps1 -Wix (Resolve-Path .build-tools/wix.exe).Path -Output dist
 
+Signing future releases
+
+1. Choose the publisher name Windows should display. Obtain a publicly
+   trusted Authenticode certificate from a certificate authority that
+   supports your country and account type. Complete its identity check.
+2. Install the provider's token software and the Windows SDK signing
+   tools. Keep the private key on the token. Never add keys to Git.
+3. Connect the token and list the certificates in PowerShell 7.
+
+   Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Select-Object Subject, Thumbprint, NotAfter
+
+4. From the repository root, replace THUMBPRINT with the matching value.
+   For a machine certificate add -CertificateStore LocalMachine.
+
+   ./Source/Package.ps1 -Wix (Resolve-Path .build-tools/wix.exe).Path -Output dist-signed -CertificateThumbprint THUMBPRINT -RequireSignature
+
+The script signs the app EXE and DLL before packaging and then the MSI.
+It verifies the signer and DigiCert timestamp before writing checksums.
+Only publish after a successful build. With -RequireSignature, a missing
+certificate stops the build. Without a configured certificate the default
+development build is unsigned. A signature cannot guarantee SmartScreen
+will suppress warnings.
+
 Publish the two packages and SHA256.txt together on the stable GitHub
 release tagged vMAJOR.MINOR.PATCH. The update client requires GitHub's
 asset digest, exact package names, and a matching three-part version.

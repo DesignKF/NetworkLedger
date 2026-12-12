@@ -35,7 +35,7 @@ partial class Dashboard
         using var icon=new System.Drawing.Icon(resource,32,32);
         tray=new Forms.NotifyIcon{Icon=(System.Drawing.Icon)icon.Clone(),Text="Network Ledger",ContextMenuStrip=menu,Visible=true};
         tray.DoubleClick+=(_,_)=>Reveal();
-        tray.BalloonTipClicked+=(_,_)=>{Reveal();AlertNav.IsChecked=true;};
+        tray.BalloonTipClicked+=(_,_)=>{Reveal();OpenNotifications(Bell,new RoutedEventArgs());};
         try
         {
             if(File.Exists(BudgetFile)) budget=JsonSerializer.Deserialize<Budget>(File.ReadAllText(BudgetFile))??new();
@@ -137,8 +137,36 @@ partial class Dashboard
         Save();
     }
 
+    int firewallRevision;
+    bool readingRules;
+    async void RefreshFirewallAsync()
+    {
+        if(readingRules || firewall==null) return;
+        readingRules=true;
+        int revision=firewallRevision;
+        try
+        {
+            var snapshot=await Task.Run(()=>
+            {
+                var reader=new Firewall();
+                return (Rules:reader.Read(),Disabled:reader.SomeActiveProfileDisabled());
+            });
+            if(closed || revision!=firewallRevision) return;
+            blocked=snapshot.Rules;
+            firewallError=null;
+            profileWarning=snapshot.Disabled?"A firewall profile is off. Block rules may not apply.":null;
+        }
+        catch(Exception ex)
+        {
+            if(closed || revision!=firewallRevision) return;
+            firewallError=ex.Message;
+        }
+        finally{readingRules=false;}
+        if(Rules || Apps || Home) Refresh();
+    }
     void ReadFirewall()
     {
+        firewallRevision++;
         try
         {
             firewall??=new Firewall();
@@ -148,7 +176,11 @@ partial class Dashboard
         }
         catch(Exception ex){firewallError=ex.Message;}
     }
-    void RefreshRules(object sender,RoutedEventArgs e){ReadFirewall();Refresh();}
+    void RefreshRules(object sender,RoutedEventArgs e)
+    {
+        if(firewall!=null) RefreshFirewallAsync();
+        else {ReadFirewall();Refresh();}
+    }
     void Choose(object sender,RoutedEventArgs e)
     {
         var dialog=new OpenFileDialog{Filter="Windows programs (*.exe)|*.exe",CheckFileExists=true,DereferenceLinks=true};
@@ -232,7 +264,10 @@ partial class Dashboard
         BudgetBar.Value=Math.Min(100,100d*used/(double)budget.Bytes);
         BudgetBar.Foreground=used>=budget.Bytes?Brushes.DarkOrange:Brushes.DodgerBlue;
         if(budget.Due(used,today) && WriteBudget(budget with{LastAlert=Budget.Month(today)}))
-            tray?.ShowBalloonTip(8000,"Monthly usage alert",$"External traffic has reached {Usage.Size(used)} this month.",Forms.ToolTipIcon.Info);
+        {
+            var notice=new Alert(DateTimeOffset.Now,AlertKind.Usage,"Monthly usage alert",$"External traffic has reached {Usage.Size(used)} this month.");
+            RecordNotice(notice);Notify(notice,"");
+        }
     }
 
     void UpdateStartup()
@@ -274,6 +309,7 @@ partial class Dashboard
     public void Shutdown()
     {
         if(closed) return;
+        FlushTint();
         closed=true;timer.Stop();Graph.Stop();Devices.Stop();profiles.Dispose();bandwidth.Dispose();StopCapture();Save();alerts.Flush();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged-=ThemeChanged;
         lifetime.Cancel();FlowGraph.Stop();management?.Close();

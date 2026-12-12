@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using Forms=System.Windows.Forms;
 
 namespace NetworkLedger;
@@ -23,7 +24,8 @@ partial class Dashboard
         });
         BackdropChoice.ItemsSource=new[]{"Mica","Mica Alt","Solid"};
         ShowPreferences();
-        Activated+=(_,_)=>{if(AlertNav.IsChecked==true) ReadAlerts();};
+        Activated+=(_,_)=>{if(NoticeFeed.IsVisible) ReadAlerts();};
+        ClearNotices.IsEnabled=false;
     }
     void ShowPreferences()
     {
@@ -80,13 +82,39 @@ partial class Dashboard
             alerts.Options.Material==2?"Solid background with the system theme.":"Using solid color. Check Windows transparency effects and accessibility settings.";
     }
 
-    void AddAlert(Alert notice)
+    void OpenNotifications(object sender,RoutedEventArgs e)
+    {
+        AlertNav.IsChecked=true;
+        ShowNoticeOptions(false);
+        if(VisualTreeHelper.GetChildrenCount(AlertList)>0 && VisualTreeHelper.GetChild(AlertList,0) is ScrollViewer scroll)
+            scroll.ScrollToTop();
+    }
+    void ToggleNoticeOptions(object sender,RoutedEventArgs e)=>ShowNoticeOptions(NoticeSettings.Visibility!=Visibility.Visible);
+    void ShowNoticeOptions(bool settings)
+    {
+        NoticeSettings.Visibility=ShowIf(settings);
+        NoticeFeed.Visibility=ClearNotices.Visibility=ShowIf(!settings);
+        NoticeHeading.Text=settings?"Notification settings":"This session";
+        NoticeOptions.Content=settings?"Back to notifications":"Notification settings";
+        if(!settings) ReadAlerts();
+    }
+    void RecordNotice(Alert notice)
     {
         recent.Insert(0,notice);
         if(recent.Count>200) recent.RemoveAt(recent.Count-1);
         NoAlerts.Visibility=Visibility.Collapsed;
-        if(AlertNav.IsChecked!=true || !IsActive || !IsVisible)
-            AlertNav.Content=$"Alerts  ({Math.Min(++unread,99)}{(unread>99?"+":"")})";
+        ClearNotices.IsEnabled=true;
+        if(!NoticeFeed.IsVisible || !IsActive || WindowState==WindowState.Minimized)
+        {
+            unread=Math.Min(unread+1,recent.Count);
+            BellCount.Text=unread>99?"99+":unread.ToString();
+            BellBadge.Visibility=Visibility.Visible;
+            System.Windows.Automation.AutomationProperties.SetName(Bell,$"Notifications, {unread} unread");
+        }
+    }
+    void AddAlert(Alert notice)
+    {
+        RecordNotice(notice);
         pendingCount++;
         if(pendingAlert==null || Priority(notice.Kind)>Priority(pendingAlert.Kind)) pendingAlert=notice;
     }
@@ -94,16 +122,20 @@ partial class Dashboard
     {
         AlertKind.Review=>4,AlertKind.Device=>3,AlertKind.First=>2,_=>1
     };
-    void ReadAlerts(){unread=0;AlertNav.Content="Alerts";}
+    void ReadAlerts()
+    {
+        unread=0;BellBadge.Visibility=Visibility.Collapsed;
+        System.Windows.Automation.AutomationProperties.SetName(Bell,"Notifications");
+    }
     void ClearAlerts(object sender,RoutedEventArgs e)
     {
-        recent.Clear();NoAlerts.Visibility=Visibility.Visible;ReadAlerts();pendingAlert=null;pendingCount=0;
+        recent.Clear();ClearNotices.IsEnabled=false;NoAlerts.Visibility=Visibility.Visible;ReadAlerts();pendingAlert=null;pendingCount=0;
     }
     void PushAlerts()
     {
         if(pendingAlert==null || tray==null || Environment.TickCount64<nextPush) return;
         var notice=pendingAlert;
-        var extra=pendingCount>1 && notice.Kind is not (AlertKind.First or AlertKind.Connection)?$"\n+ {pendingCount-1} more in Alerts":"";
+        var extra=pendingCount>1 && notice.Kind is not (AlertKind.First or AlertKind.Connection)?$"\n+ {pendingCount-1} more in Notifications":"";
         nextPush=Environment.TickCount64+12000;
         pendingCount=0;pendingAlert=null;
         if(alerts.Options.Ask && notice.Kind is AlertKind.Connection or AlertKind.First && Available &&
@@ -119,6 +151,7 @@ partial class Dashboard
     }
     void TestAlert(object sender,RoutedEventArgs e)
     {
-        Notify(new(DateTimeOffset.Now,AlertKind.Test,"Network Ledger","Desktop notifications are working. Open Alerts to review recent activity."),"");
+        var notice=new Alert(DateTimeOffset.Now,AlertKind.Test,"Network Ledger","Test notification. Open Notifications to review recent activity.");
+        RecordNotice(notice);Notify(notice,"");
     }
 }

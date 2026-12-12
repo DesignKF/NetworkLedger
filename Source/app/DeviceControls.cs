@@ -36,7 +36,7 @@ partial class DevicesPane
     void AlertsClick(object sender,RoutedEventArgs e)
     {
         book.Notify=Alerts.IsChecked==true;Persist();
-        if(!AlertsEnabled && book.Notify) Notice("Turn on device notifications in Alerts to receive Windows notifications.");
+        if(!AlertsEnabled && book.Notify) Notice("Turn on device notifications in Notification settings to receive Windows notifications.");
         else if(!remembered) Notice("This preference applies to this session. Save history to remember it on this network.");
     }
     void SaveName(object sender,RoutedEventArgs e)

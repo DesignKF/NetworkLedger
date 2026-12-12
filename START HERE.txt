@@ -1,11 +1,11 @@
-NETWORK LEDGER 3.1  |  Windows x64
+NETWORK LEDGER 3.2  |  Windows x64
 
 Quit older versions from Settings > Quit Network Ledger. Closing the window
 keeps the old version running. Run the Windows x64 MSI for a Start menu
 shortcut or extract the portable ZIP and open Network Ledger\NetworkLedger.exe.
 Keep the DLLs, amd64 and WinDivert folders next to the program.
 Windows requests administrator access for network events and firewall rules.
-The installer and app are unsigned. Both packages include .NET 10.
+Both packages include .NET 10. Check the release notes for signing status.
 Both use the same per-user Windows settings and history. The portable
 edition runs without installation and does not put history in the ZIP.
 
@@ -91,8 +91,11 @@ Connections
   IP geolocation by DB-IP.com, licensed under CC BY 4.0. Results are estimates.
   https://db-ip.com/db/download/ip-to-country-lite
 
-Alerts
-- All four categories are enabled by default under Alerts. Choose Test
+Notifications
+- Open the bell at the top right or press Ctrl+8 for recent activity.
+  Opening the feed clears the unread count. Clear all removes notices
+  from this session without changing saved network or alert preferences.
+- All four categories are on by default in Notification settings. Choose Test
   notification to check desktop delivery. Windows notification settings and
   Do not disturb may suppress popups. The app groups alerts over 12 seconds
   and keeps up to 200 recent entries in memory for the current session.
@@ -110,10 +113,10 @@ Alerts
 - Review alerts flag uploads of 100 MiB or more externally in a rolling minute
   by one source or across this PC, 60 different external addresses reached by
   one source in a minute, or first external activity from a Temp folder.
-  Change the volume and address thresholds in Alerts. These are indicators
+  Change thresholds in Notification settings. These are indicators
   to check, not malware verdicts. Review alerts have a five-minute cooldown
   per source. No traffic is automatically blocked.
-- Alerts > Update threat list downloads HaGeZi TIF Mini domains and TIF IPs
+- Notification settings > Update threat list downloads HaGeZi TIF Mini domains and TIF IPs
   from jsDelivr. Refresh regularly. The cached list in threats.txt is used
   locally. https://github.com/hagezi/dns-blocklists
 - Unusual traffic also checks for possible RDP on TCP/UDP 3389, a gateway

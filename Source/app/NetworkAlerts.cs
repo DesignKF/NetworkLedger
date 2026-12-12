@@ -5,11 +5,12 @@ using System.Text.Json;
 
 namespace NetworkLedger;
 
-enum AlertKind { Device, First, Connection, Review, Test }
+enum AlertKind { Device, First, Connection, Review, Test, Usage, Update }
 sealed record Alert(DateTimeOffset Time,AlertKind Kind,string Title,string Detail,string Path="")
 {
     public string When=>Time.ToLocalTime().ToString("MMM d, HH:mm:ss");
     public string Icon=>Kind switch { AlertKind.Device=>"\uE701",AlertKind.First=>"\uE710",
+        AlertKind.Usage=>"\uE9D9",AlertKind.Update=>"\uE895",
         AlertKind.Review=>"\uE7BA",AlertKind.Connection=>"\uE774",_=>"\uEA8F" };
 }
 

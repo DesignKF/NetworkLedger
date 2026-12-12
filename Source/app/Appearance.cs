@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Data;
 
 namespace NetworkLedger;
 
@@ -30,12 +31,39 @@ static class Appearance
         double a=Luminance(background)+.05,b=Luminance(color)+.05;
         return Math.Max(a,b)/Math.Min(a,b)>=3?background:Mix(Contrast(color),color,.04);
     }
+    static readonly (string Key,Color Light,Color Night)[] surfaces=[
+        ("BaseFill",Parse("#EDF2FA"),Parse("#202124")),
+        ("MainFill",Parse("#74F6F8FC"),Parse("#63282A2D")),
+        ("PanelFill",Parse("#D9FFFFFF"),Parse("#CC323438")),
+        ("TableHead",Parse("#F7F9FC"),Parse("#292B2F"))];
+    static readonly Dictionary<string,SolidColorBrush> surfaceColors=new();
+    public static void Tint(Application app,Color accent,int percent)
+    {
+        foreach(var (key,light,night) in surfaces)
+        {
+            var color=Mix(Dark?night:light,accent,percent/100d);
+            // Keep the resource identity stable during a drag. Only the four fills change.
+            // Application resources normally freeze freezables. A binding keeps these
+            // four brushes responsive without invalidating the whole resource dictionary.
+            if(surfaceColors.TryGetValue(key,out var source))
+                source.Color=color;
+            else
+            {
+                surfaceColors[key]=source=new SolidColorBrush(color);
+                var fill=new SolidColorBrush(color);
+                BindingOperations.SetBinding(fill,SolidColorBrush.ColorProperty,
+                    new Binding(nameof(SolidColorBrush.Color)){Source=source,Mode=BindingMode.OneWay});
+                app.Resources[key]=fill;
+            }
+        }
+    }
     public static void Apply(Application app,bool dark,ViewPreferences? view=null)
     {
         Dark=dark;
         Color accent=Parse(view?.Accent??LogoBlue);
         void Put(object key,Color color)
         {
+            if(app.Resources.Contains(key) && app.Resources[key] is SolidColorBrush existing && existing.Color==color) return;
             var brush=new SolidColorBrush(color);
             brush.Freeze();
             app.Resources[key]=brush;
@@ -43,12 +71,9 @@ static class Appearance
         void Set(string key,string light,string night)
         {
             var c=Parse(dark?night:light);
-            if(key is "PanelFill" or "BaseFill" or "MainFill" or "TableHead") c=Mix(c,accent,(view?.Tint??0)/100d);
             Put(key,c);
         }
-        Set("BaseFill","#EDF2FA","#202124");
-        Set("MainFill","#74F6F8FC","#63282A2D");
-        Set("PanelFill","#D9FFFFFF","#CC323438");
+        Tint(app,accent,view?.Tint??0);
         Set("CardEdge","#DFE4EC","#484B50");
         Set("Ink","#192535","#F3F5F9");
         Set("Muted","#556478","#C3CBD6");
@@ -57,7 +82,7 @@ static class Appearance
         Put("Blue",Mix(accent,dark?Colors.White:Colors.Black,dark?.33:.16));
         foreach(string suffix in new[]{"","Light1","Light2","Light3","Dark1","Dark2","Dark3"})
         {
-            app.Resources["SystemAccentColor"+suffix]=accent;
+            if(!Equals(app.Resources["SystemAccentColor"+suffix],accent)) app.Resources["SystemAccentColor"+suffix]=accent;
             Put("SystemAccentColor"+suffix+"Brush",accent);
         }
         Put("AccentFillColorDefaultBrush",accent);
@@ -68,7 +93,6 @@ static class Appearance
         Put("NavSelected",Selection(accent,dark));
         Set("HoverFill","#100074CB","#19FFFFFF");
         Put("RowSelected",Selection(accent,dark));
-        Set("TableHead","#F7F9FC","#292B2F");
         Set("RulesLine","#EFF1F5","#43464A");
         Set("AppTrack","#E6EDF7","#515B69");
         Set("BadInk","#A53224","#FFABA0");

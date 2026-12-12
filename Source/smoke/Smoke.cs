@@ -154,6 +154,12 @@ static class Smoke
             w.ScopeBox.SelectedIndex=0;
             void Render(string name)
             {
+                // Capture the settled state of the WPF selection transition.
+                var frame=new DispatcherFrame();
+                var settle=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(220)};
+                settle.Tick+=(_,_)=>{settle.Stop();frame.Continue=false;};
+                settle.Start();Dispatcher.PushFrame(frame);
+                w.Background=Appearance.Brush("BaseFill");
                 w.Status.Text="Sample data";
                 w.EventCount.Text="Preview only";
                 w.PauseButton.Visibility=Visibility.Collapsed;
@@ -173,7 +179,12 @@ static class Smoke
             w.SettingsNav.IsChecked=true;
             w.Frequency.SelectedIndex=4;
             ((Button)w.Presets.Children[3]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var panel=Appearance.Brush("PanelFill");
+            var originalTint=panel.Color;
+            for(int i=0;i<=25;i++) w.Tint.Value=i;
             w.Tint.Value=12;
+            if(panel.Color==originalTint || !ReferenceEquals(panel,Appearance.Brush("PanelFill"))) throw new Exception("Tint brush update");
+            w.FlushTint();
             var custom=System.Text.Json.JsonSerializer.Deserialize<ViewPreferences>(File.ReadAllText(Path.Combine(tmp.FullName,"view.json")))!;
             if(custom.CheckDays!=0 || custom.Accent!="#915CEE" || custom.Tint!=12 || w.SettingsNav.Foreground!=Appearance.Brush("Accent"))
                 throw new Exception("Custom colors or disabled check persistence");
@@ -192,7 +203,15 @@ static class Smoke
             var selectedRow=(DataGridRow)w.Programs.ItemContainerGenerator.ContainerFromIndex(0)!;
             if(selectedRow.BorderBrush!=Appearance.Brush("Accent") || selectedRow.Foreground!=Appearance.Brush("Accent"))
                 throw new Exception("Selected row contrast");
+            if(selectedRow.Template.FindName("Selection",selectedRow) is not SelectionSurface {Active:true,CornerRadius.TopLeft:>0})
+                throw new Exception("Rounded selection not active");
+            var selectedItem=w.Programs.SelectedItem;
+            data.Add(today,files[0],550,true,false);
+            typeof(Dashboard).GetMethod("Refresh",flags)!.Invoke(w,null);
+            if(!ReferenceEquals(selectedItem,w.Programs.SelectedItem)) throw new Exception("Live update replaced selected row");
             Render("selection");
+            var highlight=(SelectionSurface)selectedRow.Template.FindName("Selection",selectedRow);
+            if(highlight.Opacity!=1) throw new Exception("Selection transition did not settle");
             typeof(Dashboard).GetMethod("ResetColors",flags)!.Invoke(w,[w,new RoutedEventArgs()]);
             w.Frequency.SelectedIndex=1;
             w.HomeNav.IsChecked=true;
@@ -274,7 +293,7 @@ static class Smoke
             Render("paused");
             w.HandleSpace(false,0,null);
             if(w.Graph.Paused || w.CurrentDown.Text!="789 B/s") throw new Exception("Space did not catch up to latest sample");
-            w.AlertNav.IsChecked=true;
+            w.AppsNav.IsChecked=true;
             if(w.HandleSpace(false,0,null)) throw new Exception("Space outside Dashboard");
             void Note(AlertKind kind,string title,string detail)
             {
@@ -284,8 +303,17 @@ static class Smoke
             Note(AlertKind.Device,"Device activity","New device observed on Wi-Fi: Living room TV (192.168.1.34)");
             Note(AlertKind.First,"New connection","sync.exe");
             Note(AlertKind.Review,"Review activity · sync.exe","126 MiB uploaded externally within a minute.");
+            if(w.BellCount.Text!="4" || !w.BellBadge.IsVisible) throw new Exception("Unread badge");
+            w.Bell.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(w.BellBadge.IsVisible || !w.NoticeFeed.IsVisible) throw new Exception("Bell opens inbox");
             if(w.AlertList.Items.Count!=4 || Field<Alert>("pendingAlert").Kind!=AlertKind.Review) throw new Exception("Alert grouping and priority");
             Render("alerts");
+            w.NoticeOptions.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!w.NoticeSettings.IsVisible || w.NoticeFeed.IsVisible) throw new Exception("Notification settings");
+            w.Bell.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            w.ClearNotices.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(w.AlertList.Items.Count!=0 || !w.NoAlerts.IsVisible || w.ClearNotices.IsEnabled) throw new Exception("Empty notification center");
+            Console.WriteLine("PASS: notification badge, feed, preferences and clearing");
             w.HomeNav.IsChecked=true;
             var adapters=LocalNetwork.Read();
             var profiles=NetworkProfiles.Read();

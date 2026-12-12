@@ -10,6 +10,7 @@ namespace NetworkLedger;
 sealed class TrafficChart : FrameworkElement
 {
     static readonly Typeface face = new("Segoe UI");
+    readonly Dictionary<(string Text,Brush Brush,double Dpi),FormattedText> labels=new();
     readonly List<(double X,Traffic Value,string Label)> points = new();
     readonly List<(double X,Traffic Value,string Label)> samples = new();
     readonly DispatcherTimer frames=new(DispatcherPriority.Render){Interval=TimeSpan.FromMilliseconds(33)};
@@ -105,9 +106,15 @@ sealed class TrafficChart : FrameworkElement
         double X(double x)=>left+width*x;
         double Y(long n)=>bottom-height*n/axis;
         string Size(long n)=>Usage.Size(n)+(live?"/s":"");
+        double dpi=VisualTreeHelper.GetDpi(this).PixelsPerDip;
         void Label(string text,double x,double y,double align=0,Brush? brush=null)
         {
-            var format=new FormattedText(text,CultureInfo.CurrentCulture,FlowDirection.LeftToRight,face,12,brush??ink,VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            var key=(text,brush??ink,dpi);
+            if(!labels.TryGetValue(key,out var format))
+            {
+                if(labels.Count>=48) labels.Clear();
+                labels[key]=format=new FormattedText(text,CultureInfo.CurrentCulture,FlowDirection.LeftToRight,face,12,brush??ink,dpi);
+            }
             dc.DrawText(format,new Point(Math.Clamp(x-format.Width*align,0,Math.Max(0,ActualWidth-format.Width)),y-format.Height/2));
         }
         for(int i=0;i<=4;i+=height<80?2:1)

@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
-using Forms=System.Windows.Forms;
 
 namespace NetworkLedger;
 
@@ -63,7 +62,10 @@ partial class Dashboard
             UpdateStatusText.Text=(nextRelease==null?"You’re up to date.":"Version "+nextRelease.Version+" is available.")+
                 " Last checked "+DateTime.Now.ToString("g")+".";
             if(automatic && nextRelease!=null)
-                tray?.ShowBalloonTip(7000,"Network Ledger update","Version "+nextRelease.Version+" is available in Settings.",Forms.ToolTipIcon.Info);
+            {
+                var notice=new Alert(DateTimeOffset.Now,AlertKind.Update,"Network Ledger update","Version "+nextRelease.Version+" is available in Settings.");
+                RecordNotice(notice);Notify(notice,"");
+            }
             return true;
         }
         catch(Exception ex)
@@ -94,7 +96,7 @@ partial class Dashboard
         string mode=installed?"After verification, Network Ledger will quit and open Windows Installer.":
             "Choose a new destination for this portable copy. Your current copy will remain available.";
         if(!Confirm($"Download {package.Name} ({Usage.Size(package.Bytes)}) from DesignKF/NetworkLedger on GitHub?\n\n{mode}\n\nYour data stays on this PC. "+
-            (reverting?"Older versions may lack recent fixes or settings. ":"")+"These packages are unsigned.",title)) return;
+            (reverting?"Older versions may lack recent fixes or settings. ":"")+"This release may be unsigned. Check the release notes for signing status.",title)) return;
         string folder;
         if(installed) folder=Path.Combine(AppContext.BaseDirectory,"Updates",Guid.NewGuid().ToString("N"));
         else
