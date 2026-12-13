@@ -1,4 +1,4 @@
-NETWORK LEDGER 3.2  |  Windows x64
+NETWORK LEDGER 3.3  |  Windows x64
 
 Quit older versions from Settings > Quit Network Ledger. Closing the window
 keeps the old version running. Run the Windows x64 MSI for a Start menu
@@ -80,6 +80,13 @@ Connections
   search to view.json. Group by app, IP or port. Select a recent connection
   for a live chart or check App chart to follow the entire app. Inspect
   shows the current account, Windows services and package when accessible.
+  If the process ends or its identity cannot be verified, the recorded
+  activity stays available.
+- Right-click a connection to open its file location or search by filename.
+  Scan with VirusTotal uploads the executable. Only upload files you have
+  permission to share. VirusTotal may distribute them. After entering your
+  API key and enabling uploads, each Scan sends the selected file directly
+  until you choose Forget key or quit.
 - The log keeps up to 10,000 recently observed sockets and excludes
   loopback. A socket can be reused. Active means seen in the last 10 seconds.
   Save history opts into saving endpoint addresses, ports, paths, process
@@ -134,22 +141,25 @@ Devices and router access
   clients. The list excludes this PC and its gateway. Reachable reflects
   Windows neighbor state. Cached and History do not confirm current access.
   Router means a connected Home Assistant tracker reported the device home.
-- Use Open router to see the router's own client list. To add missing
-  clients, copy rows into Import list. Include a local IPv4 address and a
-  colon- or hyphen-separated MAC on each line. Names and trust are personal
-  labels only. Private addresses can change and vendor names are estimates.
-- Save history opts into recording client MAC and IPv4 addresses, labels,
-  timestamps and up to 80 activity entries per device on this PC under
-  %LOCALAPPDATA%\NetworkLedger\Networks. Turn it off to clear that network's
-  stored records. Device alerts check the selected network every 10 seconds
-  even in the tray. After the initial baseline, an alert can report a newly
-  reachable device or a return after more than three minutes without recent
-  evidence. This is an estimate, not an exact Wi-Fi join time. Device alerts
-  can run without saving device history. Per-network preferences persist
-  only with Save history. Pausing app recording does not stop device alerts.
-- Select a device and use Copy MAC and open router. Check the address in
-  the router's own client list before changing access. Available controls
-  and menu names depend on your router.
+- Search by name, model, IP or MAC. Combine network, type and status
+  filters. All columns reveals extra sortable fields. Select a row to see
+  its history. Press F2 to rename it. Set type overrides automatic detection.
+  Generated labels use the adapter vendor or a MAC suffix. Inferred types
+  are estimates. Look up name asks Windows DNS for an observed host.
+- Import list accepts a local IPv4 address and MAC per line. Include names
+  or paste a table with Name, IP, MAC, Device type, Manufacturer and Model
+  headers. Matches use the network and MAC. A changed MAC can create another
+  record. Personal names and type choices take priority.
+- Save history stores names, addresses, preferences and events locally in
+  %LOCALAPPDATA%\NetworkLedger\Networks. Turning it off clears that network.
+  Timeline filters and exports events across saved networks. Retention
+  applies to events on the active network. Recording gaps and missed
+  observations do not establish that a device disconnected.
+- Opt into Device alerts for new and returning devices. Checks continue
+  in the tray. Save history to remember the setting for that network.
+  Pausing application recording does not stop device alerts.
+- Device internet totals, quotas, speed caps and schedules are unavailable
+  without an authorized provider that supports those features.
 - For in-app pause and resume, a compatible router integration in Home
   Assistant must expose a per-device access switch. In Devices > Router link,
   enter your trusted Home Assistant HTTPS URL and a dedicated account token.

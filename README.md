@@ -10,7 +10,7 @@ Network Ledger shows which Windows apps are using your connection, how much data
 
 Both editions include the .NET 10 desktop runtime. Choose the **MSI** for a Start menu shortcut and Windows Installer support. Choose the **portable ZIP** to run without installing. Extract the complete ZIP before launching `NetworkLedger.exe`.
 
-Windows requests administrator access for network events and firewall rules. Version 3.2.0 is unsigned. Compare the SHA-256 of your download with the checksum on the release page. Closing the main window keeps the app in the tray. Use **Settings → Quit Network Ledger** before switching versions.
+Windows requests administrator access for network events and firewall rules. Version 3.3.0 is unsigned. Compare the SHA-256 of your download with the checksum on the release page. Closing the main window keeps the app in the tray. Use **Settings → Quit Network Ledger** before switching versions.
 
 ## Features
 
@@ -19,7 +19,9 @@ Windows requests administrator access for network events and firewall rules. Ver
 - Review app totals, network usage history and recent TCP and UDP traffic. Save searches and export filtered data as CSV.
 - Set speed limits, weighted shares, time schedules, quotas and directional blocks. Short connections and shared ports can escape shaping.
 - Receive a first-use notice once per executable path and Windows network profile. Review possible RDP, gateway changes and traffic spikes. Threat lists and offline country data are optional downloads.
-- Inspect local devices and Windows firewall decisions. Optional remote sessions use Windows account permissions and pinned TLS.
+- Find and name devices across saved networks. Filter the timeline, review recording gaps and export activity. Windows sees only some devices. Per-device internet controls require a compatible provider.
+- Right-click a connection to open its file location, search by filename or upload the executable to VirusTotal. Uploads require an API key and may share files with others.
+- Review Windows firewall decisions. Optional remote sessions use Windows account permissions and pinned TLS.
 
 ![Theme editor with a custom purple accent and automatic checks turned off](screenshots/theme.png)
 

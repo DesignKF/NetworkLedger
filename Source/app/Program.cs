@@ -18,12 +18,12 @@ static class Program
         {
             if (EventWaitHandle.TryOpenExisting(@"Local\NetworkLedger.Show",out var existing))
                 using (existing) existing.Set();
-            if(!EventWaitHandle.TryOpenExisting(@"Local\NetworkLedger.Version32",out var current))
+            if(!EventWaitHandle.TryOpenExisting(@"Local\NetworkLedger.Version33",out var current))
                 InlineNotice.StartupConflict();
             current?.Dispose();
             return;
         }
-        using var version = new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\NetworkLedger.Version32");
+        using var version = new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\NetworkLedger.Version33");
         using var show = new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\NetworkLedger.Show");
         var app = CreateApplication();
         var ledger = new Ledger(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"NetworkLedger","History"));
