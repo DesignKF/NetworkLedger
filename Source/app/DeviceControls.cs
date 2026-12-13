@@ -46,7 +46,11 @@ partial class DevicesPane
         else if(!remembered) Notice("This preference applies to this session. Save history to remember it on this network.");
     }
     void ResetName(object sender,RoutedEventArgs e)=>SaveLabel("");
-    void SaveName(object sender,RoutedEventArgs e)=>SaveLabel((QuickEdit.IsVisible?QuickName:Alias).Text.Trim());
+    void SaveName(object sender,RoutedEventArgs e)
+    {
+        var editor=QuickEdit.IsVisible?QuickName:Alias;
+        SaveLabel(editor.Text==(string?)editor.Tag?selected?.Label??"":editor.Text.Trim());
+    }
     void SaveLabel(string name)
     {
         if(selected is not Client client) return;
@@ -58,19 +62,23 @@ partial class DevicesPane
             RememberClick(Remember,new RoutedEventArgs());
             if(!saved.ContainsValue(target)) return;
         }
-        var previous=(client.Label,client.Trusted);
-        client.Label=name==client.Detected && client.Label==""?"":name;
-        if(!QuickEdit.IsVisible) client.Trusted=Known.IsChecked==true;
+        var previous=(client.Label,client.Trusted,client.CustomType);
+        client.Label=name;
+        if(!QuickEdit.IsVisible)
+        {
+            client.Trusted=Known.IsChecked==true;
+            client.CustomType=TypeChoice.SelectedItem is string type && type!="Automatic"?type:"";
+        }
         client.Log(DateTimeOffset.Now,"Label saved · "+client.Status);
         if(!Persist(target))
         {
-            (client.Label,client.Trusted)=previous;
+            (client.Label,client.Trusted,client.CustomType)=previous;
             client.Events.RemoveAt(0);
             return;
         }
         QuickEdit.Visibility=Visibility.Collapsed;
         Known.IsChecked=client.Trusted;
-        Alias.Text=client.Display;
+        Alias.Tag=Alias.Text=client.Display;
         ShowList(client);
     }
     void CopyMac(object sender,RoutedEventArgs e)
@@ -130,8 +138,8 @@ partial class DevicesPane
         {
             if(network==null || !Matches(network)) throw new InvalidOperationException("Network changed. Cancel and refresh.");
             int count=book.Import(network,ImportText.Text,DateTimeOffset.Now);
-            if(count==0){Notice("No new clients found. Include a local IPv4 address and a MAC like AA:BB:CC:DD:EE:FF per line.");return;}
-            Notice($"Imported {count} new devices."+(remembered?"":" Enable Save history to retain them."));
+            if(count==0){Notice("No new clients or name updates found. Include a local IPv4 address and a MAC like AA:BB:CC:DD:EE:FF per line.");return;}
+            Notice($"Added or updated {count} devices."+(remembered?"":" Enable Save history to retain them."));
             Persist();
             ImportText.Clear();ImportPanel.Visibility=Visibility.Collapsed;
             Filters.Visibility=Inventory.Visibility=Visibility.Visible;

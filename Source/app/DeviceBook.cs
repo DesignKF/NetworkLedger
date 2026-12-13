@@ -47,7 +47,7 @@ sealed record Activity(DateTimeOffset Time,string Text)
     };
 }
 
-sealed class Client
+sealed partial class Client
 {
     public string Mac {get;set;}="";
     public string Ip {get;set;}="";
@@ -58,7 +58,6 @@ sealed class Client
     public string Manufacturer {get;set;}="";
     [JsonIgnore] public DeviceBook Owner {get;set;}=null!;
     [JsonIgnore] public string Network=>Owner.Title;
-    [JsonIgnore] public string Detected=>RouterName==""?"Unknown":RouterName;
     [JsonIgnore] public string Maker=>Manufacturer!=""?Manufacturer+" (reported)":Vendor!=""?Vendor+" (MAC vendor)":"Unknown";
     [JsonIgnore] public string ModelText=>Model==""?"Unknown":Model+" (reported)";
     [JsonIgnore] public string HardwareInfo=>Maker+" / "+ModelText;
@@ -66,28 +65,6 @@ sealed class Client
     [JsonIgnore] public string Connection=>Recent?"Observed":LastConfirmed is {} last?
         (DateTimeOffset.Now-last<TimeSpan.FromMinutes(3)?"Seen recently":"Not seen recently"):
         Evidence=="Cached"?"Cached only":"Unknown";
-    [JsonIgnore] public string DeviceType
-    {
-        get
-        {
-            if(ReportedType!="") return ReportedType+" (reported)";
-            // A name can suggest a category, but never establishes hardware identity.
-            foreach(var word in RouterName.ToLowerInvariant().Split([' ','-','_','.']))
-            {
-                if(word is "phone" or "iphone" or "smartphone") return "Phone (inferred)";
-                if(word is "laptop" or "desktop" or "macbook" or "pc") return "Computer (inferred)";
-                if(word is "tv" or "television") return "TV (inferred)";
-                if(word=="printer") return "Printer (inferred)";
-                if(word is "tablet" or "ipad") return "Tablet (inferred)";
-            }
-            return "Unknown";
-        }
-    }
-    [JsonIgnore] public string Icon=>DeviceType.Split(' ')[0].ToLowerInvariant() switch
-    {
-        "phone" or "smartphone"=>"\uE8EA","computer" or "laptop"=>"\uE7F8","tv"=>"\uE7F4",
-        "printer"=>"\uE749","tablet"=>"\uE70A",_=>"\uE772"
-    };
     [JsonIgnore] public uint AddressOrder=>System.Net.IPAddress.TryParse(Ip,out var ip) && ip.GetAddressBytes() is {Length:4} bytes?
         System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes):0;
     public bool Matches(string query)=>query=="" ||
@@ -102,7 +79,6 @@ sealed class Client
     [JsonIgnore] public string Evidence {get;set;}="History";
     [JsonIgnore] public bool Recent=>Evidence is "Reachable" or "Router";
     [JsonIgnore] public string Vendor=>Vendors.Lookup(Mac);
-    [JsonIgnore] public string Display=>Label!=""?Label:Detected;
     [JsonIgnore] public string Status=>Trusted?"Known":"Review";
     [JsonIgnore] public string Last=>LastConfirmed?.ToLocalTime().ToString("MMM d, HH:mm")??"Unknown";
     public void Log(DateTimeOffset now,string text)
@@ -131,7 +107,11 @@ sealed class DeviceBook
     public void Changed()=>Dirty=true;
     public void Gap(DateTimeOffset now,string reason)
     {
-        foreach(var c in Clients) c.Evidence="History";
+        foreach(var c in Clients)
+        {
+            c.Evidence="History";
+            c.WindowsHint=c.HintSource="";
+        }
         if(Interrupted || !Initialized) return;
         Gaps.Insert(0,new(now,"Recording gap · "+reason));
         Interrupted=true;
@@ -154,19 +134,23 @@ sealed class DeviceBook
     public int Import(NetworkView view,string text,DateTimeOffset now)
     {
         if(Key!="" && Key!=view.Key) throw new InvalidOperationException("Network identity changed.");
-        var known=Clients.Select(c=>c.Mac).ToHashSet();
+        var known=Clients.ToDictionary(c=>c.Mac);
+        var handled=new HashSet<string>();
+        var columns=new RouterColumns();
         int count=0;
         foreach(var line in text.Split('\n'))
         {
             var ip=Regex.Matches(line,@"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])");
             var mac=Regex.Matches(line,@"(?i)(?<![a-f0-9:])(?:[a-f0-9]{2}[:-]){5}[a-f0-9]{2}(?![a-f0-9:])");
-            if(ip.Count!=1 || mac.Count!=1) continue;
+            if(ip.Count!=1 || mac.Count!=1){columns.TryHeader(line);continue;}
             var address=ip[0].Value;
             string id=LocalNetwork.Mac(mac[0].Value);
-            if(id=="" || !view.OnLink(address) || view.Protect(id,address) || !known.Add(id)) continue;
-            var client=new Client{Owner=this,Mac=id,Ip=address,First=now};
+            if(id=="" || !view.OnLink(address) || view.Protect(id,address) || !handled.Add(id)) continue;
+            bool added=!known.TryGetValue(id,out var client);
+            client??=new Client{Owner=this,Mac=id,Ip=address,First=now};
+            if(!columns.Enrich(client,line,ip[0],mac[0]) && !added) continue;
             client.Log(now,"Imported from router · "+address);
-            Clients.Add(client);
+            if(added) Clients.Add(client);
             count++;
         }
         if(count>0) Dirty=true;
@@ -205,10 +189,10 @@ sealed class DeviceBook
                 Dirty=true;
             }
             if(Initialized && entry.Reachable && !client.LastConfirmed.HasValue) added.Add(client);
-            if(entry.FromRouter && !string.IsNullOrWhiteSpace(entry.Name) && client.RouterName!=entry.Name)
-            {client.RouterName=entry.Name;Dirty=true;}
             if(entry.FromRouter)
             {
+                var reported=Client.CleanName(entry.Name);
+                if(reported!="" && client.RouterName!=reported){client.RouterName=reported;Dirty=true;}
                 if(entry.Type!="" && client.ReportedType!=entry.Type){client.ReportedType=entry.Type;Dirty=true;}
                 if(entry.Model!="" && client.Model!=entry.Model){client.Model=entry.Model;Dirty=true;}
                 if(entry.Manufacturer!="" && client.Manufacturer!=entry.Manufacturer){client.Manufacturer=entry.Manufacturer;Dirty=true;}
@@ -216,6 +200,7 @@ sealed class DeviceBook
             if(entry.Reachable && client.Ip!=entry.Ip)
             {
                 client.Log(now,$"Address changed · {client.Ip} → {entry.Ip}");
+                client.WindowsHint=client.HintSource=client.ResolvedName="";
                 client.Ip=entry.Ip;
                 Dirty=true;
             }
@@ -236,7 +221,11 @@ sealed class DeviceBook
             }
             client.Evidence=entry.Reachable?(entry.FromRouter?"Router":"Reachable"):"Cached";
         }
-        foreach(var client in Clients.Where(c=>!seen.Contains(c.Mac))) client.Evidence="History";
+        foreach(var client in Clients)
+        {
+            if(!seen.Contains(client.Mac)) client.Evidence="History";
+            if(!client.Recent) client.WindowsHint=client.HintSource="";
+        }
         if(!Initialized) Dirty=true;
         Initialized=true;
         return added;
@@ -248,6 +237,7 @@ sealed class DeviceBook
         var book=JsonSerializer.Deserialize<DeviceBook>(File.ReadAllText(path))??throw new InvalidDataException();
         if(book.NetworkName==null || book.RetentionDays is <0 or >3650 || book.Gaps==null || book.Gaps.Any(g=>g?.Text==null) ||
             book.Clients==null || book.Clients.Any(c=>c==null || string.IsNullOrEmpty(c.Mac) || LocalNetwork.Mac(c.Mac)!=c.Mac ||
+            c.CustomType==null || c.ImportedName==null || c.ResolvedName==null ||
             c.Model==null || c.Manufacturer==null || c.ReportedType==null || c.Ip==null || c.Label==null || c.RouterName==null || c.Events==null || c.Events.Any(e=>e?.Text==null)) ||
             book.Clients.Select(c=>c.Mac).Distinct().Count()!=book.Clients.Count)
             throw new InvalidDataException("Invalid network history. The original file has been preserved.");

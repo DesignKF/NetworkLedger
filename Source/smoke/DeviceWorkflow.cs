@@ -65,6 +65,20 @@ static class DeviceWorkflow
         using var stream=File.Create(Path.Combine(AppContext.BaseDirectory,name+".png"));
         encoder.Save(stream);
     }
+    static Button? TypeButton(DependencyObject root)
+    {
+        if(root is Button {Content:"Set type",IsVisible:true} button) return button;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
+            if(TypeButton(VisualTreeHelper.GetChild(root,i)) is {} match) return match;
+        return null;
+    }
+    static bool HasBottomBar(DependencyObject root)
+    {
+        if(root is ScrollViewer {ComputedHorizontalScrollBarVisibility:Visibility.Visible}) return true;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
+            if(HasBottomBar(VisualTreeHelper.GetChild(root,i))) return true;
+        return false;
+    }
     static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     static void Press(UIElement element,Key key,RoutedEvent route)
     {
@@ -77,7 +91,7 @@ static class DeviceWorkflow
         {
             var phone=new Observation("02:10:20:30:40:50","192.168.1.34",true,"Kitchen phone",true,"Phone","Example","Model Z");
             var home=new NetworkView("Wi-Fi","wifi","192.168.1.10",24,"192.168.1.1","02:00:00:00:00:01","02:00:00:00:00:02",
-                [phone,new("02:10:20:30:40:51","192.168.1.48",true,"Office laptop",true),new("02:10:20:30:40:52","192.168.1.56",false)]);
+                [phone,new("00:15:AF:30:40:51","192.168.1.48",true),new("02:10:20:30:40:52","192.168.1.56",false)]);
             var office=home with {GatewayMac="02:00:00:00:00:03",Neighbors=[phone]};
             var folder=Path.Combine(temp.FullName,"Networks");
             string file=Path.Combine(folder,home.Key+".json");
@@ -102,6 +116,8 @@ static class DeviceWorkflow
                 var d=w.Devices;
                 var active=home;
                 d.Networks=()=>[active];
+                d.ReadHints=()=>new(){{"192.168.1.48",new("Office-laptop.local","Windows DNS cache")}};
+                d.ResolveName=_=>Task.FromResult("Office-printer.local");
                 using var signal=new EventWaitHandle(false,EventResetMode.AutoReset);
                 try
                 {
@@ -120,11 +136,41 @@ static class DeviceWorkflow
                         Check(grid.Items.Cast<Client>().Single(c=>c.Label=="Desk").Owner.Key==home.Key,"rename survives restart and is network scoped");
                         grid.SelectedItem=grid.Items.Cast<Client>().Single(c=>c.Label=="Desk");
                         Check(d.Timeline.Items.Cast<Activity>().Any(e=>e.Text.Contains("App closed")),"recording gap after restart");
+                        Check(grid.Items.Cast<Client>().Single(c=>c.Mac.EndsWith("52")).CustomType=="Camera","custom type survives restart");
                         Click(d.ResetButton);
                         Check(DeviceBook.Load(file).Clients.First().Label=="" && d.Alias.Text==phone.Name,"reset detected name");
                     }
                     if(mode!="missing") continue;
+                    Pump(()=>grid.Items.Cast<Client>().Any(c=>c.Display=="Office-laptop.local"));
                     Render(w,"device-list");
+                    Check(!HasBottomBar(grid),"default list fits without a bottom scrollbar");
+                    var unlabelled=grid.Items.Cast<Client>().Single(c=>c.Mac.EndsWith("52"));
+                    Check(unlabelled.Display.Contains("304052") && unlabelled.DeviceType=="Unknown","anonymous client has a unique MAC label");
+                    Click(TypeButton(grid)??throw new Exception("No type picker in device list"));
+                    Pump(()=>true);
+                    Check(grid.SelectedItem==unlabelled,"Set type selects the correct device");
+                    Check(d.TypeChoice.IsDropDownOpen,"Set type opens the type choices");
+                    d.TypeChoice.IsDropDownOpen=false;
+                    d.TypeChoice.SelectedItem="Camera";
+                    Click(d.SaveButton);
+                    Check(DeviceBook.Load(file).Clients.Last() is {CustomType:"Camera",Label:""} && unlabelled.DeviceType=="Camera (yours)",
+                        "device type saved without turning a generated label into an alias");
+                    Click(d.CloseButton);
+                    w.ThemeChoice.SelectedIndex=0;
+                    w.Width=980;
+                    Pump(()=>true);
+                    Check(!HasBottomBar(grid),"compact light theme list fits minimum window");
+                    w.Width=1220;
+                    w.ThemeChoice.SelectedIndex=1;
+                    Pump(()=>true);
+                    var laptop=grid.Items.Cast<Client>().Single(c=>c.Mac.EndsWith("51"));
+                    grid.SelectedItem=laptop;
+                    Check(laptop.NameSource=="Windows DNS cache" && laptop.DeviceType=="Laptop (inferred)","active Windows name hint and inferred type");
+                    Click(d.LookupButton);
+                    Pump(()=>d.LookupButton.IsEnabled);
+                    Check(laptop.Detected=="Office-printer.local" && laptop.DeviceType=="Printer (inferred)","Windows lookup with fresh address confirmation");
+                    Click(d.CloseButton);
+                    _=d.RefreshNetwork();Pump(()=>d.ReloadButton.IsEnabled);
                     grid.Items.SortDescriptions.Add(new System.ComponentModel.SortDescription("AddressOrder",System.ComponentModel.ListSortDirection.Descending));
                     d.Query.Text="192.168.1.";
                     Check(((Client)grid.Items[0]).Ip.EndsWith(".56") && grid.Items.Count==4,"numeric IP sort and search");
@@ -134,9 +180,9 @@ static class DeviceWorkflow
                     grid.Items.SortDescriptions.Clear();
                     d.Query.Text="Model Z";
                     d.Scope.SelectedItem=grid.Items.Cast<Client>().First(c=>c.Owner.Key==home.Key).Network;
-                    d.Types.SelectedItem="Phone (reported)";
+                    d.Types.SelectedItem="Phone";
                     d.Mode.SelectedItem="Observed";
-                    Check(grid.Items.Count==1 && d.ClearButton.IsEnabled,"combined filters and model search");
+                    Check(grid.Items.Count==1 && d.Types.SelectedIndex>0 && d.ClearButton.IsEnabled,"combined filters and model search");
                     grid.SelectedIndex=0;
                     Pump(()=>d.DetailCard.IsVisible);
                     Check(d.Alias.Text==phone.Name && !d.Manage.IsEnabled && d.UsageText.Text.Contains("Unavailable") &&
@@ -155,6 +201,13 @@ static class DeviceWorkflow
                     Check(grid.SelectedIndex==1 && d.Alias.Text==((Client)grid.Items[1]).Display,"Down arrow updates detail");
                     grid.SelectedItem=grid.Items.Cast<Client>().Single(c=>c.Label=="Desk");
                     Render(w,"device-detail");
+                    Check(!HasBottomBar(grid),"detail pane preserves a scroll-free summary");
+                    d.AllColumns.IsChecked=true;
+                    d.AllColumns.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Render(w,"device-columns");
+                    Check(HasBottomBar(grid) && grid.FrozenColumnCount==0 && grid.Columns.All(c=>c.Visibility==Visibility.Visible),"full width scrolling for extended columns");
+                    d.AllColumns.IsChecked=false;
+                    d.AllColumns.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     var sim=new Simulated(home.Key,phone.Mac);
                     d.InternetFor=_=>sim;
                     void Refresh(){_=d.RefreshNetwork();Pump(()=>d.ReloadButton.IsEnabled);}

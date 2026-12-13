@@ -39,6 +39,7 @@ partial class DevicesPane : UserControl
     {
         updating=true;
         InitializeComponent();
+        TypeChoice.ItemsSource=Client.TypeChoices;
         Mode.ItemsSource=new[]{"All statuses","Observed","Seen recently","Not seen recently","Cached only","Unknown","Review","Known","History"};
         EventKind.ItemsSource=new[]{"All events","First seen","Seen again","IP change","Recording gap","Cached entry","Import","Name or trust","Internet access"};
         Retention.ItemsSource=days.Select(d=>d==0?"All time":d+" days").ToArray();
@@ -157,6 +158,7 @@ partial class DevicesPane : UserControl
     {
         Interrupt(DateTimeOffset.Now,"Active network changed");
         Disconnect();
+        nextHints=default;
         network=current;
         book=current!=null?saved.GetValueOrDefault(current.Key)??new():new();
         remembered=saved.ContainsValue(book);
@@ -207,6 +209,7 @@ partial class DevicesPane : UserControl
                 if(stopped || suspended) return;
             }
             var fresh=book.Update(view,view.Neighbors.Concat(snapshot?.Devices??[]),DateTimeOffset.Now);
+            RefreshHints(view,networks);
             SourceText.Text=$"This PC  {view.Address}  ·  {(snapshot==null?"Windows":"Windows + router")}  ·  {DateTime.Now:T}  ·  Partial visibility. Cached entries may be offline.";
             Notice(warning);
             if(remembered && book.Dirty) Persist();
@@ -260,7 +263,7 @@ partial class DevicesPane : UserControl
         {
             var books=saved.Values.Append(book).Distinct().Where(b=>b.Initialized).ToList();
             Choices(Scope,"All networks",books.Select(b=>b.Title));
-            Choices(Types,"All types",books.SelectMany(b=>b.Clients).Select(c=>c.DeviceType));
+            Choices(Types,"All types",books.SelectMany(b=>b.Clients).Select(c=>c.TypeGroup));
             var sources=books.Where(b=>Scope.SelectedIndex==0 || b.Title==(string)Scope.SelectedItem);
             string query=Query.Text.Trim();
             Hint.Visibility=VisibleIf(Query.Text.Length==0);
@@ -281,7 +284,7 @@ partial class DevicesPane : UserControl
                 return;
             }
             var devices=sources.SelectMany(b=>b.Clients).ToList();
-            var matches=devices.Where(c=>c.Matches(query) && (Types.SelectedIndex==0 || c.DeviceType==(string)Types.SelectedItem) &&
+            var matches=devices.Where(c=>c.Matches(query) && (Types.SelectedIndex==0 || c.TypeGroup==(string)Types.SelectedItem) &&
                 (Mode.SelectedIndex==0 || c.Connection==(string)Mode.SelectedItem || c.Status==(string)Mode.SelectedItem ||
                  (string)Mode.SelectedItem=="History" && c.Evidence=="History"))
                 .OrderByDescending(c=>c.Recent).ThenBy(c=>c.Trusted).ThenBy(c=>c.Display).ToList();
@@ -307,16 +310,21 @@ partial class DevicesPane : UserControl
         RenameButton.IsEnabled=client!=null;
         if(client!=selected && client!=null)
         {
-            Alias.Text=client.Display;
+            TypeChoice.SelectedItem=client.CustomType==""?"Automatic":client.CustomType;
+            Alias.Tag=Alias.Text=client.Display;
             Known.IsChecked=client.Trusted;
             Detail.ScrollToTop();
         }
         selected=client;
         if(client==null) return;
+        if(Alias.Text==(string?)Alias.Tag && !Alias.IsKeyboardFocused) Alias.Tag=Alias.Text=client.Display;
+        LookupButton.Visibility=VisibleIf(Active(client) && client.Recent);
+        LookupButton.IsEnabled=!lookingUp;
         Hardware.Text="MAC  "+client.Mac;
         var first=client.FirstConfirmed?.ToLocalTime().ToString("g")??"Unknown";
         var last=client.LastConfirmed?.ToLocalTime().ToString("g")??"Unknown";
-        Info.Text=$"Detected name   {client.Detected}\nType   {client.DeviceType}\nManufacturer / model   {client.HardwareInfo}\n"+
+        var source=client.NameSource==""?"":$" ({client.NameSource})";
+        Info.Text=$"Detected name   {client.Detected}{source}\nType   {client.DeviceType}\nManufacturer / model   {client.HardwareInfo}\n"+
             $"Status   {client.Connection} · {client.Evidence}\nIP   {client.Ip}\nNetwork   {client.Network}\n"+
             $"First seen   {first}\nLast seen   {last}"+(client.FirstConfirmed!=client.First?$"\nFirst recorded   {client.First.ToLocalTime():g}":"");
         Timeline.ItemsSource=client.Owner.History(client).ToArray();
@@ -332,11 +340,24 @@ partial class DevicesPane : UserControl
     }
     void Filtered(object sender,RoutedEventArgs e)=>ShowList();
     void Pick(object sender,SelectionChangedEventArgs e){if(!updating) ShowDetail(GridClients.SelectedItem as Client);}
+    void ColumnsClick(object sender,RoutedEventArgs e)=>FitColumns();
+    void FitColumns(object sender,SizeChangedEventArgs e)=>FitColumns();
+    void FitColumns()
+    {
+        // Keep core fields readable beside the details card. IP is also under the name.
+        double available=GridClients.ActualWidth;
+        int count=AllColumns.IsChecked==true?9:available switch
+        {
+            >=920=>6, >=770=>5, >=620=>4, >=445=>3, _=>2
+        };
+        for(int i=2;i<GridClients.Columns.Count;i++)
+            GridClients.Columns[i].Visibility=VisibleIf(i<count);
+    }
     void ChangePage(object sender,RoutedEventArgs e)
     {
         QuickEdit.Visibility=Visibility.Collapsed;
         inTimeline=sender==EventsButton;
-        GridClients.Visibility=Types.Visibility=Mode.Visibility=RenameButton.Visibility=VisibleIf(!inTimeline);
+        AllColumns.Visibility=GridClients.Visibility=Types.Visibility=Mode.Visibility=RenameButton.Visibility=VisibleIf(!inTimeline);
         EventGrid.Visibility=EventKind.Visibility=Dates.Visibility=RetentionPanel.Visibility=VisibleIf(inTimeline);
         DetailCard.Visibility=VisibleIf(!inTimeline && selected!=null);
         ListButton.FontWeight=inTimeline?FontWeights.Normal:FontWeights.Bold;
@@ -373,7 +394,7 @@ partial class DevicesPane : UserControl
     {
         if(e.Key==Key.Escape && QuickEdit.IsVisible){e.Handled=true;CancelEdit(sender,e);return;}
         if(e.Key==Key.Escape && DetailCard.IsVisible && !Scope.IsDropDownOpen && !Mode.IsDropDownOpen &&
-            !Types.IsDropDownOpen && !RuleKind.IsDropDownOpen && !Adapters.IsDropDownOpen)
+            !TypeChoice.IsDropDownOpen && !Types.IsDropDownOpen && !RuleKind.IsDropDownOpen && !Adapters.IsDropDownOpen)
         {e.Handled=true;CloseDetail(sender,e);}
     }
     void AliasKey(object sender,KeyEventArgs e)
@@ -388,7 +409,7 @@ partial class DevicesPane : UserControl
     void RenameRow(object sender,RoutedEventArgs e)
     {
         if(selected==null) return;
-        QuickName.Text=selected.Display;
+        QuickName.Tag=QuickName.Text=selected.Display;
         QuickEdit.Visibility=Visibility.Visible;
         DetailCard.Visibility=Visibility.Collapsed;
         QuickName.Focus();QuickName.SelectAll();

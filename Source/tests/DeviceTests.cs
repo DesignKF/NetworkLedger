@@ -44,6 +44,28 @@ static class DeviceTests
         check(reloaded.Gaps.Count==0 && reloaded.Clients.All(c=>c.Events.Count==0) && reloaded.Clients.First().Label=="Test PC","retention preserves aliases");
         string pasted="Printer 192.168.1.9 02-33-44-55-66-aa\n192.168.1.9 02:33:44:55:66:AA\n192.168.1.1 02:11:22:33:44:01\n192.168.2.100 02:33:44:55:66:AA";
         check(reloaded.Import(router,pasted,now)==1 && reloaded.Clients.Last() is {Recent:false,LastConfirmed:null},"manual client list import deduplicates and never asserts presence");
+        var imported=reloaded.Clients.Last();
+        check(imported.Detected=="Printer" && imported.DeviceType=="Printer (inferred)","imported name suggests a type without verifying it");
+        imported.Label="My device";
+        imported.CustomType="Camera";
+        check(reloaded.Import(router,"Living room TV,192.168.1.9,02:33:44:55:66:AA",now)==1 &&
+            imported.Detected=="Living room TV" && imported.Display=="My device" && imported.DeviceType=="Camera (yours)",
+            "router list enriches a known MAC while preserving name and type overrides");
+        imported.CustomType="";
+        check(imported.DeviceType=="TV (inferred)" && imported.Icon!="","automatic type and icon resume");
+        check(reloaded.Import(router,"Name,IP,MAC,Device type,Manufacturer,Model\n\"Den, left\",192.168.1.9,02:33:44:55:66:AA,Speaker,Example,Audio 10",now)==1 &&
+            imported is {Label:"My device",ImportedName:"Den, left",DeviceType:"Speaker (reported)",Manufacturer:"Example",Model:"Audio 10",Recent:false},
+            "router table imports named columns and quoted values without claiming an active device");
+        var fresh=new DeviceBook();
+        fresh.Update(router,[alice with {Reachable=true}],now);
+        var pc=fresh.Clients.Single();
+        pc.WindowsHint="DESKTOP-JO";
+        pc.HintSource="Windows DNS cache";
+        check(pc.DeviceType=="Computer (inferred)" && pc.Display=="DESKTOP-JO","local name and type evidence");
+        fresh.Update(router,[alice with {Reachable=true,Ip="192.168.1.72"}],now.AddSeconds(10));
+        check(pc.DeviceType=="Unknown" && pc.Display.Contains("000004"),"IP change drops transient Windows hints");
+        fresh.Update(router,[alice with {Mac="02:00:00:00:00:0A",Ip=pc.Ip,Reachable=true}],now.AddSeconds(15));
+        check(fresh.Clients.Count==2 && fresh.Clients.Last().Display!=pc.Display,"private MAC labels remain separate");
         File.WriteAllText(file,"""
             {"Initialized":true,"Notify":true,"Clients":[{"Mac":"02:00:00:00:00:04","Ip":"192.168.1.4","Label":"Legacy",
             "Trusted":true,"RouterName":"Desk","First":"2025-01-01T01:00:00Z","LastConfirmed":"2025-01-02T01:00:00Z",

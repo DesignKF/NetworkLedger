@@ -8,6 +8,7 @@
     <Compile Include="../app/PortOwners.cs" Link="PortOwners.cs"/>
     <Compile Include="../app/RatePipe.cs" Link="RatePipe.cs"/>
     <Compile Include="../app/LocalNetwork.cs" Link="LocalNetwork.cs"/>
+    <Compile Include="../app/DeviceIdentity.cs" Link="DeviceIdentity.cs"/>
     <Compile Include="../app/DeviceBook.cs" Link="DeviceBook.cs"/>
     <Compile Include="../app/RouterLink.cs" Link="RouterLink.cs"/>
     <Compile Include="../app/NetworkAlerts.cs" Link="NetworkAlerts.cs"/>

@@ -1,6 +1,44 @@
 <UserControl x:Class="NetworkLedger.DevicesPane"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Foreground="{DynamicResource Ink}" PreviewKeyDown="PaneKey">
+ <UserControl.Resources>
+  <Style TargetType="ScrollBar" BasedOn="{StaticResource {x:Type ScrollBar}}">
+   <Style.Triggers>
+    <Trigger Property="Orientation" Value="Horizontal">
+     <Setter Property="Height" Value="15"/>
+     <Setter Property="Margin" Value="6,0"/>
+     <Setter Property="Template">
+      <Setter.Value>
+       <ControlTemplate TargetType="ScrollBar">
+        <Grid Background="Transparent">
+         <Border Height="4" Background="{DynamicResource CardEdge}" CornerRadius="2"/>
+         <Track x:Name="PART_Track" Orientation="Horizontal" IsDirectionReversed="False">
+          <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageLeftCommand" Opacity="0" Focusable="False"/></Track.DecreaseRepeatButton>
+          <Track.Thumb>
+           <Thumb MinWidth="28" Background="{DynamicResource Muted}">
+            <Thumb.Template>
+             <ControlTemplate TargetType="Thumb">
+              <Grid Background="Transparent">
+               <Border x:Name="Grip" Height="6" CornerRadius="3" Background="{TemplateBinding Background}" Opacity="0.7"/>
+              </Grid>
+              <ControlTemplate.Triggers>
+               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Opacity" Value="1"/></Trigger>
+               <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource Blue}"/></Trigger>
+              </ControlTemplate.Triggers>
+             </ControlTemplate>
+            </Thumb.Template>
+           </Thumb>
+          </Track.Thumb>
+          <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageRightCommand" Opacity="0" Focusable="False"/></Track.IncreaseRepeatButton>
+         </Track>
+        </Grid>
+       </ControlTemplate>
+      </Setter.Value>
+     </Setter>
+    </Trigger>
+   </Style.Triggers>
+  </Style>
+ </UserControl.Resources>
  <Grid>
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
   <Border Style="{DynamicResource Panel}" Padding="14">
@@ -55,6 +93,7 @@
     <TextBlock x:Name="Counts" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,10,0"/>
     <Button Style="{DynamicResource Flat}" Content="Export CSV" Click="ExportDevices"/>
     <Button x:Name="RenameButton" Style="{DynamicResource Flat}" Content="Rename" Click="RenameRow" ToolTip="Rename selected device (F2)" IsEnabled="False"/>
+    <CheckBox x:Name="AllColumns" VerticalAlignment="Center" Margin="8,0,0,0" Content="All columns" Click="ColumnsClick" ToolTip="Show every sortable column, including IP, trust and last confirmed"/>
     <WrapPanel x:Name="RetentionPanel" Visibility="Collapsed">
      <TextBlock Text="Active network · keep events" VerticalAlignment="Center" Margin="10,0,8,0"/>
      <ComboBox x:Name="Retention" Width="114" SelectionChanged="ChangeRetention" AutomationProperties.Name="Active network event retention"/>
@@ -76,11 +115,16 @@
      <ScrollViewer x:Name="Detail" VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="0,0,6,0">
        <TextBox x:Name="Alias" MaxLength="60" AutomationProperties.Name="Friendly name" KeyDown="AliasKey"/>
+       <DockPanel Margin="0,6,0,0">
+        <TextBlock DockPanel.Dock="Left" Text="Device type" Margin="0,0,10,0" VerticalAlignment="Center"/>
+        <ComboBox x:Name="TypeChoice" AutomationProperties.Name="Device type override" ToolTip="Automatic uses reported and inferred types. Your choice overrides both."/>
+       </DockPanel>
        <DockPanel Margin="0,6,0,8">
         <Button x:Name="SaveButton" DockPanel.Dock="Right" Content="Save" Click="SaveName"/>
         <Button x:Name="ResetButton" DockPanel.Dock="Right" Content="Reset" Click="ResetName" ToolTip="Use detected name" Style="{DynamicResource Flat}"/>
         <CheckBox x:Name="Known" Content="Known device" FontSize="13" ToolTip="Personal label only" VerticalAlignment="Center"/>
        </DockPanel>
+       <Button x:Name="LookupButton" Click="LookupClick" Style="{DynamicResource Flat}" Content="Look up name" HorizontalAlignment="Left" ToolTip="Ask Windows DNS for this currently observed device’s hostname"/>
        <TextBlock x:Name="Info" TextWrapping="Wrap" FontSize="13" LineHeight="20" Foreground="{DynamicResource Muted}"/>
        <DockPanel Margin="0,2,0,8">
         <Button DockPanel.Dock="Right" Click="CopyMac" Style="{DynamicResource Flat}" ToolTip="Copy MAC address" AutomationProperties.Name="Copy MAC address"><TextBlock Style="{DynamicResource Glyph}" Text="&#xE8C8;"/></Button>
@@ -119,12 +163,12 @@
    </Border>
    <Border Style="{DynamicResource Panel}" Padding="4">
     <Grid>
-     <DataGrid x:Name="GridClients" FrozenColumnCount="1" SelectionChanged="Pick" RowHeight="54" CanUserSortColumns="True" CanUserResizeColumns="True"
+     <DataGrid x:Name="GridClients" SizeChanged="FitColumns" SelectionChanged="Pick" RowHeight="54" CanUserSortColumns="True" CanUserResizeColumns="True"
        PreviewKeyDown="ListKey" AutomationProperties.Name="Network devices" FontSize="13">
       <DataGrid.Columns>
-       <DataGridTemplateColumn Header="Device" SortMemberPath="Display" Width="179" MinWidth="166">
+       <DataGridTemplateColumn Header="Device" SortMemberPath="Display" Width="1.15*" MinWidth="152">
         <DataGridTemplateColumn.CellTemplate><DataTemplate>
-         <DockPanel ToolTip="{Binding Display}">
+         <DockPanel ToolTip="{Binding NameTip}">
           <Border Background="{DynamicResource NavSelected}" CornerRadius="7" Width="30" Height="30" Margin="0,0,8,0">
            <TextBlock Style="{DynamicResource Glyph}" Foreground="{DynamicResource Blue}" HorizontalAlignment="Center" Text="{Binding Icon}"/>
           </Border>
@@ -135,7 +179,7 @@
          </DockPanel>
         </DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="Status" Width="143" MinWidth="143" SortMemberPath="Connection">
+       <DataGridTemplateColumn Header="Status" Width="138" MinWidth="130" SortMemberPath="Connection">
         <DataGridTemplateColumn.CellTemplate><DataTemplate>
          <TextBlock Text="{Binding Connection}">
           <TextBlock.Style><Style TargetType="TextBlock">
@@ -145,19 +189,31 @@
          </TextBlock>
         </DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="Type" Width="107" MinWidth="107" SortMemberPath="DeviceType">
-        <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding DeviceType}" ToolTip="{Binding DeviceType}" TextWrapping="Wrap"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
+       <DataGridTemplateColumn Header="Type" Width="124" MinWidth="108" SortMemberPath="DeviceType">
+        <DataGridTemplateColumn.CellTemplate><DataTemplate><Grid>
+         <TextBlock Text="{Binding DeviceType}" ToolTip="{Binding DeviceType}" TextWrapping="Wrap">
+          <TextBlock.Style><Style TargetType="TextBlock">
+           <Style.Triggers><DataTrigger Binding="{Binding DeviceType}" Value="Unknown"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+          </Style></TextBlock.Style>
+         </TextBlock>
+         <Button Content="Set type" Click="ChooseType" HorizontalAlignment="Left" Padding="7,3" ToolTip="Type unknown. Pick one for this device.">
+          <Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+           <Setter Property="Visibility" Value="Collapsed"/>
+           <Style.Triggers><DataTrigger Binding="{Binding DeviceType}" Value="Unknown"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+          </Style></Button.Style>
+         </Button>
+        </Grid></DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="Manufacturer / model" Width="174" MinWidth="174" SortMemberPath="HardwareInfo">
+       <DataGridTemplateColumn Header="Manufacturer / model" Width="*" MinWidth="158" SortMemberPath="HardwareInfo">
         <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel VerticalAlignment="Center" ToolTip="{Binding HardwareInfo}">
          <TextBlock Text="{Binding Maker}" TextTrimming="CharacterEllipsis"/>
-         <TextBlock Text="{Binding ModelText}" FontSize="12" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
+         <TextBlock Text="{Binding ModelLine}" FontSize="12" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
         </StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="MAC address" Width="158" MinWidth="158" SortMemberPath="Mac">
+       <DataGridTemplateColumn Header="MAC address" Width="151" MinWidth="148" SortMemberPath="Mac">
         <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Mac}" ToolTip="{Binding Mac}" TextTrimming="CharacterEllipsis"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="Network" Width="143" MinWidth="143" SortMemberPath="Network">
+       <DataGridTemplateColumn Header="Network" Width="142" MinWidth="135" SortMemberPath="Network">
         <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel VerticalAlignment="Center" ToolTip="{Binding Network}">
          <TextBlock Text="{Binding Owner.NetworkName}" TextTrimming="CharacterEllipsis"/>
          <TextBlock Text="{Binding NetworkTag}" FontSize="12" Foreground="{DynamicResource Muted}"/>
@@ -201,7 +257,7 @@
    <DockPanel>
     <StackPanel DockPanel.Dock="Top">
      <TextBlock Text="Import router clients" Style="{DynamicResource Heading}"/>
-     <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,8,0,12" Text="Copy client rows from your router’s connected devices or DHCP list. Include one local IPv4 address and one MAC address on each line. Other text is ignored. New entries appear as history until independently observed."/>
+     <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,8,0,12" Text="Paste one device per line with a name, local IPv4 and MAC address. For example, Office printer   192.168.1.25   02:10:20:30:40:50. For CSV or tab-separated lists, include the header row with Name, IP, MAC and optional Device type, Manufacturer and Model. Matches use this network and MAC. Your edits take priority. Imports do not confirm presence."/>
     </StackPanel>
     <StackPanel Orientation="Horizontal" DockPanel.Dock="Bottom" Margin="0,14,0,0">
      <Button Content="Cancel" Click="Back"/>
