@@ -24,6 +24,11 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Verify .NET SDK
+        run: |
+          dotnet --version
+          dotnet --list-sdks
+
       - name: Validate Version
         run: |
           $version = ([xml](Get-Content -Raw Source/app/NetworkLedger.csproj)).Project.PropertyGroup.Version.Trim()
@@ -91,6 +96,103 @@ jobs:
             }
           }
           Get-Content -LiteralPath "dist/NetworkLedger-$v-SHA256.txt"
+
+      - name: Test MSI Self-Contained Upgrade
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $v = $env:APP_VERSION
+          $zipPath = (Resolve-Path "dist/NetworkLedger-$v-portable-win-x64.zip").Path
+          $msiPath = (Resolve-Path "dist/NetworkLedger-$v-win-x64.msi").Path
+
+          $zip = [IO.Compression.ZipFile]::OpenRead($zipPath)
+          try {
+            $entry = $zip.GetEntry("Network Ledger/NetworkLedger.runtimeconfig.json")
+            if (!$entry) { throw "Missing NetworkLedger.runtimeconfig.json in portable ZIP" }
+            $reader = [IO.StreamReader]::new($entry.Open())
+            try { $rc = $reader.ReadToEnd() | ConvertFrom-Json }
+            finally { $reader.Dispose() }
+          } finally { $zip.Dispose() }
+
+          foreach ($fwName in 'Microsoft.NETCore.App','Microsoft.WindowsDesktop.App') {
+            $fw = $rc.runtimeOptions.includedFrameworks | Where-Object name -eq $fwName | Select-Object -First 1
+            if (!$fw) { throw "Missing included framework $fwName in runtimeconfig.json" }
+            Write-Host "Bundled $fwName = $($fw.version)"
+            if ([version]$fw.version -lt [version]'10.0.16') {
+              throw "Bundled runtime $fwName $($fw.version) is older than 10.0.16"
+            }
+          }
+
+          New-Item -ItemType Directory -Force -Path msi-test | Out-Null
+          $installDir = Join-Path $env:ProgramFiles "Network Ledger"
+
+          function Invoke-Msi([string[]]$MsiArgs, [string]$LogFile) {
+            $allArgs = $MsiArgs + @('/qn', '/norestart', '/l*v', $LogFile)
+            $proc = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList $allArgs -Wait -PassThru
+            if ($proc.ExitCode -ne 0) {
+              if (Test-Path -LiteralPath $LogFile) { Get-Content -LiteralPath $LogFile -Tail 80 }
+              throw "msiexec failed with exit code $($proc.ExitCode): $($allArgs -join ' ')"
+            }
+          }
+
+          function Assert-InstalledApp([string]$ExpectedVersion) {
+            foreach ($req in 'NetworkLedger.exe','hostfxr.dll','hostpolicy.dll','coreclr.dll','PresentationFramework.dll','NetworkLedger.runtimeconfig.json') {
+              $full = Join-Path $installDir $req
+              if (!(Test-Path -LiteralPath $full)) {
+                throw "Missing installed self-contained file: $full"
+              }
+            }
+            $exe = Join-Path $installDir 'NetworkLedger.exe'
+            $fv = (Get-Item -LiteralPath $exe).VersionInfo.FileVersion
+            Write-Host "Installed NetworkLedger.exe FileVersion=$fv"
+            if (!$fv -or !$fv.StartsWith($ExpectedVersion)) {
+              throw "Expected FileVersion starting with $ExpectedVersion, got $fv"
+            }
+            $psi = [System.Diagnostics.ProcessStartInfo]::new($exe, '--cli help')
+            $psi.UseShellExecute = $false
+            $psi.Environment['DOTNET_ROOT'] = ''
+            $psi.Environment['DOTNET_MULTILEVEL_LOOKUP'] = '0'
+            $psi.Environment['DOTNET_DISABLE_GUI_ERRORS'] = '1'
+            $proc = [System.Diagnostics.Process]::Start($psi)
+            if (!$proc.WaitForExit(15000)) {
+              $proc.Kill()
+              throw "Installed NetworkLedger.exe --cli help timed out"
+            }
+            if ($proc.ExitCode -ne 0) {
+              throw "Installed NetworkLedger.exe --cli help exited with $($proc.ExitCode)"
+            }
+            Write-Host "PASS: Self-contained CLI launch verified for $ExpectedVersion"
+          }
+
+          try {
+            gh release download v3.3.0 -p "*win-x64.msi" -D msi-test --clobber
+            if ($LASTEXITCODE) { throw "Failed to download v3.3.0 MSI" }
+            $msi330 = (Resolve-Path "msi-test/NetworkLedger-3.3.0-win-x64.msi").Path
+
+            Write-Host "=== Test A: 3.3.0 -> $v MSI upgrade ==="
+            Invoke-Msi @('/i', $msi330) "msi-test/install-330-a.log"
+            Invoke-Msi @('/i', $msiPath) "msi-test/upgrade-330-to-new.log"
+            Assert-InstalledApp $v
+
+            gh release view v3.4.0 --json id > $null 2>&1
+            if ($LASTEXITCODE -eq 0) {
+              Write-Host "=== Test B: broken 3.4.0 -> $v recovery upgrade ==="
+              Invoke-Msi @('/x', $msiPath) "msi-test/uninstall-after-a.log"
+              gh release download v3.4.0 -p "*win-x64.msi" -D msi-test --clobber
+              if ($LASTEXITCODE) { throw "Failed to download v3.4.0 MSI" }
+              $msi340 = (Resolve-Path "msi-test/NetworkLedger-3.4.0-win-x64.msi").Path
+              Invoke-Msi @('/i', $msi330) "msi-test/install-330-b.log"
+              Invoke-Msi @('/i', $msi340) "msi-test/upgrade-330-to-340.log"
+              Write-Host "After broken 3.4.0 upgrade, hostfxr.dll present = $(Test-Path (Join-Path $installDir 'hostfxr.dll'))"
+              Invoke-Msi @('/i', $msiPath) "msi-test/upgrade-340-to-new.log"
+              Assert-InstalledApp $v
+            }
+          } finally {
+            if (Test-Path -LiteralPath (Join-Path $installDir 'NetworkLedger.exe')) {
+              try { Invoke-Msi @('/x', $msiPath) "msi-test/uninstall-final.log" } catch { Write-Warning $_ }
+            }
+          }
 
       - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
