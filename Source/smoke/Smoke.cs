@@ -485,9 +485,14 @@ static class Smoke
             w.DateStart.SelectedDate=DateTime.Today.AddDays(1);
             if(w.ExportButton.IsEnabled) throw new Exception("Invalid date accepted");
             w.RangeBox.SelectedIndex=4;
+            w.LimitsNav.IsChecked=true;
+            typeof(Dashboard).GetMethod("ShowCap",flags,[typeof(string)])!.Invoke(w,[files[2]]);
+            if(w.CapRateUnit.Items.Count!=3 || w.CapQuotaPeriod.Items.Count!=3) throw new Exception("Traffic rule units/periods missing");
             w.RulesNav.IsChecked=true;
+            if(w.FirewallTabs.Children.Count<3) throw new Exception("Firewall tabs missing");
             Render("firewall");
             w.SettingsNav.IsChecked=true;
+            if(w.UnitChoice.Items.Count!=3 || w.HealthToggle.IsChecked==true) throw new Exception("Settings new controls mismatch");
             w.BackdropChoice.SelectedIndex=1;
             if(DwmGetWindowAttribute(hwnd,38,out var material,4)==0 && backdrop==2 && material!=4) throw new Exception("Mica Alt did not apply");
             w.BackdropChoice.SelectedIndex=0;

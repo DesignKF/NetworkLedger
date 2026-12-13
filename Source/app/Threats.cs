@@ -32,15 +32,35 @@ sealed class Indicators
         }
         return null;
     }
-    public static async Task<Indicators> Update(string file,CancellationToken token)
+    public static async Task<Indicators> Update(string file,CancellationToken token,IEnumerable<string>? customFeedUrls=null,IEnumerable<string>? customLines=null)
     {
         using var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false})
             {Timeout=TimeSpan.FromSeconds(30),MaxResponseContentBufferSize=12*1024*1024};
         const string root="https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/";
         var hosts=await http.GetStringAsync(root+"wildcard/tif.mini-onlydomains.txt",token);
         var addresses=await http.GetStringAsync(root+"ips/tif.txt",token);
-        var all=hosts+"\n"+addresses;
-        var list=new Indicators(all.Split('\n'));
+        var extra=new List<string>();
+        if(customFeedUrls!=null)
+        {
+            foreach(var rawUrl in customFeedUrls)
+            {
+                var url=rawUrl?.Trim()??"";
+                if(!Uri.TryCreate(url,UriKind.Absolute,out var uri) || uri.Scheme!=Uri.UriSchemeHttps) continue;
+                try
+                {
+                    var body=await http.GetStringAsync(uri,token);
+                    if(!string.IsNullOrWhiteSpace(body)) extra.Add(body);
+                }
+                catch(OperationCanceledException){throw;}
+                catch(Exception){}
+            }
+        }
+        if(customLines!=null)
+            foreach(var line in customLines)
+                if(!string.IsNullOrWhiteSpace(line)) extra.Add(line.Trim());
+        var all=hosts+"\n"+addresses+(extra.Count>0?"\n"+string.Join('\n',extra):"");
+        var rawLines=all.Split('\n');
+        var list=new Indicators(rawLines.Take(500000));
         if(list.domains.Count<1000 || list.ips.Count<100 || !hosts.Contains("HaGeZi")) throw new InvalidDataException("Unexpected threat feed. Previous list retained.");
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         await File.WriteAllTextAsync(file+".tmp",all,token);
@@ -51,6 +71,7 @@ sealed class Indicators
 
 sealed class Threats
 {
+    static readonly int[] DefaultWatchPorts=[3389];
     public Indicators List {get;set;}=new([]);
     readonly Dictionary<string,DateTimeOffset> cooldown=new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string,(double Average,int Samples,DateTimeOffset Last)> rates=new(StringComparer.OrdinalIgnoreCase);
@@ -63,17 +84,37 @@ sealed class Threats
         if(cooldown.Count>=10000) return false;
         cooldown[id]=now;return true;
     }
-    public IEnumerable<Alert> CheckFlows(IEnumerable<Flow> flows,Dictionary<string,List<string>> dns,DateTimeOffset now)
+    public IEnumerable<Alert> CheckFlows(IEnumerable<Flow> flows,Dictionary<string,List<string>> dns,DateTimeOffset now,AlertAllowlist? allowlist=null)
     {
+        Indicators? custom=allowlist is {CustomIndicators.Count:>0}?new Indicators(allowlist.CustomIndicators):null;
         foreach(var f in flows)
         {
+            if(allowlist?.IsAppMuted(f.Key.App)==true) continue;
             string ip=f.Key.Ip;
-            if((f.Key.Port==3389 || f.Key.LocalPort==3389) && Due("rdp:"+ip,now))
-                yield return new(now,AlertKind.Review,"Possible Remote Desktop · "+f.Name,
-                    $"{(f.Outgoing?"Outbound":"Inbound")} {f.Protocol[..3]} on port 3389 · {ip}. A port match does not confirm a login.",f.Key.App);
-            var reason=List.Match(ip,dns.GetValueOrDefault(ip)??[]);
+            var names=dns.GetValueOrDefault(ip)??[];
+            string primaryHost=names.FirstOrDefault()??"";
+            if(allowlist?.IsEndpointAllowed(ip,names)==true) continue;
+
+            if(allowlist==null || allowlist.WatchPorts.Contains(3389))
+            {
+                if((f.Key.Port==3389 || f.Key.LocalPort==3389) && Due("rdp:"+ip,now))
+                    yield return new(now,AlertKind.Review,"Possible Remote Desktop · "+f.Name,
+                        $"{(f.Outgoing?"Outbound":"Inbound")} {f.Protocol[..3]} on port 3389 · {ip}. A port match does not confirm a login.",
+                        f.Key.App,ip,"",primaryHost);
+            }
+            if(allowlist!=null)
+            {
+                int watchedPort=allowlist.WatchPorts.Contains(f.Key.Port)?f.Key.Port:allowlist.WatchPorts.Contains(f.Key.LocalPort)?f.Key.LocalPort:0;
+                if(watchedPort!=0 && watchedPort!=3389 && Due($"port:{watchedPort}:{ip}",now))
+                    yield return new(now,AlertKind.Review,$"Watched port {watchedPort} · "+f.Name,
+                        $"{(f.Outgoing?"Outbound":"Inbound")} {f.Protocol[..3]} on port {watchedPort} · {ip}. A port match does not confirm misuse.",
+                        f.Key.App,ip,"",primaryHost);
+            }
+
+            var reason=List.Match(ip,names)??custom?.Match(ip,names);
             if(reason!=null && Due("bad:"+ip,now))
-                yield return new(now,AlertKind.Review,"Threat list match · "+f.Name,reason+" · "+ip+". Check before blocking.",f.Key.App);
+                yield return new(now,AlertKind.Review,"Threat list match · "+f.Name,reason+" · "+ip+". Check before blocking.",
+                    f.Key.App,ip,"",primaryHost);
         }
     }
     public IEnumerable<Alert> Spikes(Dictionary<string,Counters> bytes,double seconds,DateTimeOffset now)
@@ -85,7 +126,7 @@ sealed class Threats
             if(now-last>TimeSpan.FromMinutes(2)){mean=speed;samples=0;}
             rates[path]=(mean*.94+speed*.06,samples+1,now);
             if(samples>=20 && speed>Math.Max(2*1048576,mean*5) && Due("speed:"+path,now))
-                yield return new(now,AlertKind.Review,"Traffic spike · "+Path.GetFileName(path),
+                yield return new(now,AlertKind.Review,"Traffic spike · "+Usage.FileName(path),
                     $"Internet rate {Usage.Size((long)speed)}/s compared with a recent average of {Usage.Size((long)mean)}/s.",path);
         }
         if(rates.Count>4096)

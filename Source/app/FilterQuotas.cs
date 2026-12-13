@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -6,7 +7,7 @@ using System.Text.Json;
 namespace NetworkLedger;
 
 // Per-filter usage is independent of opt-in endpoint history. Keep only hashes
-// and this month's byte counts. Capture updates on the UI tick; rules read on a worker.
+// and current period byte counts. Capture updates on the UI tick; rules read on a worker.
 sealed class FilterQuotas
 {
     readonly string file;
@@ -28,19 +29,35 @@ sealed class FilterQuotas
         }
         catch(Exception ex){invalid=true;Error=ex.Message;}
     }
+    static string PeriodPrefix(string period,DateTime date)=>period switch
+    {
+        "Day"=>$"{date:yyyyMMdd}-",
+        "Week"=>$"{ISOWeek.GetYear(date):D4}W{ISOWeek.GetWeekOfYear(date):D2}-",
+        _=>$"{date.Year:D4}{date.Month:D2}-"
+    };
     static string Key(Cap c,DateTime date)
     {
-        string id=$"{c.Path.ToUpperInvariant()}|{c.Address.ToUpperInvariant()}|{c.RemotePort}|{c.LocalPort}|{c.Protocol}";
-        return $"{date.Year:D4}{date.Month:D2}-"+Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)));
+        string id=c.Id=="" && c.QuotaPeriod=="Month"
+            ?$"{c.Path.ToUpperInvariant()}|{c.Address.ToUpperInvariant()}|{c.RemotePort}|{c.LocalPort}|{c.Protocol}"
+            :$"{c.RuleKey.ToUpperInvariant()}|{c.Address.ToUpperInvariant()}|{c.RemotePort}|{c.LocalPort}|{c.Protocol}|{c.QuotaPeriod}";
+        return PeriodPrefix(c.QuotaPeriod,date)+Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)));
     }
     public long Used(Cap cap,DateTime now)
     {
         lock(totals) return totals.GetValueOrDefault(Key(cap,now));
     }
+    public void Reset(Cap cap,DateTime now)
+    {
+        lock(totals)
+        {
+            if(totals.Remove(Key(cap,now))) dirty=true;
+        }
+    }
     public Action<SocketKey,long>? Counter(IReadOnlyList<Cap> rules,Dictionary<string,List<string>> dns,DateTime now)
     {
-        if(!rules.Any(c=>c.MeterFilter)) return null;
-        var keys=rules.Where(c=>c.MeterFilter).Select(c=>(Rule:c,Id:Key(c,now))).ToArray();
+        var metered=rules.Where(c=>c.Enabled && c.MeterFilter).ToArray();
+        if(metered.Length==0) return null;
+        var keys=metered.Select(c=>(Rule:c,Id:Key(c,now))).ToArray();
         var users=new Dictionary<int,string?>();
         return (socket,bytes)=>
         {
@@ -63,11 +80,14 @@ sealed class FilterQuotas
         if(!dirty || invalid) return;
         try
         {
-            string month=$"{DateTime.Today.Year:D4}{DateTime.Today.Month:D2}-";
+            var today=DateTime.Today;
+            string month=PeriodPrefix("Month",today),week=PeriodPrefix("Week",today),day=PeriodPrefix("Day",today);
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             lock(totals)
             {
-                foreach(var old in totals.Keys.Where(k=>!k.StartsWith(month,StringComparison.Ordinal)).ToArray()) totals.Remove(old);
+                foreach(var old in totals.Keys.Where(k=>!k.StartsWith(month,StringComparison.Ordinal) &&
+                    !k.StartsWith(week,StringComparison.Ordinal) && !k.StartsWith(day,StringComparison.Ordinal)).ToArray())
+                    totals.Remove(old);
                 File.WriteAllText(file+".tmp",JsonSerializer.Serialize(totals));
             }
             File.Move(file+".tmp",file,true);dirty=false;Error=null;

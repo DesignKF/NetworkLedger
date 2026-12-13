@@ -11,10 +11,21 @@
     <Compile Include="../app/DeviceIdentity.cs" Link="DeviceIdentity.cs"/>
     <Compile Include="../app/DeviceBook.cs" Link="DeviceBook.cs"/>
     <Compile Include="../app/RouterLink.cs" Link="RouterLink.cs"/>
+    <Compile Include="../app/DeviceInternet.cs" Link="DeviceInternet.cs"/>
+    <Compile Include="../app/RouterProviders.cs" Link="RouterProviders.cs"/>
+    <Compile Include="../app/LanDiscovery.cs" Link="LanDiscovery.cs"/>
     <Compile Include="../app/NetworkAlerts.cs" Link="NetworkAlerts.cs"/>
     <Compile Include="../app/VirusTotal.cs" Link="VirusTotal.cs"/>
     <Compile Include="../app/Connections.cs" Link="Connections.cs"/>
     <Compile Include="../app/Threats.cs" Link="Threats.cs"/>
     <Compile Include="../app/Releases.cs" Link="Releases.cs"/>
+    <Compile Include="../app/DnsCache.cs" Link="DnsCache.cs"/>
+    <Compile Include="../app/SecretVault.cs" Link="SecretVault.cs"/>
+    <Compile Include="../app/BackupArchive.cs" Link="BackupArchive.cs"/>
+    <Compile Include="../app/RuleConditions.cs" Link="RuleConditions.cs"/>
+    <Compile Include="../app/FilterQuotas.cs" Link="FilterQuotas.cs"/>
+    <Compile Include="../app/Bandwidth.cs" Link="Bandwidth.cs"/>
+    <Compile Include="../app/HealthMonitor.cs" Link="HealthMonitor.cs"/>
+    <Compile Include="../app/ToastNotifier.cs" Link="ToastNotifier.cs"/>
   </ItemGroup>
 </Project>

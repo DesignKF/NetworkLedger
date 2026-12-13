@@ -45,8 +45,9 @@
    <StackPanel>
     <DockPanel>
      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+      <Button x:Name="ScanButton" Content="Scan subnet" Click="ScanSubnetClick" Margin="0,0,8,0" ToolTip="Actively scan the active IPv4 subnet with ARP"/>
       <Button Content="Import list" Click="StartImport" Margin="0,0,8,0" ToolTip="Paste a device list from your router"/>
-      <Button Content="Router link" Click="Setup" Margin="0,0,8,0" ToolTip="Connect a compatible router through Home Assistant"/>
+      <Button Content="Router link" Click="Setup" Margin="0,0,8,0" ToolTip="Connect a router (Home Assistant, OpenWrt, UniFi, OPNsense, MikroTik)"/>
       <Button Content="Open router" Click="OpenRouter" x:Name="OpenButton" Margin="0,0,8,0"/>
       <Button Click="Reload" x:Name="ReloadButton" ToolTip="Refresh device list" AutomationProperties.Name="Refresh devices">
        <TextBlock Style="{DynamicResource Glyph}" Text="&#xE72C;"/>
@@ -59,6 +60,7 @@
     </DockPanel>
     <DockPanel Margin="2,9,0,0">
      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+      <CheckBox x:Name="DiscoveryCheck" Content="mDNS/SSDP" Click="ToggleDiscovery" Margin="0,0,12,0" VerticalAlignment="Center" ToolTip="Passively listen for mDNS, SSDP, and NetBIOS device announcements"/>
       <CheckBox x:Name="Remember" Content="Save history" Click="RememberClick" VerticalAlignment="Center" ToolTip="Keep names and activity on this PC for the active network"/>
       <CheckBox x:Name="Alerts" Content="Device alerts" Margin="12,0,0,0" VerticalAlignment="Center" Click="AlertsClick" ToolTip="Notify for new and returning devices on the active network"/>
      </StackPanel>
@@ -124,12 +126,18 @@
         <Button x:Name="ResetButton" DockPanel.Dock="Right" Content="Reset" Click="ResetName" ToolTip="Use detected name" Style="{DynamicResource Flat}"/>
         <CheckBox x:Name="Known" Content="Known device" FontSize="13" ToolTip="Personal label only" VerticalAlignment="Center"/>
        </DockPanel>
-       <Button x:Name="LookupButton" Click="LookupClick" Style="{DynamicResource Flat}" Content="Look up name" HorizontalAlignment="Left" ToolTip="Ask Windows DNS for this currently observed device’s hostname"/>
+       <Button x:Name="LookupButton" Click="LookupClick" Style="{DynamicResource Flat}" Content="Look up name" HorizontalAlignment="Left" ToolTip="Ask Windows DNS or NetBIOS for this currently observed device’s hostname"/>
        <TextBlock x:Name="Info" TextWrapping="Wrap" FontSize="13" LineHeight="20" Foreground="{DynamicResource Muted}"/>
        <DockPanel Margin="0,2,0,8">
         <Button DockPanel.Dock="Right" Click="CopyMac" Style="{DynamicResource Flat}" ToolTip="Copy MAC address" AutomationProperties.Name="Copy MAC address"><TextBlock Style="{DynamicResource Glyph}" Text="&#xE8C8;"/></Button>
         <TextBlock x:Name="Hardware" VerticalAlignment="Center" FontFamily="Consolas" FontSize="14"/>
        </DockPanel>
+       <WrapPanel Margin="0,0,0,8">
+        <Button x:Name="PingButton" Click="PingDeviceClick" Style="{DynamicResource Flat}" Content="Ping" Margin="0,0,6,4" ToolTip="Send a quick ICMP echo probe to this device"/>
+        <Button x:Name="WolButton" Click="WolDeviceClick" Style="{DynamicResource Flat}" Content="Wake" Margin="0,0,6,4" ToolTip="Send a Wake-on-LAN magic packet to this MAC address"/>
+        <Button x:Name="WebUiButton" Click="WebUiDeviceClick" Style="{DynamicResource Flat}" Content="Web UI" Margin="0,0,6,4" ToolTip="Open http://&lt;device-ip&gt; in your browser"/>
+        <Button x:Name="ForgetButton" Click="ForgetDeviceClick" Style="{DynamicResource Flat}" Content="Forget" Margin="0,0,0,4" ToolTip="Remove this device from the active network history"/>
+       </WrapPanel>
        <Expander Header="Internet usage and controls" x:Name="AccessPanel" Margin="0,0,0,8">
         <StackPanel Margin="4,8">
          <TextBlock x:Name="UsageText" TextWrapping="Wrap" FontSize="13"/>
@@ -273,11 +281,22 @@
      <TextBlock Text="Router controls" Style="{DynamicResource Heading}"/>
      <TextBlock TextWrapping="Wrap" Margin="0,10,0,16" Foreground="{DynamicResource Muted}" Text="For in-app controls, connect Home Assistant with a compatible router integration that exposes individual client access switches. Only manage a network you administer. ISP-managed gateways may not provide these controls."/>
      <StackPanel x:Name="SignIn">
-      <TextBlock Text="Home Assistant server (HTTPS)" Margin="0,0,0,5"/>
-      <TextBox x:Name="Server" AutomationProperties.Name="Home Assistant server"/>
-      <TextBlock Text="Long-lived access token" Margin="0,12,0,5"/>
-      <PasswordBox x:Name="Secret" AutomationProperties.Name="Home Assistant access token"/>
-      <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Text="Use a trusted server and a dedicated account. The token stays in memory for this session. Disconnecting clears the mappings. Existing router settings remain in effect." Margin="0,10,0,16"/>
+      <TextBlock Text="Router provider" Margin="0,0,0,5"/>
+      <ComboBox x:Name="ProviderChoice" SelectionChanged="ProviderChanged" AutomationProperties.Name="Router provider" Margin="0,0,0,12"/>
+      <TextBlock x:Name="ServerLabel" Text="Home Assistant server (HTTPS)" Margin="0,0,0,5"/>
+      <TextBox x:Name="Server" AutomationProperties.Name="Router server URL"/>
+      <StackPanel x:Name="RouterUserPanel" Visibility="Collapsed" Margin="0,12,0,0">
+       <TextBlock x:Name="RouterUserLabel" Text="Username" Margin="0,0,0,5"/>
+       <TextBox x:Name="RouterUser" AutomationProperties.Name="Router username"/>
+      </StackPanel>
+      <StackPanel x:Name="RouterSitePanel" Visibility="Collapsed" Margin="0,12,0,0">
+       <TextBlock Text="Site name" Margin="0,0,0,5"/>
+       <TextBox x:Name="RouterSite" Text="default" AutomationProperties.Name="UniFi site"/>
+      </StackPanel>
+      <TextBlock x:Name="SecretLabel" Text="Long-lived access token" Margin="0,12,0,5"/>
+      <PasswordBox x:Name="Secret" AutomationProperties.Name="Router secret or token"/>
+      <CheckBox x:Name="RememberCreds" Content="Save encrypted credentials on this PC (Windows DPAPI)" Margin="0,10,0,0"/>
+      <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Text="Use a trusted server and a dedicated account. When encrypted storage is off, credentials stay in memory for this session only. Disconnecting deletes saved credentials and clears mappings." Margin="0,8,0,16"/>
      </StackPanel>
      <StackPanel x:Name="Mapping" Visibility="Collapsed">
       <TextBlock x:Name="MappingName" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6"/>

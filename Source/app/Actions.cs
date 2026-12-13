@@ -14,6 +14,7 @@ partial class Dashboard
 {
     Capture? capture;
     readonly NetworkProfiles profiles=new();
+    readonly HealthRunner healthRunner=new();
     Firewall? firewall;
     Forms.NotifyIcon? tray;
     EventWaitHandle? show;
@@ -22,6 +23,9 @@ partial class Dashboard
     bool Recording=>capture is {Error:null};
     Budget budget=new();
     string BudgetFile=>Path.Combine(ledger.DirectoryPath,"..","budget.json");
+    string lastTrayText="";
+    bool budgetDirty=true;
+    DateOnly lastBudgetDay;
 
     public void Start(EventWaitHandle show)
     {
@@ -39,17 +43,58 @@ partial class Dashboard
         try
         {
             if(File.Exists(BudgetFile)) budget=JsonSerializer.Deserialize<Budget>(File.ReadAllText(BudgetFile))??new();
-            if(budget.LimitGiB is <0 or >1000000) {budget=new();throw new InvalidDataException("Invalid alert amount.");}
+            if(budget.LimitGiB is <0 or >1000000 || budget.DailyLimitGiB is <0 or >1000000 || budget.WeeklyLimitGiB is <0 or >1000000)
+            {budget=new();throw new InvalidDataException("Invalid alert amount.");}
         }
         catch(Exception ex){budgetError=ex.Message;}
-        Limit.Text=budget.LimitGiB.ToString(CultureInfo.CurrentCulture);
+        ApplyBudgetInputs();
         StartCapture();
         ReadFirewall();
         UpdateBudget();
         Refresh();
+        healthRunner.Updated+=()=>{if(!closed) Dispatcher.BeginInvoke(UpdateHealthStrip);};
+        healthRunner.SetEnabled(view.HealthEnabled,view.HealthTarget);
+        UpdateHealthStrip();
+        RestoreFloatingTools();
         timer.Tick+=(_,_)=>Tick();
         timer.Start();
         Devices.Pulse();
+    }
+
+    void ApplyBudgetInputs()
+    {
+        Limit.Text=budget.LimitGiB.ToString(CultureInfo.CurrentCulture);
+        CycleDayBox.Text=budget.ClampedResetDay.ToString(CultureInfo.CurrentCulture);
+        Warn75Check.IsChecked=budget.Warn75;
+        Warn90Check.IsChecked=budget.Warn90;
+        DailyLimitBox.Text=budget.DailyLimitGiB.ToString(CultureInfo.CurrentCulture);
+        WeeklyLimitBox.Text=budget.WeeklyLimitGiB.ToString(CultureInfo.CurrentCulture);
+        decimal metered=budget.NetworkLimitsGiB?.GetValueOrDefault(Cap.MeteredNetwork)??0;
+        MeteredLimitBox.Text=metered.ToString(CultureInfo.CurrentCulture);
+    }
+
+    void UpdateHealthStrip()
+    {
+        bool on=view.HealthEnabled;
+        HealthStrip.Visibility=ShowIf(on);
+        string text=on?healthRunner.Stats.Summary(view.HealthTarget):"Health monitor is off.";
+        HealthStripText.Text=text;
+        HealthSummaryText.Text=text;
+    }
+
+    void ScheduledMaintenance()
+    {
+        ScheduledCheck();
+        var now=DateTimeOffset.UtcNow;
+        if(!invalidView)
+        {
+            if(view.ThreatUpdateDays>0 && Releases.Due(now,view.LastThreatUpdate,view.ThreatUpdateDays))
+                _=RefreshThreatListAsync(true);
+            if(view.CountryUpdateDays>0 && Releases.Due(now,view.LastCountryUpdate,view.CountryUpdateDays))
+                LoadCountry(true,true);
+            if(view.HistoryRetentionDays>0)
+                Try(()=>ledger.Prune(view.HistoryRetentionDays,DateOnly.FromDateTime(DateTime.Today)));
+        }
     }
 
     void Tick()
@@ -57,7 +102,7 @@ partial class Dashboard
         if(show?.WaitOne(0)==true) Reveal();
         if(closed) return;
         ticks++;
-        if(ticks%3600==1) ScheduledCheck();
+        if(ticks%3600==1) ScheduledMaintenance();
         lastTick=DateTime.UtcNow;
         var elapsed=clock.Elapsed.TotalSeconds;
         clock.Restart();
@@ -67,13 +112,17 @@ partial class Dashboard
         foreach(var item in alerts.Evaluate(DateTimeOffset.Now,interval,capture?.Connections.Drain()??new(StringComparer.OrdinalIgnoreCase),profiles.Resolve)) AddAlert(item);
         alerts.Flush();
         PushAlerts();
+        if(interval.Count>0) budgetDirty=true;
         if(ticks%30==0) Save();
-        if(ticks%5==0) UpdateBudget();
+        if(ticks%5==0 && (budgetDirty || DateOnly.FromDateTime(DateTime.Today)!=lastBudgetDay)) UpdateBudget();
         if(ticks%10==0) Devices.Pulse();
+        var scopeRate=meter.Latest?.Rate(Scope)??default;
+        miniBar?.Update(scopeRate.Down,scopeRate.Up);
         if(tray!=null)
         {
             var rate=meter.Latest!.Rate(Scope.All);
-            tray.Text=Recording?$"Network Ledger\n↓ {Usage.Size(rate.Down)}/s   ↑ {Usage.Size(rate.Up)}/s":"Network Ledger · Not recording";
+            string nextTray=Recording?$"Network Ledger\n↓ {Usage.Rate(rate.Down)}   ↑ {Usage.Rate(rate.Up)}":"Network Ledger · Not recording";
+            if(nextTray!=lastTrayText) { tray.Text=nextTray; lastTrayText=nextTray; }
         }
         if(IsVisible && WindowState!=WindowState.Minimized)
         {
@@ -100,7 +149,7 @@ partial class Dashboard
         if(flowBook.Error!=null) parts.Add("Connections: "+flowBook.Error);
         if(bandwidth.LoadError!=null) parts.Add("Traffic rules: "+bandwidth.LoadError);
         if(bandwidth.Quotas.Error!=null) parts.Add("Quota storage: "+bandwidth.Quotas.Error);
-        if(!SpeedPageOpen && bandwidth.Limits.Any(c=>bandwidth.State(c.Path).StartsWith("Unavailable")))
+        if(!SpeedPageOpen && bandwidth.Limits.Any(c=>bandwidth.State(c.RuleKey).StartsWith("Unavailable")))
             parts.Add("A traffic rule is unavailable. Check Traffic rules.");
         if(dateError!=null) parts.Add(dateError);
         Warning.Visibility=ShowIf(parts.Count!=0);
@@ -115,7 +164,7 @@ partial class Dashboard
 
     void StartCapture()
     {
-        try { clock.Restart(); capture=new Capture(ledger); captureError=null; }
+        try { clock.Restart(); capture=new Capture(ledger); captureError=null; StartDnsMonitor(); }
         catch(Exception ex){capture=null;captureError=ex.Message;}
     }
     void Toggle(object sender,RoutedEventArgs e)=>ToggleCapture();
@@ -131,6 +180,7 @@ partial class Dashboard
     }
     void StopCapture()
     {
+        StopDnsMonitor();
         if(capture==null) return;
         try{capture.Dispose();} catch(Exception ex){captureError=ex.Message;}
         capture=null;
@@ -178,25 +228,29 @@ partial class Dashboard
     }
     void RefreshRules(object sender,RoutedEventArgs e)
     {
+        if(Rules && firewallTab==1){RefreshEndpointRules();Refresh();return;}
+        if(Rules && firewallTab==2){RefreshSystemRulesAsync();return;}
         if(firewall!=null) RefreshFirewallAsync();
         else {ReadFirewall();Refresh();}
     }
     void Choose(object sender,RoutedEventArgs e)
     {
         var dialog=new OpenFileDialog{Filter="Windows programs (*.exe)|*.exe",CheckFileExists=true,DereferenceLinks=true};
-        if(dialog.ShowDialog(this)==true) ApplyBlock(dialog.FileName,true);
+        if(dialog.ShowDialog(this)!=true) return;
+        if(Rules) BlockProgramWithOptions(dialog.FileName);
+        else ApplyBlock(dialog.FileName,true);
     }
     void ChangeRule(object sender,RoutedEventArgs e)
     {
         var item=((AppRow)((Button)sender).DataContext).Item;
         ApplyBlock(item.Key,item.Rules==0);
     }
-    void ApplyBlock(string path,bool block)
+    void ApplyBlock(string path,bool block,int directionMask=3,int profileMask=7)
     {
         if(!Available) return;
         string prompt=block?"Block incoming and outgoing traffic for this program? This affects local and internet connections and stays in effect until you unblock it.":"Remove the Network Ledger block rules for this program?";
         if(!Confirm(prompt+"\n\n"+path,block?"Block program":"Unblock program")) return;
-        Try(()=>{if(block) firewall!.Block(path);else firewall!.Unblock(path);});
+        Try(()=>{if(block) firewall!.Block(path,directionMask,profileMask);else firewall!.Unblock(path);});
         ReadFirewall();
         Refresh();
     }
@@ -214,8 +268,12 @@ partial class Dashboard
             if(History)
             {
                 writer.WriteLine("Period,Application,Sent bytes,Received bytes,Total bytes,From local date,Through local date,Network scope");
-                foreach(var (day,t) in history.Reverse())
-                    writer.WriteLine(string.Join(",",day.ToString(historyIndex==1?"yyyy-MM":"yyyy-MM-dd",CultureInfo.InvariantCulture),Usage.Csv(focusApp??"All apps"),t.Up,t.Down,t.Total,dates));
+                if(historyIndex==2)
+                    foreach(var (stamp,t) in historyHourly.Reverse())
+                        writer.WriteLine(string.Join(",",stamp.ToString("yyyy-MM-dd HH:00",CultureInfo.InvariantCulture),Usage.Csv(focusApp??"All apps"),t.Up,t.Down,t.Total,dates));
+                else
+                    foreach(var (day,t) in history.Reverse())
+                        writer.WriteLine(string.Join(",",day.ToString(historyIndex==1?"yyyy-MM":"yyyy-MM-dd",CultureInfo.InvariantCulture),Usage.Csv(focusApp??"All apps"),t.Up,t.Down,t.Total,dates));
             }
             else
             {
@@ -232,10 +290,20 @@ partial class Dashboard
 
     void SaveLimit(object sender,RoutedEventArgs e)
     {
-        if(!decimal.TryParse(Limit.Text,NumberStyles.AllowDecimalPoint,CultureInfo.CurrentCulture,out var limit) || limit is <0 or >1000000)
-        {ShowError("Use a number between 0 and 1,000,000 GiB.");return;}
-        if(WriteBudget(limit==budget.LimitGiB?budget:new Budget(limit)))
-            LimitStatus.Text=limit==0?"Alerts off":"Alert saved";
+        if(!decimal.TryParse(Limit.Text,NumberStyles.AllowDecimalPoint,CultureInfo.CurrentCulture,out var limit) || limit is <0 or >1000000 ||
+            !decimal.TryParse(DailyLimitBox.Text,NumberStyles.AllowDecimalPoint,CultureInfo.CurrentCulture,out var daily) || daily is <0 or >1000000 ||
+            !decimal.TryParse(WeeklyLimitBox.Text,NumberStyles.AllowDecimalPoint,CultureInfo.CurrentCulture,out var weekly) || weekly is <0 or >1000000 ||
+            !decimal.TryParse(MeteredLimitBox.Text,NumberStyles.AllowDecimalPoint,CultureInfo.CurrentCulture,out var metered) || metered is <0 or >1000000 ||
+            !int.TryParse(CycleDayBox.Text,NumberStyles.Integer,CultureInfo.CurrentCulture,out int resetDay) || resetDay is <1 or >28)
+        {ShowError("Enter 0–1,000,000 GiB limits and a cycle reset day between 1 and 28.");return;}
+
+        var nets=metered>0?new Dictionary<string,decimal>(StringComparer.OrdinalIgnoreCase){[Cap.MeteredNetwork]=metered}:null;
+        bool warn75=Warn75Check.IsChecked==true,warn90=Warn90Check.IsChecked==true;
+        var next=new Budget(limit,budget.LastAlert,resetDay,warn75,warn90,daily,weekly,nets,
+            limit==budget.LimitGiB && resetDay==budget.ResetDay?budget.Fired:null);
+        if(WriteBudget(next))
+            LimitStatus.Text=limit==0 && daily==0 && weekly==0 && metered==0?"Alerts off":"Alert saved";
+        budgetDirty=true;
         UpdateBudget();
         UpdateStatus();
     }
@@ -253,20 +321,56 @@ partial class Dashboard
     }
     void UpdateBudget()
     {
-        BudgetCard.Visibility=ShowIf(budget.LimitGiB>0);
-        if(budget.LimitGiB<=0) return;
+        budgetDirty=false;
+        bool anyLimit=budget.LimitGiB>0 || budget.DailyLimitGiB>0 || budget.WeeklyLimitGiB>0 ||
+            (budget.NetworkLimitsGiB?.Values.Any(v=>v>0)==true);
+        BudgetCard.Visibility=ShowIf(budget.LimitGiB>0 || budget.DailyLimitGiB>0 || budget.WeeklyLimitGiB>0);
+        if(!anyLimit) return;
         var today=DateOnly.FromDateTime(DateTime.Today);
-        var (from,to)=Statistics.Dates(Period.Month,today);
-        long used;
-        try{used=ledger.Days(from,to).Values.Sum(c=>Traffic.From(c,Scope.External).Total);}
-        catch(Exception ex){historyError=ex.Message;return;}
-        BudgetText.Text=$"{Usage.Size(used)} of {budget.LimitGiB} GiB";
-        BudgetBar.Value=Math.Min(100,100d*used/(double)budget.Bytes);
-        BudgetBar.Foreground=used>=budget.Bytes?Brushes.DarkOrange:Brushes.DodgerBlue;
-        if(budget.Due(used,today) && WriteBudget(budget with{LastAlert=Budget.Month(today)}))
+        lastBudgetDay=today;
+        var (from,_)=Budget.BillingCycle(today,budget.ClampedResetDay);
+        long cycleBytes,todayBytes=0,weekBytes=0;
+        try
         {
-            var notice=new Alert(DateTimeOffset.Now,AlertKind.Usage,"Monthly usage alert",$"External traffic has reached {Usage.Size(used)} this month.");
-            RecordNotice(notice);Notify(notice,"");
+            cycleBytes=ledger.Days(from,today).Values.Sum(c=>Traffic.From(c,Scope.External).Total);
+            if(budget.DailyLimitGiB>0) todayBytes=ledger.Days(today,today).Values.Sum(c=>Traffic.From(c,Scope.External).Total);
+            if(budget.WeeklyLimitGiB>0)
+            {
+                var weekStart=today.AddDays(-(((int)today.DayOfWeek+6)%7));
+                weekBytes=ledger.Days(weekStart,today).Values.Sum(c=>Traffic.From(c,Scope.External).Total);
+            }
+        }
+        catch(Exception ex){historyError=ex.Message;return;}
+        if(budget.LimitGiB>0)
+        {
+            BudgetText.Text=budget.ClampedResetDay==1
+                ?$"{Usage.Size(cycleBytes)} of {budget.LimitGiB} GiB"
+                :$"{Usage.Size(cycleBytes)} of {budget.LimitGiB} GiB (resets day {budget.ClampedResetDay})";
+            BudgetBar.Value=Math.Min(100,100d*cycleBytes/(double)budget.Bytes);
+            BudgetBar.Foreground=cycleBytes>=budget.Bytes?Brushes.DarkOrange:Brushes.DodgerBlue;
+        }
+        else if(budget.DailyLimitGiB>0)
+        {
+            BudgetText.Text=$"{Usage.Size(todayBytes)} of {budget.DailyLimitGiB} GiB today";
+            BudgetBar.Value=Math.Min(100,100d*todayBytes/(double)(budget.DailyLimitGiB*1073741824m));
+            BudgetBar.Foreground=todayBytes>=budget.DailyLimitGiB*1073741824m?Brushes.DarkOrange:Brushes.DodgerBlue;
+        }
+        else
+        {
+            BudgetText.Text=$"{Usage.Size(weekBytes)} of {budget.WeeklyLimitGiB} GiB this week";
+            BudgetBar.Value=Math.Min(100,100d*weekBytes/(double)(budget.WeeklyLimitGiB*1073741824m));
+            BudgetBar.Foreground=weekBytes>=budget.WeeklyLimitGiB*1073741824m?Brushes.DarkOrange:Brushes.DodgerBlue;
+        }
+        string? netKey=profiles.ActiveNetworkState().AnyMetered?Cap.MeteredNetwork:null;
+        var (usageAlerts,updated)=budget.EvaluateAlerts(today,cycleBytes,todayBytes,weekBytes,netKey,netKey!=null?cycleBytes:0);
+        if(!ReferenceEquals(updated,budget) && WriteBudget(updated))
+        {
+            foreach(var (title,detail) in usageAlerts)
+            {
+                var notice=new Alert(DateTimeOffset.Now,AlertKind.Usage,title,detail);
+                RecordNotice(notice);
+                if(!notifier.IsSuppressed(alerts.Options,DateTimeOffset.Now)) Notify(notice,"");
+            }
         }
     }
 
@@ -291,8 +395,35 @@ partial class Dashboard
         }
         finally{UpdateStartup();}
     }
+    void UpdateServiceStatus()
+    {
+        var state=ServiceManager.GetState();
+        ServiceStatusText.Text=state.Summary;
+        ServiceInstallButton.Content=state.Installed?"Uninstall service":"Install service";
+        ServiceToggleButton.Content=state.Running?"Stop service":"Start service";
+        ServiceToggleButton.IsEnabled=state.Installed;
+    }
+    void InstallServiceClick(object sender,RoutedEventArgs e)
+    {
+        var state=ServiceManager.GetState();
+        if(!state.Installed && !Confirm("Install the headless Network Ledger Collector Windows service?","Install Windows Service")) return;
+        if(state.Installed && !Confirm("Remove the Network Ledger Collector Windows service?","Uninstall Windows Service")) return;
+        Try(()=>
+        {
+            if(state.Installed) ServiceManager.Uninstall();
+            else ServiceManager.Install(ledger.DirectoryPath);
+        });
+        UpdateServiceStatus();
+    }
+    void ToggleServiceClick(object sender,RoutedEventArgs e)
+    {
+        var state=ServiceManager.GetState();
+        if(!state.Installed) return;
+        Try(()=>{if(state.Running) ServiceManager.Stop();else ServiceManager.Start();});
+        UpdateServiceStatus();
+    }
     void OpenFolder(object sender,RoutedEventArgs e)=>Try(()=>Process.Start(new ProcessStartInfo(ledger.DirectoryPath){UseShellExecute=true}));
-    void Save(){flowBook.Save();bandwidth.Quotas.Save();try{ledger.Save();saveError=null;}catch(Exception ex){saveError=ex.Message;}}
+    void Save(){flowBook.Save();bandwidth.Quotas.Save();FlushAlertLog();try{ledger.Save();saveError=null;}catch(Exception ex){saveError=ex.Message;}}
     void Try(Action act){try{act();}catch(Exception ex){ShowError(ex.Message);}}
     void ShowError(string text)=>Feedback.Show(text);
     bool Confirm(string text,string title)=>DecisionDialog.Ask(this,title,text);
@@ -311,9 +442,10 @@ partial class Dashboard
     {
         if(closed) return;
         FlushTint();
-        closed=true;timer.Stop();Graph.Stop();Devices.Stop();profiles.Dispose();bandwidth.Dispose();StopCapture();Save();alerts.Flush();
+        closed=true;timer.Stop();healthRunner.Dispose();Graph.Stop();Devices.Stop();profiles.Dispose();bandwidth.Dispose();StopCapture();Save();alerts.Flush();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged-=ThemeChanged;
         ClearScanKey();lifetime.Cancel();FlowGraph.Stop();management?.Close();
+        miniBar?.Close();
         foreach(var widget in widgets.Values.ToArray()) widget.Window.Close();
         if(tray!=null){tray.Visible=false;tray.Icon?.Dispose();tray.ContextMenuStrip?.Dispose();tray.Dispose();}
     }

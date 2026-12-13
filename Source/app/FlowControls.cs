@@ -9,13 +9,18 @@ partial class Dashboard
     readonly CancellationTokenSource lifetime=new();
     readonly Threats threats=new();
     FlowBook flowBook=null!;
+    DnsMonitor? dnsMonitor;
     string ListFile=>Path.GetFullPath(Path.Combine(ledger.DirectoryPath,"..","threats.txt"));
     Dictionary<string,List<string>> dns=new();
-    bool readingDns,selecting;
+    bool readingDns,selecting,showingPorts,readingPorts;
     string? dnsWarning;
     Flow? chosen;
     int inspectionVersion;
     FlowKey? inspected;
+    string flowSort="Last";
+    bool flowSortDesc=true;
+    long lastDnsVersion=-1;
+    List<ListeningPort> listeningPorts=[];
     void ResetInspection()
     {
         inspectionVersion++;
@@ -29,6 +34,7 @@ partial class Dashboard
         flowBook=new(ledger.DirectoryPath);
         FlowMode.ItemsSource=new[]{"Recent","Active · 10 sec","By application","By address","By port"};
         FlowMode.SelectedIndex=0;RememberFlows.IsChecked=flowBook.SaveEnabled;
+        UpdateFlowPills();
         Devices.CheckGateways=networks=>
         {
             if(!alerts.Options.Review || closed) return;
@@ -39,20 +45,35 @@ partial class Dashboard
         catch(Exception ex){ListStatus.Text=ex.Message;}
         if(File.Exists(CountryFile)) LoadCountry(false);
     }
+    void StartDnsMonitor()
+    {
+        dnsMonitor?.Dispose();
+        dnsMonitor=new DnsMonitor();
+        ReadDns();
+    }
+    void StopDnsMonitor()
+    {
+        dnsMonitor?.Dispose();
+        dnsMonitor=null;
+    }
     void ShowListStatus()
     {
         ListStatus.Text=threats.List.Count==0?"No threat list yet. Update to enable IP and host checks.":
             $"{threats.List.Count:N0} indicators · downloaded {File.GetLastWriteTime(ListFile):g}. Refresh regularly. "+dnsWarning;
     }
-    async void UpdateList(object sender,RoutedEventArgs e)
+    async void UpdateList(object sender,RoutedEventArgs e)=>await RefreshThreatListAsync(false);
+    internal async Task RefreshThreatListAsync(bool automatic)
     {
+        if(!ListUpdate.IsEnabled) return;
         ListUpdate.IsEnabled=false;ListStatus.Text="Downloading IP and domain lists…";
         try
         {
-            threats.List=await Task.Run(()=>Indicators.Update(ListFile,lifetime.Token));
+            threats.List=await Task.Run(()=>Indicators.Update(ListFile,lifetime.Token,alerts.Allowlist.CustomFeedUrls,alerts.Allowlist.CustomIndicators));
+            view.LastThreatUpdate=DateTimeOffset.UtcNow;
+            SaveView();
             if(!closed){ShowListStatus();ReadDns();}
         }
-        catch(Exception ex){if(!closed) ListStatus.Text="Update failed. "+ex.Message;}
+        catch(Exception ex){if(!closed && !automatic) ListStatus.Text="Update failed. "+ex.Message;}
         finally{ListUpdate.IsEnabled=true;}
     }
     internal static Dictionary<string,List<string>> DnsSnapshot()
@@ -76,26 +97,49 @@ partial class Dashboard
         readingDns=true;
         try
         {
-            dns=await Task.Run(DnsSnapshot);
+            var wmi=await Task.Run(DnsSnapshot);
+            if(dnsMonitor!=null)
+            {
+                dnsMonitor.Cache.MergeSnapshot(wmi);
+                dns=dnsMonitor.Cache.Snapshot();
+            }
+            else dns=wmi;
             dnsWarning=null;
             if(!closed && alerts.Options.Review && threats.List.Count>0)
             {
                 var now=DateTimeOffset.Now;
-                foreach(var a in threats.CheckFlows(flowBook.Records.Where(f=>now-f.Last<TimeSpan.FromSeconds(35)),dns,now)) AddAlert(a);
+                foreach(var a in threats.CheckFlows(flowBook.Records.Where(f=>now-f.Last<TimeSpan.FromSeconds(35)),dns,now,alerts.Allowlist)) AddAlert(a);
             }
         }
-        catch(Exception){dns=new();dnsWarning="DNS cache unavailable. Only IP addresses are checked.";}
+        catch(Exception)
+        {
+            if(dnsMonitor?.Available==true) { dns=dnsMonitor.Cache.Snapshot(); dnsWarning=null; }
+            else { dns=new(); dnsWarning="DNS cache unavailable. Only IP addresses are checked."; }
+        }
         finally{bandwidth.Dns=dns;readingDns=false;if(!closed && ListUpdate.IsEnabled) ShowListStatus();}
     }
     void ProcessFlows(Dictionary<string,Counters> bytes,double elapsed)
     {
-        if(ticks%20==1 && (FlowNav.IsChecked==true || threats.List.Count>0 || bandwidth.Limits.Any(c=>c.Host))) ReadDns();
+        if(dnsMonitor?.Available==true)
+        {
+            long version=dnsMonitor.Cache.Version;
+            if(ticks%5==1 && version!=lastDnsVersion)
+            {
+                dns=dnsMonitor.Cache.Snapshot();
+                bandwidth.Dns=dns;
+                lastDnsVersion=version;
+            }
+        }
+        else if(ticks%20==1 && (FlowNav.IsChecked==true || threats.List.Count>0 || bandwidth.Limits.Any(c=>c.Host)))
+            ReadDns();
+        if(showingPorts && FlowNav.IsChecked==true && IsVisible && ticks%2==0)
+            RefreshListeningPorts();
         if(capture==null) return;
         var now=DateTimeOffset.Now;
-        var changes=flowBook.Record(capture.Flows,now,bandwidth.Quotas.Counter(bandwidth.Limits,bandwidth.Dns,DateTime.Today));
+        var changes=flowBook.Record(capture.Flows,now,bandwidth.Quotas.Counter(bandwidth.Limits,bandwidth.Dns,DateTime.Today),elapsed);
         if(alerts.Options.Review)
         {
-            foreach(var a in threats.CheckFlows(changes,dns,now)) AddAlert(a);
+            foreach(var a in threats.CheckFlows(changes,dns,now,alerts.Allowlist)) AddAlert(a);
             foreach(var a in threats.Spikes(bytes,elapsed,now)) AddAlert(a);
         }
         if(chosen!=null && FlowNav.IsChecked==true)
@@ -106,6 +150,63 @@ partial class Dashboard
             trend.Enqueue(new(lastTick,AppChart.IsChecked==true?bytes.GetValueOrDefault(chosen.Key.App):new(up,down,0,0),Math.Max(.001,elapsed)));
             while(trend.Count>61) trend.Dequeue();
         }
+    }
+    internal void UpdateFlowPills()
+    {
+        StylePill(FlowViewConnections,!showingPorts);
+        StylePill(FlowViewPorts,showingPorts);
+    }
+    void SwitchFlowView(object sender,RoutedEventArgs e)
+    {
+        showingPorts=sender==FlowViewPorts;
+        UpdateFlowPills();
+        FlowTable.Visibility=ShowIf(!showingPorts);
+        ListeningTable.Visibility=ShowIf(showingPorts);
+        FlowBottomCard.Visibility=ShowIf(!showingPorts);
+        FlowMode.IsEnabled=RememberFlows.IsEnabled=ClearFlowsButton.IsEnabled=FlowAllColumns.IsEnabled=!showingPorts;
+        if(showingPorts) RefreshListeningPorts();
+        else
+        {
+            if(listeningPorts.Count>0) { listeningPorts=[]; ListeningTable.ItemsSource=null; }
+            ShowFlows();
+        }
+    }
+    void ToggleFlowColumns(object sender,RoutedEventArgs e)
+    {
+        var vis=ShowIf(FlowAllColumns.IsChecked==true);
+        ColFlowCountry.Visibility=ColFlowDown.Visibility=ColFlowUp.Visibility=ColFlowRate.Visibility=ColFlowPid.Visibility=vis;
+    }
+    async void RefreshListeningPorts()
+    {
+        if(readingPorts || closed) return;
+        readingPorts=true;
+        try
+        {
+            var list=await Task.Run(PortOwners.Listening);
+            if(closed || !showingPorts) return;
+            listeningPorts=list;
+            ShowListeningPorts();
+        }
+        catch(Exception ex){if(!closed) FlowSummary.Text="Listening ports unavailable · "+ex.Message;}
+        finally{readingPorts=false;}
+    }
+    void ShowListeningPorts()
+    {
+        var query=FlowQuery.Text.Trim();
+        var shown=listeningPorts.Where(p=>query=="" ||
+            $"{p.Name} {p.Path} {p.Endpoint} {p.Protocol} {p.Pid}".Contains(query,StringComparison.OrdinalIgnoreCase)).ToList();
+        ListeningTable.ItemsSource=shown;
+        FlowSummary.Text=$"{shown.Count:N0} listening / bound sockets · Search by app, path, address, port or PID";
+    }
+    void SortFlows(object sender,DataGridSortingEventArgs e)
+    {
+        e.Handled=true;
+        if(FlowMode.SelectedIndex>=2) return;
+        var member=e.Column.SortMemberPath;
+        if(string.IsNullOrEmpty(member)) return;
+        flowSortDesc=flowSort==member?!flowSortDesc:member is "TotalBytes" or "RateBytes" or "Received" or "Sent" or "Last";
+        flowSort=member;
+        ShowFlows();
     }
     void ToggleFlows(object sender,RoutedEventArgs e)
     {
@@ -123,6 +224,7 @@ partial class Dashboard
     void FlowChanged(object sender,RoutedEventArgs e)
     {
         if(!ready) return;
+        if(showingPorts) { ShowListeningPorts(); return; }
         ResetInspection();chosen=null;trend.Clear();ShowFlows();
     }
     IEnumerable<string> Hosts(Flow f)=>dns.GetValueOrDefault(f.Key.Ip)??[];
@@ -150,23 +252,50 @@ partial class Dashboard
     }
     internal void ShowFlows(DateTimeOffset? at=null)
     {
+        if(showingPorts) { ShowListeningPorts(); return; }
         int mode=FlowMode.SelectedIndex;
         var query=FlowQuery.Text.Trim();
         var now=at??DateTimeOffset.Now;
         var scope=Scope;
-        filtered=flowBook.Records.Where(f=>(scope==Scope.All || (scope==Scope.Local)==f.Local) &&
+        var matched=flowBook.Records.Where(f=>(scope==Scope.All || (scope==Scope.Local)==f.Local) &&
             (mode!=1 || now-f.Last<TimeSpan.FromSeconds(10)) && (query=="" ||
              $"{f.Key.App} {f.Key.Pid} {f.Endpoint} {f.Key.LocalPort} {f.Protocol}".Contains(query,StringComparison.OrdinalIgnoreCase)
-             || Hosts(f).Any(name=>name.Contains(query,StringComparison.OrdinalIgnoreCase)))).OrderByDescending(f=>f.Last).ToList();
+             || Hosts(f).Any(name=>name.Contains(query,StringComparison.OrdinalIgnoreCase))));
+        foreach(var f in matched)
+        {
+            f.Host=Hosts(f).FirstOrDefault()??"";
+            f.Country=countries==null?"":f.Local?"Local":countries.Lookup(f.Key.Ip);
+        }
+        IOrderedEnumerable<Flow> ordered=flowSort switch
+        {
+            "Name"=>flowSortDesc?matched.OrderByDescending(f=>f.Name,StringComparer.CurrentCultureIgnoreCase):matched.OrderBy(f=>f.Name,StringComparer.CurrentCultureIgnoreCase),
+            "AddressOrder"=>flowSortDesc?matched.OrderByDescending(f=>f.AddressOrder).ThenByDescending(f=>f.Key.Port):matched.OrderBy(f=>f.AddressOrder).ThenBy(f=>f.Key.Port),
+            "Host"=>flowSortDesc?matched.OrderByDescending(f=>f.Host,StringComparer.OrdinalIgnoreCase):matched.OrderBy(f=>f.Host,StringComparer.OrdinalIgnoreCase),
+            "Country"=>flowSortDesc?matched.OrderByDescending(f=>f.Country,StringComparer.OrdinalIgnoreCase):matched.OrderBy(f=>f.Country,StringComparer.OrdinalIgnoreCase),
+            "Protocol"=>flowSortDesc?matched.OrderByDescending(f=>f.Protocol,StringComparer.Ordinal):matched.OrderBy(f=>f.Protocol,StringComparer.Ordinal),
+            "Network"=>flowSortDesc?matched.OrderByDescending(f=>f.Network,StringComparer.Ordinal):matched.OrderBy(f=>f.Network,StringComparer.Ordinal),
+            "Received"=>flowSortDesc?matched.OrderByDescending(f=>f.Received):matched.OrderBy(f=>f.Received),
+            "Sent"=>flowSortDesc?matched.OrderByDescending(f=>f.Sent):matched.OrderBy(f=>f.Sent),
+            "TotalBytes"=>flowSortDesc?matched.OrderByDescending(f=>f.TotalBytes):matched.OrderBy(f=>f.TotalBytes),
+            "RateBytes"=>flowSortDesc?matched.OrderByDescending(f=>f.RateBytes):matched.OrderBy(f=>f.RateBytes),
+            "Pid"=>flowSortDesc?matched.OrderByDescending(f=>f.Pid):matched.OrderBy(f=>f.Pid),
+            _=>flowSortDesc?matched.OrderByDescending(f=>f.Last):matched.OrderBy(f=>f.Last)
+        };
+        filtered=ordered.ThenByDescending(f=>f.Last).ToList();
         selecting=true;
         int count=filtered.Count;
         bool retained=false;
         if(mode>=2)
         {
             var groups=filtered.GroupBy(f=>mode==2?f.Key.App:mode==3?f.Key.Ip:f.Key.Port.ToString(),StringComparer.OrdinalIgnoreCase)
-                .Select(g=>new{Name=mode==2?g.First().Name:"All apps",Endpoint=mode==2?"All addresses":g.Key,Protocol=g.Count()+" rows",
-                    Network=Scope==Scope.External?"Internet":Scope.ToString(),Bytes=g.Sum(f=>f.Received+f.Sent),When=g.First().When})
-                .OrderByDescending(x=>x.Bytes).Select(x=>new{Individual=false,x.Name,x.Endpoint,x.Protocol,x.Network,Total=Usage.Size(x.Bytes),x.When}).ToArray();
+                .Select(g=>new{Name=mode==2?g.First().Name:"All apps",Endpoint=mode==2?"All addresses":g.Key,
+                    Host=mode==3?(g.First().Host):"",Country=mode==3?(g.First().Country):"",
+                    Protocol=g.Count()+" rows",Network=Scope==Scope.External?"Internet":Scope.ToString(),
+                    Down=Usage.Size(g.Sum(f=>f.Received)),Up=Usage.Size(g.Sum(f=>f.Sent)),
+                    Bytes=g.Sum(f=>f.Received+f.Sent),RateBytes=g.Sum(f=>f.RateBytes),
+                    Pid=mode==2?g.First().Pid:0,When=g.First().When})
+                .OrderByDescending(x=>x.Bytes).Select(x=>new{Individual=false,x.Name,x.Endpoint,x.Host,x.Country,x.Protocol,x.Network,
+                    x.Down,x.Up,Total=Usage.Size(x.Bytes),Rate=Usage.Rate(x.RateBytes),x.Pid,x.When}).ToArray();
             if(FlowTable.ItemsSource is not IEnumerable<object> old || !old.SequenceEqual(groups)) FlowTable.ItemsSource=groups;
             count=groups.Length;chosen=null;
         }
@@ -181,6 +310,7 @@ partial class Dashboard
                 retained=true;
             }
             if(FlowTable.ItemsSource is not List<Flow> old || !old.SequenceEqual(visible)) FlowTable.ItemsSource=visible;
+            else FlowTable.Items.Refresh();
             chosen=visible.FirstOrDefault(f=>f.Key==chosen?.Key);
             FlowTable.SelectedItem=chosen;
             if(chosen==null && inspected!=null) ResetInspection();
@@ -213,9 +343,10 @@ partial class Dashboard
     void ChangeTrend(object sender,RoutedEventArgs e){trend.Clear();ShowFlowDetail();}
     Countries? countries;
     string CountryFile=>Path.GetFullPath(Path.Combine(ledger.DirectoryPath,"..","dbip-country.csv.gz"));
-    void CountryUpdate(object sender,RoutedEventArgs e)=>LoadCountry(true);
-    async void LoadCountry(bool download)
+    void CountryUpdate(object sender,RoutedEventArgs e)=>LoadCountry(true,false);
+    async void LoadCountry(bool download,bool automatic=false)
     {
+        if(download && !CountryButton.IsEnabled) return;
         CountryButton.IsEnabled=false;CountryStatus.Text="Loading country data…";
         Countries? loaded=null;
         string status;
@@ -223,9 +354,10 @@ partial class Dashboard
         {
             var path=CountryFile;
             loaded=download?await Task.Run(()=>Countries.Download(path,lifetime.Token)):await Task.Run(()=>Countries.Load(path));
+            if(download){view.LastCountryUpdate=DateTimeOffset.UtcNow;SaveView();}
             status=$"IP geolocation by DB-IP.com · CC BY 4.0 · Updated {File.GetLastWriteTime(path):d}";
         }
-        catch(Exception ex){status="Country data unavailable · "+ex.Message;}
+        catch(Exception ex){status=automatic && File.Exists(CountryFile)?CountryStatus.Text:"Country data unavailable · "+ex.Message;}
         if(Dispatcher.HasShutdownStarted) return;
         _=Dispatcher.BeginInvoke(new Action(()=>
         {
@@ -256,6 +388,47 @@ partial class Dashboard
                 InspectionNotice.Show("Cannot inspect this process. "+ex.Message);
         }
     }
+    async void LookupEndpointFlow(Flow f)
+    {
+        int version=++inspectionVersion;
+        inspected=f.Key;
+        chosen=f;
+        FlowTable.SelectedItem=f;
+        InspectionNotice.Show("Looking up endpoint "+f.Key.Ip+"…",false);
+        try
+        {
+            var info=await Inspection.LookupEndpoint(f.Key.Ip,lifetime.Token);
+            if(!closed && version==inspectionVersion && chosen?.Key==f.Key)
+                InspectionNotice.Show(info.Summary,false);
+        }
+        catch(Exception ex)
+        {
+            if(!closed && version==inspectionVersion && chosen?.Key==f.Key)
+                InspectionNotice.Show("Endpoint lookup unavailable. "+ex.Message);
+        }
+    }
+    void TerminateFlow(Flow f)
+    {
+        if(!Confirm($"Close active TCP connection {f.Key.Ip}:{f.Key.Port} (local port {f.Key.LocalPort}) for {f.Name}?","Terminate connection")) return;
+        Try(()=>
+        {
+            PortOwners.CloseTcpConnection(f.Key.LocalPort,f.Key.Ip,f.Key.Port);
+            InspectionNotice.Show($"Requested TCP connection close for {f.Endpoint}.",false);
+        });
+    }
+    void EndFlowProcess(Flow f)
+    {
+        if(f.Key.Pid<=4 || Firewall.IsProtected(f.Key.App)) return;
+        if(!Confirm($"End process {f.Name} (PID {f.Key.Pid})?\n\n{f.Key.App}\n\nUnsaved work in that application will be lost.","End process")) return;
+        Try(()=>
+        {
+            using var proc=System.Diagnostics.Process.GetProcessById(f.Key.Pid);
+            if(proc.StartTime.ToFileTimeUtc()!=f.Key.ProcessCreated && f.Key.ProcessCreated!=0)
+                throw new InvalidOperationException("Process ID was already reused.");
+            proc.Kill();
+            InspectionNotice.Show($"Ended {f.Name} (PID {f.Key.Pid}).",false);
+        });
+    }
     async void AuditClick(object sender,RoutedEventArgs e)
     {
         var button=(Button)sender;
@@ -283,8 +456,15 @@ partial class Dashboard
     void BlockForFlow(object sender,RoutedEventArgs e){if(chosen!=null) ApplyBlock(chosen.Key.App,!blocked.ContainsKey(chosen.Key.App));}
     void ExportFlows(StreamWriter writer)
     {
-        writer.WriteLine("Start,Last,Executable,PID,Remote IP,Port,Local port,Protocol,Network,Sent,Received");
+        if(showingPorts)
+        {
+            writer.WriteLine("Application,Protocol,Local address,Port,State,PID,Executable");
+            foreach(var p in ListeningTable.ItemsSource.Cast<ListeningPort>())
+                writer.WriteLine(string.Join(",",Usage.Csv(p.Name),Usage.Csv(p.Protocol),Usage.Csv(p.LocalAddress),p.LocalPort,Usage.Csv(p.State),p.Pid,Usage.Csv(p.Path)));
+            return;
+        }
+        writer.WriteLine("Start,Last,Executable,PID,Remote IP,Host,Country,Port,Local port,Protocol,Network,Sent,Received");
         foreach(var f in filtered) writer.WriteLine(string.Join(",",f.Start.ToString("O"),f.Last.ToString("O"),Usage.Csv(f.Key.App),f.Key.Pid,
-            Usage.Csv(f.Key.Ip),f.Key.Port,f.Key.LocalPort,f.Protocol,f.Network,f.Sent,f.Received));
+            Usage.Csv(f.Key.Ip),Usage.Csv(f.Host),Usage.Csv(f.Country),f.Key.Port,f.Key.LocalPort,f.Protocol,f.Network,f.Sent,f.Received));
     }
 }

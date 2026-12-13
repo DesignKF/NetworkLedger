@@ -1,6 +1,8 @@
 using System.Globalization;
+#if WINDOWS
 using System.Windows;
 using System.Windows.Controls;
+#endif
 
 namespace NetworkLedger;
 
@@ -34,6 +36,7 @@ interface IDeviceInternet
     Task<RuleReport> Apply(InternetChange change,Func<bool> networkMatches);
 }
 
+#if WINDOWS
 partial class DevicesPane
 {
     internal Func<Client,IDeviceInternet?> InternetFor {get;set;}=_=>null;
@@ -44,8 +47,12 @@ partial class DevicesPane
     };
 
     bool Active(Client client)=>client.Owner==book && network is {Key.Length:>0} && !network.Protect(client.Mac,client.Ip);
-    IDeviceInternet? Verified(Client client)=>Active(client) && InternetFor(client) is {Authorized:true} provider &&
-        provider.NetworkKey==network!.Key && provider.Mac==client.Mac?provider:null;
+    IDeviceInternet? Verified(Client client)
+    {
+        if(!Active(client)) return null;
+        var p=InternetFor(client) ?? routerClient?.ForClient(network!.Key,client.Mac);
+        return p is {Authorized:true} && p.NetworkKey==network!.Key && p.Mac==client.Mac ? p : null;
+    }
 
     AccessSwitch? SwitchFor(Client client)=>Active(client) && link!=null && mappings.TryGetValue(client.Mac,out var binding)?
         snapshot?.Switches.FirstOrDefault(s=>s.Id==binding.Id && s.Available):null;
@@ -153,3 +160,4 @@ partial class DevicesPane
         finally{SetBusy(false);}
     }
 }
+#endif

@@ -6,6 +6,7 @@ using System.Text.Json;
 
 namespace NetworkLedger;
 enum Scope { All, External, Local }
+enum UnitMode { BinaryBytes = 0, DecimalBytes = 1, Bits = 2 }
 
 readonly record struct Counters(long ExternalUp, long ExternalDown, long LocalUp, long LocalDown)
 {
@@ -20,6 +21,12 @@ sealed class Ledger(string directory)
     readonly object gate = new();
     readonly Dictionary<DateOnly,Dictionary<string,Counters>> pending = new();
     readonly Dictionary<DateOnly,Dictionary<string,Counters>> committed = new();
+    readonly Dictionary<DateOnly,Dictionary<int,Dictionary<string,Counters>>> pendingHours = new();
+    readonly Dictionary<DateOnly,Dictionary<int,Dictionary<string,Counters>>> committedHours = new();
+    readonly HashSet<DateOnly> loadedHourDays = new();
+    readonly Dictionary<DateOnly,Dictionary<string,Dictionary<string,Counters>>> pendingAdapters = new();
+    readonly Dictionary<DateOnly,Dictionary<string,Dictionary<string,Counters>>> committedAdapters = new();
+    readonly HashSet<DateOnly> loadedAdapterDays = new();
     Dictionary<string,Counters> interval = NewBucket();
     Dictionary<string,Counters>? rangeTotals;
     (DateOnly From,DateOnly To) range;
@@ -28,7 +35,7 @@ sealed class Ledger(string directory)
     public string DirectoryPath { get; } = directory;
     public int UnreadableFiles { get; private set; }
 
-    public void Add(DateOnly day, string app, int size, bool outbound, bool local)
+    public void Add(DateOnly day, string app, int size, bool outbound, bool local, int hour = -1, string? adapter = null)
     {
         if (size <= 0 || string.IsNullOrWhiteSpace(app)) return;
         lock (gate)
@@ -40,6 +47,18 @@ sealed class Ledger(string directory)
             daily[day] = daily.GetValueOrDefault(day).Add(sample);
             if (rangeTotals != null && day >= range.From && day <= range.To)
                 rangeTotals[app] = rangeTotals.GetValueOrDefault(app).Add(sample);
+            if (hour is >= 0 and <= 23)
+            {
+                if (!pendingHours.TryGetValue(day,out var hours)) pendingHours[day] = hours = new();
+                if (!hours.TryGetValue(hour,out var hBucket)) hours[hour] = hBucket = NewBucket();
+                hBucket[app] = hBucket.GetValueOrDefault(app).Add(sample);
+            }
+            if (!string.IsNullOrWhiteSpace(adapter))
+            {
+                if (!pendingAdapters.TryGetValue(day,out var adapters)) pendingAdapters[day] = adapters = new(StringComparer.OrdinalIgnoreCase);
+                if (!adapters.TryGetValue(adapter,out var aBucket)) adapters[adapter] = aBucket = NewBucket();
+                aBucket[app] = aBucket.GetValueOrDefault(app).Add(sample);
+            }
         }
     }
 
@@ -47,6 +66,7 @@ sealed class Ledger(string directory)
     {
         lock (gate)
         {
+            if (pending.Count == 0 && pendingHours.Count == 0 && pendingAdapters.Count == 0) return;
             Load();
             Directory.CreateDirectory(DirectoryPath);
             string? damaged=null;
@@ -61,17 +81,132 @@ sealed class Ledger(string directory)
                     damaged=Path.GetFileName(file);
                     continue;
                 }
-                var temp = file+".tmp";
-                using (var stream = new FileStream(temp,FileMode.Create,FileAccess.Write,FileShare.None))
-                {
-                    JsonSerializer.Serialize(stream,merged);
-                    stream.Flush(true);
-                }
-                File.Move(temp,file,true);
+                WriteAtomic(file,merged);
                 committed[day] = merged;
                 pending.Remove(day);
             }
+            SaveHours();
+            SaveAdapters();
             if (damaged!=null) throw new IOException($"Cannot update {damaged}. Back it up and move it out of the history folder.");
+        }
+    }
+
+    static void WriteAtomic<T>(string file,T data)
+    {
+        var temp = file+".tmp";
+        using (var stream = new FileStream(temp,FileMode.Create,FileAccess.Write,FileShare.None))
+        {
+            JsonSerializer.Serialize(stream,data);
+            stream.Flush(true);
+        }
+        File.Move(temp,file,true);
+    }
+
+    void SaveHours()
+    {
+        foreach (var day in pendingHours.Keys.ToArray())
+        {
+            var file = DaySidecar(day,".hours.json");
+            if (!EnsureHourDayLoaded(day,file)) continue;
+            var merged = new Dictionary<int,Dictionary<string,Counters>>();
+            if (committedHours.TryGetValue(day,out var existing))
+                foreach (var (h,apps) in existing) merged[h] = new(apps,StringComparer.OrdinalIgnoreCase);
+            foreach (var (h,apps) in pendingHours[day])
+            {
+                if (!merged.TryGetValue(h,out var dest)) merged[h] = dest = NewBucket();
+                foreach (var (app,count) in apps) dest[app] = dest.GetValueOrDefault(app).Add(count);
+            }
+            WriteAtomic(file,merged);
+            committedHours[day] = merged;
+            pendingHours.Remove(day);
+        }
+    }
+
+    void SaveAdapters()
+    {
+        foreach (var day in pendingAdapters.Keys.ToArray())
+        {
+            var file = DaySidecar(day,".adapters.json");
+            if (!EnsureAdapterDayLoaded(day,file)) continue;
+            var merged = new Dictionary<string,Dictionary<string,Counters>>(StringComparer.OrdinalIgnoreCase);
+            if (committedAdapters.TryGetValue(day,out var existing))
+                foreach (var (adp,apps) in existing) merged[adp] = new(apps,StringComparer.OrdinalIgnoreCase);
+            foreach (var (adp,apps) in pendingAdapters[day])
+            {
+                if (!merged.TryGetValue(adp,out var dest)) merged[adp] = dest = NewBucket();
+                foreach (var (app,count) in apps) dest[app] = dest.GetValueOrDefault(app).Add(count);
+            }
+            WriteAtomic(file,merged);
+            committedAdapters[day] = merged;
+            pendingAdapters.Remove(day);
+        }
+    }
+
+    string DaySidecar(DateOnly day,string suffix) =>
+        Path.Combine(DirectoryPath,day.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)+suffix);
+
+    bool EnsureHourDayLoaded(DateOnly day,string file)
+    {
+        if (loadedHourDays.Contains(day)) return true;
+        if (!File.Exists(file)) { loadedHourDays.Add(day); return true; }
+        try
+        {
+            using var stream = File.OpenRead(file);
+            var raw = JsonSerializer.Deserialize<Dictionary<int,Dictionary<string,Counters>>>(stream) ?? throw new JsonException();
+            var clean = new Dictionary<int,Dictionary<string,Counters>>();
+            foreach (var (h,apps) in raw)
+            {
+                if (h is < 0 or > 23 || apps == null) continue;
+                var b = NewBucket();
+                foreach (var (app,count) in apps) b[app] = b.GetValueOrDefault(app).Add(count);
+                clean[h] = b;
+            }
+            committedHours[day] = clean;
+            loadedHourDays.Add(day);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return false;
+        }
+    }
+
+    bool EnsureAdapterDayLoaded(DateOnly day,string file)
+    {
+        if (loadedAdapterDays.Contains(day)) return true;
+        if (!File.Exists(file)) { loadedAdapterDays.Add(day); return true; }
+        try
+        {
+            using var stream = File.OpenRead(file);
+            var raw = JsonSerializer.Deserialize<Dictionary<string,Dictionary<string,Counters>>>(stream) ?? throw new JsonException();
+            var clean = new Dictionary<string,Dictionary<string,Counters>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (adp,apps) in raw)
+            {
+                if (string.IsNullOrWhiteSpace(adp) || apps == null) continue;
+                var b = NewBucket();
+                foreach (var (app,count) in apps) b[app] = b.GetValueOrDefault(app).Add(count);
+                clean[adp] = b;
+            }
+            committedAdapters[day] = clean;
+            loadedAdapterDays.Add(day);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return false;
+        }
+    }
+
+    void LoadSidecars(DateOnly from,DateOnly to,string suffix,Func<DateOnly,string,bool> loadDay)
+    {
+        if (!Directory.Exists(DirectoryPath)) return;
+        foreach (var file in Directory.EnumerateFiles(DirectoryPath,"*"+suffix))
+        {
+            var stem = Path.GetFileName(file);
+            if (!stem.EndsWith(suffix,StringComparison.OrdinalIgnoreCase)) continue;
+            if (!DateOnly.TryParseExact(stem[..^suffix.Length],"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var day)) continue;
+            if (day < from || day > to) continue;
+            loadDay(day,file);
         }
     }
 
@@ -108,6 +243,70 @@ sealed class Ledger(string directory)
         }
     }
 
+    public SortedDictionary<DateOnly,Counters> Days(DateOnly from, DateOnly to, string? app, string? adapter)
+    {
+        if (string.IsNullOrWhiteSpace(adapter)) return Days(from,to,app);
+        lock (gate)
+        {
+            LoadSidecars(from,to,".adapters.json",EnsureAdapterDayLoaded);
+            var result = new SortedDictionary<DateOnly,Counters>();
+            foreach (var source in new[] { committedAdapters, pendingAdapters })
+            foreach (var (day,adapters) in source)
+            {
+                if (day < from || day > to || !adapters.TryGetValue(adapter,out var apps)) continue;
+                Counters sum = default;
+                if (app == null)
+                    foreach (var count in apps.Values) sum = sum.Add(count);
+                else
+                    sum = apps.GetValueOrDefault(app);
+                if (sum != default) result[day] = result.GetValueOrDefault(day).Add(sum);
+            }
+            return result;
+        }
+    }
+
+    public SortedDictionary<DateTime,Counters> Hours(DateOnly from, DateOnly to, string? app = null, string? adapter = null)
+    {
+        lock (gate)
+        {
+            LoadSidecars(from,to,".hours.json",EnsureHourDayLoaded);
+            var result = new SortedDictionary<DateTime,Counters>();
+            foreach (var source in new[] { committedHours, pendingHours })
+            foreach (var (day,hours) in source)
+            {
+                if (day < from || day > to) continue;
+                foreach (var (hour,apps) in hours)
+                {
+                    Counters sum = default;
+                    if (app == null)
+                        foreach (var count in apps.Values) sum = sum.Add(count);
+                    else
+                        sum = apps.GetValueOrDefault(app);
+                    if (sum == default) continue;
+                    var stamp = day.ToDateTime(new TimeOnly(hour,0));
+                    result[stamp] = result.GetValueOrDefault(stamp).Add(sum);
+                }
+            }
+            return result;
+        }
+    }
+
+    public string[] Adapters(DateOnly from, DateOnly to)
+    {
+        lock (gate)
+        {
+            LoadSidecars(from,to,".adapters.json",EnsureAdapterDayLoaded);
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var source in new[] { committedAdapters, pendingAdapters })
+            foreach (var (day,adapters) in source)
+            {
+                if (day < from || day > to) continue;
+                foreach (var name in adapters.Keys) names.Add(name);
+            }
+            return names.OrderBy(n=>n,StringComparer.CurrentCultureIgnoreCase).ToArray();
+        }
+    }
+
     public Dictionary<string,Counters> Read(DateOnly from, DateOnly to)
     {
         lock (gate)
@@ -126,6 +325,59 @@ sealed class Ledger(string directory)
             rangeTotals = list;
             return new(list,StringComparer.OrdinalIgnoreCase);
         }
+    }
+
+    public Dictionary<string,Counters> Read(DateOnly from, DateOnly to, string? adapter)
+    {
+        if (string.IsNullOrWhiteSpace(adapter)) return Read(from,to);
+        lock (gate)
+        {
+            LoadSidecars(from,to,".adapters.json",EnsureAdapterDayLoaded);
+            var list = NewBucket();
+            foreach (var source in new[] { committedAdapters, pendingAdapters })
+            foreach (var (day,adapters) in source)
+            {
+                if (day < from || day > to || !adapters.TryGetValue(adapter,out var apps)) continue;
+                foreach (var (app,count) in apps) list[app] = list.GetValueOrDefault(app).Add(count);
+            }
+            return list;
+        }
+    }
+
+    public int Prune(int retentionDays, DateOnly today)
+    {
+        if (retentionDays <= 0) return 0;
+        var cutoff = today.AddDays(-retentionDays);
+        int removed = 0;
+        lock (gate)
+        {
+            Load();
+            foreach (var day in pending.Keys.Where(d=>d<cutoff).ToArray()) { pending.Remove(day); removed++; }
+            foreach (var day in committed.Keys.Where(d=>d<cutoff).ToArray()) { committed.Remove(day); removed++; }
+            foreach (var day in daily.Keys.Where(d=>d<cutoff).ToArray()) daily.Remove(day);
+            foreach (var day in pendingHours.Keys.Where(d=>d<cutoff).ToArray()) pendingHours.Remove(day);
+            foreach (var day in committedHours.Keys.Where(d=>d<cutoff).ToArray()) committedHours.Remove(day);
+            foreach (var day in loadedHourDays.Where(d=>d<cutoff).ToArray()) loadedHourDays.Remove(day);
+            foreach (var day in pendingAdapters.Keys.Where(d=>d<cutoff).ToArray()) pendingAdapters.Remove(day);
+            foreach (var day in committedAdapters.Keys.Where(d=>d<cutoff).ToArray()) committedAdapters.Remove(day);
+            foreach (var day in loadedAdapterDays.Where(d=>d<cutoff).ToArray()) loadedAdapterDays.Remove(day);
+            rangeTotals = null;
+            if (Directory.Exists(DirectoryPath))
+            {
+                foreach (var file in Directory.EnumerateFiles(DirectoryPath,"*.json"))
+                {
+                    var name = Path.GetFileName(file);
+                    string datePart = name.EndsWith(".hours.json",StringComparison.OrdinalIgnoreCase) ? name[..^11] :
+                        name.EndsWith(".adapters.json",StringComparison.OrdinalIgnoreCase) ? name[..^14] :
+                        name.EndsWith(".json",StringComparison.OrdinalIgnoreCase) ? name[..^5] : "";
+                    if (!DateOnly.TryParseExact(datePart,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var day)) continue;
+                    if (day >= cutoff) continue;
+                    try { File.Delete(file); removed++; }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                }
+            }
+        }
+        return removed;
     }
 
     void Load()
@@ -154,6 +406,18 @@ sealed class Ledger(string directory)
 }
 static class Usage
 {
+    static int unitMode;
+    public static UnitMode Units
+    {
+        get => (UnitMode)Volatile.Read(ref unitMode);
+        set => Volatile.Write(ref unitMode, (int)value);
+    }
+    public static string FileName(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return "";
+        int i = path.LastIndexOfAny(['\\', '/']);
+        return i >= 0 ? path[(i+1)..] : path;
+    }
     public static bool IsLocal(IPAddress address)
     {
         if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
@@ -168,13 +432,26 @@ static class Usage
             || (b[0]==192 && b[1]==168)
             || (b[0]==100 && b[1] is >=64 and <=127);
     }
-    public static string Size(long bytes)
+    public static string Size(long bytes, UnitMode? mode = null)
     {
+        var effective = mode ?? Units;
         double n=bytes;
-        string[] units=["B","KiB","MiB","GiB","TiB","PiB"];
+        bool decimalUnits = effective != UnitMode.BinaryBytes;
+        double step = decimalUnits ? 1000d : 1024d;
+        string[] units = decimalUnits ? ["B","KB","MB","GB","TB","PB"] : ["B","KiB","MiB","GiB","TiB","PiB"];
         int i=0;
-        while(n>=1024 && i<units.Length-1) { i++; n/=1024; }
+        while(n>=step && i<units.Length-1) { i++; n/=step; }
         return i==0 ? $"{n:0} B" : $"{n:0.##} {units[i]}";
+    }
+    public static string Rate(long bytesPerSecond, UnitMode? mode = null)
+    {
+        var effective = mode ?? Units;
+        if (effective != UnitMode.Bits) return Size(bytesPerSecond, effective)+"/s";
+        double bits = bytesPerSecond * 8d;
+        string[] units = ["bps","Kbps","Mbps","Gbps","Tbps","Pbps"];
+        int i = 0;
+        while (bits >= 1000d && i < units.Length-1) { i++; bits /= 1000d; }
+        return i==0 ? $"{bits:0} bps" : $"{bits:0.##} {units[i]}";
     }
     public static string Csv(string x)
     {

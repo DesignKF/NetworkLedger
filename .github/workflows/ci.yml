@@ -1,0 +1,61 @@
+name: Build and Test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  windows:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore Packages
+        run: |
+          dotnet restore Source/tests/Ledger.Tests.csproj --source https://api.nuget.org/v3/index.json
+          dotnet restore Source/app/NetworkLedger.csproj -r win-x64 --source https://api.nuget.org/v3/index.json
+          dotnet restore Source/smoke/Ledger.Smoke.csproj -r win-x64 --source https://api.nuget.org/v3/index.json
+
+      - name: Run Unit Tests
+        run: dotnet run --project Source/tests -c Release --no-restore
+
+      - name: Build Application
+        run: dotnet build Source/app/NetworkLedger.csproj -r win-x64 -c Release --no-restore --nologo
+
+      - name: Build Smoke Suite
+        run: dotnet build Source/smoke/Ledger.Smoke.csproj -r win-x64 -c Release --no-restore --nologo
+
+      - name: Run Smoke Suite (Dashboard & Limits)
+        run: |
+          $exe = "Source/smoke/bin/Release/net10.0-windows/win-x64/Ledger.Smoke.exe"
+          & $exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Run Smoke Suite (Devices)
+        run: |
+          $exe = "Source/smoke/bin/Release/net10.0-windows/win-x64/Ledger.Smoke.exe"
+          & $exe --devices
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Run Smoke Suite (Connections & Feedback)
+        run: |
+          $exe = "Source/smoke/bin/Release/net10.0-windows/win-x64/Ledger.Smoke.exe"
+          & $exe --feedback
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Publish Release Folder
+        run: dotnet publish Source/app/NetworkLedger.csproj -r win-x64 -c Release --self-contained false --no-restore -o artifacts/NetworkLedger
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetworkLedger-win-x64
+          path: artifacts/NetworkLedger

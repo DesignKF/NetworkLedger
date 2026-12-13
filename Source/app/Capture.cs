@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using Microsoft.Diagnostics.Tracing.Parsers;
 using Microsoft.Diagnostics.Tracing.Session;
 
@@ -12,6 +14,7 @@ sealed class Capture : IDisposable
     readonly Dictionary<int,(string Path,long Created)> paths = new();
     readonly TraceEventSession session;
     readonly Task reader;
+    volatile Dictionary<IPAddress,string> adapters = new();
     volatile string? error;
     public string? Error { get=>error; private set=>error=value; }
     public long Events => Interlocked.Read(ref events);
@@ -22,6 +25,8 @@ sealed class Capture : IDisposable
     public Capture(Ledger ledger)
     {
         this.ledger = ledger;
+        RefreshAdapters();
+        NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
         // A named modern Windows system logger avoids stopping another tool's kernel session.
         session = new TraceEventSession("NetworkLedger-"+Guid.NewGuid().ToString("N"));
         session.StopOnDispose = true;
@@ -53,7 +58,33 @@ sealed class Capture : IDisposable
                 finally { Interlocked.Exchange(ref lost,source.EventsLost); }
             });
         }
-        catch { session.Dispose(); throw; }
+        catch { NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged; session.Dispose(); throw; }
+    }
+
+    void OnNetworkAddressChanged(object? sender, EventArgs e) => RefreshAdapters();
+
+    void RefreshAdapters()
+    {
+        try
+        {
+            var map = new Dictionary<IPAddress,string>();
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != OperationalStatus.Up ||
+                    nic.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                try
+                {
+                    foreach (var ua in nic.GetIPProperties().UnicastAddresses)
+                    {
+                        var addr = ua.Address.IsIPv4MappedToIPv6 ? ua.Address.MapToIPv4() : ua.Address;
+                        map.TryAdd(addr,nic.Name);
+                    }
+                }
+                catch (NetworkInformationException) { }
+            }
+            adapters = map;
+        }
+        catch (Exception) { }
     }
 
     (string Path,long Created) App(int pid,string name,DateTime stamp)
@@ -76,7 +107,10 @@ sealed class Capture : IDisposable
         if(size<=0) return;
         bool local=Usage.IsLocal(remote);
         if(tcp && !local && outbound) Connections.Sent(path,localIp);
-        ledger.Add(DateOnly.FromDateTime(stamp.ToLocalTime()),path,size,outbound,local);
+        var localTime = stamp.ToLocalTime();
+        var normLocal = localIp.IsIPv4MappedToIPv6 ? localIp.MapToIPv4() : localIp;
+        var adapter = adapters.GetValueOrDefault(normLocal);
+        ledger.Add(DateOnly.FromDateTime(localTime),path,size,outbound,local,localTime.Hour,adapter);
         Interlocked.Increment(ref events);
     }
 
@@ -92,12 +126,13 @@ sealed class Capture : IDisposable
                 return (path,created);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
-        return (string.IsNullOrWhiteSpace(fallback) || fallback=="Unknown" ? "[Unattributed]" : $"[Path unavailable] {Path.GetFileName(fallback)}",0);
+        return (string.IsNullOrWhiteSpace(fallback) || fallback=="Unknown" ? "[Unattributed]" : $"[Path unavailable] {Usage.FileName(fallback)}",0);
     }
 
     public void Dispose()
     {
         Volatile.Write(ref stopping,true);
+        NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged;
         session.Dispose();
         try { reader.Wait(TimeSpan.FromSeconds(3)); } catch (AggregateException) { }
     }

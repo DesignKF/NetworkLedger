@@ -1,0 +1,115 @@
+name: Release Windows x64
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Validate Version
+        run: |
+          $version = ([xml](Get-Content -Raw Source/app/NetworkLedger.csproj)).Project.PropertyGroup.Version.Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Invalid version in NetworkLedger.csproj: $version"
+          }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Tag $env:GITHUB_REF_NAME does not match project version v$version"
+          }
+          "APP_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Restore Packages
+        run: |
+          dotnet restore Source/tests/Ledger.Tests.csproj --source https://api.nuget.org/v3/index.json
+          dotnet restore Source/app/NetworkLedger.csproj -r win-x64 --source https://api.nuget.org/v3/index.json
+          dotnet restore Source/smoke/Ledger.Smoke.csproj -r win-x64 --source https://api.nuget.org/v3/index.json
+
+      - name: Run Unit Tests
+        run: dotnet run --project Source/tests -c Release --no-restore
+
+      - name: Build Application and Smoke Suite
+        run: |
+          dotnet build Source/app/NetworkLedger.csproj -r win-x64 -c Release --no-restore --nologo
+          dotnet build Source/smoke/Ledger.Smoke.csproj -r win-x64 -c Release --no-restore --nologo
+
+      - name: Run Smoke Suite (Dashboard & Limits)
+        run: |
+          & "Source/smoke/bin/Release/net10.0-windows/win-x64/Ledger.Smoke.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Run Smoke Suite (Devices)
+        run: |
+          & "Source/smoke/bin/Release/net10.0-windows/win-x64/Ledger.Smoke.exe" --devices
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Run Smoke Suite (Connections & Feedback)
+        run: |
+          & "Source/smoke/bin/Release/net10.0-windows/win-x64/Ledger.Smoke.exe" --feedback
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Install WiX 4
+        env:
+          DOTNET_ROLL_FORWARD: Major
+        run: |
+          dotnet tool install wix --tool-path .build-tools --version 4.0.6 --add-source https://api.nuget.org/v3/index.json
+          & .build-tools/wix.exe --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Package MSI and Portable ZIP
+        env:
+          DOTNET_ROLL_FORWARD: Major
+        run: ./Source/Package.ps1 -Wix (Resolve-Path .build-tools/wix.exe).Path -Output dist
+
+      - name: Verify Release Files
+        run: |
+          $v = $env:APP_VERSION
+          $files = @(
+            "dist/NetworkLedger-$v-win-x64.msi",
+            "dist/NetworkLedger-$v-portable-win-x64.zip",
+            "dist/NetworkLedger-$v-SHA256.txt"
+          )
+          foreach ($file in $files) {
+            if (!(Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -le 0) {
+              throw "Missing or empty release artifact: $file"
+            }
+          }
+          Get-Content -LiteralPath "dist/NetworkLedger-$v-SHA256.txt"
+
+      - name: Upload Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetworkLedger-${{ env.APP_VERSION }}-win-x64
+          path: dist/*
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $v = $env:APP_VERSION
+          $tag = "v$v"
+          $msi = "dist/NetworkLedger-$v-win-x64.msi"
+          $zip = "dist/NetworkLedger-$v-portable-win-x64.zip"
+          $sha = "dist/NetworkLedger-$v-SHA256.txt"
+          gh release create $tag $msi $zip $sha `
+            --title "Network Ledger $v" `
+            --notes-file .github/release-notes.md `
+            --target "$env:GITHUB_SHA" `
+            --latest
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

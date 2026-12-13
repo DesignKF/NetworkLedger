@@ -5,7 +5,7 @@
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <StackPanel>
    <TextBlock Text="Share this PC" FontSize="20" FontWeight="SemiBold"/>
-   <TextBlock TextWrapping="Wrap" Margin="0,6,0,10" Foreground="{DynamicResource Muted}" Text="Allow one Windows account to see today’s app paths, usage and rates. Optional management permits changes to basic app speed limits. Closing this window stops sharing. Only use trusted PCs on a private network."/>
+   <TextBlock TextWrapping="Wrap" Margin="0,6,0,10" Foreground="{DynamicResource Muted}" Text="Allow one Windows account to see today’s app paths, usage, connections, alerts, and firewall rules. Optional management permits changes to basic app speed limits. Closing this window stops sharing. Only use trusted PCs on a private network."/>
    <DockPanel>
     <Button DockPanel.Dock="Right" x:Name="Start" Click="Toggle" Content="Start session"/>
     <CheckBox DockPanel.Dock="Right" x:Name="Manage" Content="Allow rate changes" Margin="12,0"/>
@@ -13,24 +13,69 @@
    </DockPanel>
    <TextBox x:Name="Fingerprint" IsReadOnly="True" Margin="0,8,0,0" FontFamily="Consolas" Text="Session certificate fingerprint will appear here."/>
    <TextBlock x:Name="HostStatus" TextWrapping="Wrap" Foreground="{DynamicResource Blue}" Margin="0,6,0,0"/>
-   <Separator Margin="0,16"/>
+   <Separator Margin="0,14"/>
   </StackPanel>
   <StackPanel Grid.Row="1">
-   <TextBlock Text="Inspect a PC" FontSize="20" FontWeight="SemiBold"/>
-   <TextBlock Margin="0,6,0,9" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Text="Enter a trusted host and paste its fingerprint from a separate trusted channel. Uses your Windows account over named pipes. Windows file sharing must already be available for remote PCs."/>
-   <DockPanel Margin="0,0,0,12">
-    <Button DockPanel.Dock="Right" Content="Read snapshot" x:Name="Refresh" Click="Read" Margin="8,0,0,0"/>
+   <DockPanel>
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+     <ComboBox x:Name="SavedHosts" Width="170" Margin="0,0,6,0" SelectionChanged="SelectSavedHost" AutomationProperties.Name="Saved remote hosts"/>
+     <Button Content="Save host" Style="{DynamicResource Flat}" Click="SaveHostClick" Margin="0,0,4,0"/>
+     <Button Content="Remove" Style="{DynamicResource Flat}" Click="RemoveHostClick"/>
+    </StackPanel>
+    <TextBlock Text="Inspect a PC" FontSize="20" FontWeight="SemiBold"/>
+   </DockPanel>
+   <TextBlock Margin="0,6,0,9" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Text="Enter a trusted host and paste its fingerprint from a separate trusted channel. Saved hosts are encrypted in your local vault. Windows file sharing must already be available for remote PCs."/>
+   <DockPanel Margin="0,0,0,8">
+    <Button DockPanel.Dock="Right" Content="Refresh" x:Name="Refresh" Click="Read" Margin="8,0,0,0"/>
     <TextBox Width="144" x:Name="Computer" Text="." AutomationProperties.Name="Windows host name" Margin="0,0,8,0"/>
     <TextBox x:Name="Expected" AutomationProperties.Name="Expected fingerprint" FontFamily="Consolas"/>
    </DockPanel>
+   <TextBlock x:Name="RemoteStatusBanner" TextWrapping="Wrap" Foreground="{DynamicResource Green}" Margin="0,0,0,8" Visibility="Collapsed"/>
   </StackPanel>
-  <DataGrid Grid.Row="2" x:Name="Apps" IsReadOnly="True" CanUserAddRows="False" AutoGenerateColumns="False" SelectionMode="Single" HeadersVisibility="Column" SelectionChanged="SelectApp">
-   <DataGrid.Columns>
-    <DataGridTextColumn Header="Application" Binding="{Binding Name}" Width="*"/>
-    <DataGridTextColumn Header="Today" Binding="{Binding Traffic}" Width="110"/>
-    <DataGridTextColumn Header="Download / upload limits" Binding="{Binding Rates}" Width="230"/>
-   </DataGrid.Columns>
-  </DataGrid>
+  <TabControl Grid.Row="2" x:Name="RemoteTabs" SelectionChanged="RemoteTabChanged">
+   <TabItem Header="Apps">
+    <DataGrid x:Name="Apps" IsReadOnly="True" CanUserAddRows="False" AutoGenerateColumns="False" SelectionMode="Single" HeadersVisibility="Column" SelectionChanged="SelectApp">
+     <DataGrid.Columns>
+      <DataGridTextColumn Header="Application" Binding="{Binding Name}" Width="*"/>
+      <DataGridTextColumn Header="Today" Binding="{Binding Traffic}" Width="110"/>
+      <DataGridTextColumn Header="Download / upload limits" Binding="{Binding Rates}" Width="230"/>
+     </DataGrid.Columns>
+    </DataGrid>
+   </TabItem>
+   <TabItem Header="Connections">
+    <DataGrid x:Name="RemoteFlowsGrid" IsReadOnly="True" CanUserAddRows="False" AutoGenerateColumns="False" SelectionMode="Single" HeadersVisibility="Column">
+     <DataGrid.Columns>
+      <DataGridTextColumn Header="Application" Binding="{Binding Name}" Width="140"/>
+      <DataGridTextColumn Header="Endpoint" Binding="{Binding Endpoint}" Width="170"/>
+      <DataGridTextColumn Header="Host" Binding="{Binding Host}" Width="*"/>
+      <DataGridTextColumn Header="Protocol" Binding="{Binding Protocol}" Width="80"/>
+      <DataGridTextColumn Header="Traffic" Binding="{Binding Traffic}" Width="100"/>
+      <DataGridTextColumn Header="Rate" Binding="{Binding Speed}" Width="100"/>
+     </DataGrid.Columns>
+    </DataGrid>
+   </TabItem>
+   <TabItem Header="Alerts">
+    <DataGrid x:Name="RemoteAlertsGrid" IsReadOnly="True" CanUserAddRows="False" AutoGenerateColumns="False" SelectionMode="Single" HeadersVisibility="Column">
+     <DataGrid.Columns>
+      <DataGridTextColumn Header="Time" Binding="{Binding When}" Width="135"/>
+      <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" Width="90"/>
+      <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="200"/>
+      <DataGridTextColumn Header="Detail" Binding="{Binding Detail}" Width="*"/>
+     </DataGrid.Columns>
+    </DataGrid>
+   </TabItem>
+   <TabItem Header="Firewall">
+    <DataGrid x:Name="RemoteRulesGrid" IsReadOnly="True" CanUserAddRows="False" AutoGenerateColumns="False" SelectionMode="Single" HeadersVisibility="Column">
+     <DataGrid.Columns>
+      <DataGridTextColumn Header="Rule" Binding="{Binding Name}" Width="210"/>
+      <DataGridTextColumn Header="Direction" Binding="{Binding Direction}" Width="90"/>
+      <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="75"/>
+      <DataGridTextColumn Header="Active" Binding="{Binding Enabled}" Width="70"/>
+      <DataGridTextColumn Header="Detail" Binding="{Binding Detail}" Width="*"/>
+     </DataGrid.Columns>
+    </DataGrid>
+   </TabItem>
+  </TabControl>
   <StackPanel Grid.Row="3">
    <TextBlock x:Name="Selected" Margin="0,8" TextWrapping="Wrap"/>
    <StackPanel Orientation="Horizontal" x:Name="Edit" IsEnabled="False">

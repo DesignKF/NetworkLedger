@@ -23,7 +23,10 @@ partial class Dashboard : Window
     (bool Narrow,bool Small,bool Rules)? fitted;
     Dictionary<string,int> blocked = new(StringComparer.OrdinalIgnoreCase);
     List<Entry> displayed = new();
+    static readonly int[] countryIntervals=[0,7,30],retentionDays=[0,30,90,180,365];
     SortedDictionary<DateOnly,Traffic> history = new();
+    SortedDictionary<DateTime,Traffic> historyHourly = new();
+    string[] adapterNames = [];
     Ranking sort = Ranking.Total;
     bool descending=true,ready,closed,exiting;
     int liveIndex,historyIndex,ticks;
@@ -31,6 +34,7 @@ partial class Dashboard : Window
     string? historyError,dateError;
     DateTime lastTick=DateTime.UtcNow;
     Scope Scope => (Scope)ScopeBox.SelectedIndex;
+    string? SelectedAdapter => AdapterFilter.SelectedIndex>0 && AdapterFilter.SelectedIndex<=adapterNames.Length ? adapterNames[AdapterFilter.SelectedIndex-1] : null;
     bool Home => HomeNav.IsChecked==true;
     bool Apps => AppsNav.IsChecked==true;
     bool History => HistoryNav.IsChecked==true;
@@ -43,9 +47,11 @@ partial class Dashboard : Window
     {
         this.ledger=ledger;
         bandwidth=new Bandwidth(ledger.DirectoryPath,ledger);
+        bandwidth.NetworkState=()=>profiles.ActiveNetworkState();
         InitializeComponent();
         InitializeView();
         InitializeUpdates();
+        InitializeFirewallControls();
         IEnumerable<string> prior=[];
         try{prior=ledger.Read(DateOnly.MinValue,DateOnly.MaxValue).Keys;}
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){historyError=ex.Message;}
@@ -59,6 +65,14 @@ partial class Dashboard : Window
         Height=Math.Min(Height,SystemParameters.WorkArea.Height-20);
         RangeBox.ItemsSource=new[]{"Today","Last 7 days","This month","Last month","Last 30 days","Last 90 days","Last 180 days","Last 365 days","All recorded","Custom dates"};
         ScopeBox.ItemsSource=new[]{"All traffic","External only","Local only"};
+        UnitChoice.ItemsSource=new[]{"Binary bytes (KiB, MiB, GiB)","Decimal bytes (KB, MB, GB)","Bit rates (Kbps, Mbps, Gbps)"};
+        UnitChoice.SelectedIndex=view.Units;
+        CountryFrequency.ItemsSource=new[]{"Disabled","Weekly","Monthly"};
+        CountryFrequency.SelectedIndex=Math.Max(0,Array.IndexOf(countryIntervals,view.CountryUpdateDays));
+        RetentionChoice.ItemsSource=new[]{"Keep forever","30 days","90 days","180 days","365 days"};
+        RetentionChoice.SelectedIndex=Math.Max(0,Array.IndexOf(retentionDays,view.HistoryRetentionDays));
+        HealthToggle.IsChecked=view.HealthEnabled;
+        HealthTargetBox.Text=view.HealthTarget;
         RangeBox.SelectedIndex=4;
         ScopeBox.SelectedIndex=view.Scope;
         DateEnd.SelectedDate=DateTime.Today;
@@ -82,7 +96,7 @@ partial class Dashboard : Window
     {
         bool narrow=Home && SideSplit.Visibility==Visibility.Visible;
         bool small=ActualWidth<1110 || narrow;
-        Graph.Height=Home?double.NaN:Math.Clamp(ActualHeight-700-(CustomDates.IsVisible?48:0)-(Warning.IsVisible?44:0),80,206);
+        Graph.Height=Home?double.NaN:Math.Clamp(ActualHeight-700-(CustomDates.IsVisible?48:0)-(Warning.IsVisible?44:0)-(HealthStrip.IsVisible?38:0),80,206);
         if(fitted==(narrow,small,Rules)) return;
         fitted=(narrow,small,Rules);
         Programs.Columns[4].Visibility=ShowIf(!Rules);
@@ -107,6 +121,8 @@ partial class Dashboard : Window
         FlowPage.Visibility=ShowIf(FlowNav.IsChecked==true);
         if(AlertNav.IsChecked==true) ShowNoticeOptions(false);
         FreezeButton.Visibility=ShowIf(Home);
+        OverlayBox.Visibility=ShowIf(Home);
+        AdapterFilter.Visibility=ShowIf(History);
         if(!Home) ResumeChart();
         if(!History) focusApp=null;
         if(Home || Rules){sort=Rules?Ranking.App:Ranking.Total;descending=!Rules;}
@@ -124,21 +140,53 @@ partial class Dashboard : Window
         Tools.Visibility=ShowIf(Apps || Rules);
         ActiveOnly.Visibility=ShowIf(Apps);
         RefreshButton.Visibility=ShowIf(Rules);
+        FirewallTabs.Visibility=ShowIf(Rules);
         TablePanel.Visibility=ShowIf(UsagePage);
-        Programs.Visibility=ShowIf(!History);
+        Programs.Visibility=ShowIf(!History && (!Rules || firewallTab==0));
+        EndpointPanel.Visibility=ShowIf(Rules && firewallTab==1);
+        SystemRulesGrid.Visibility=ShowIf(Rules && firewallTab==2);
         DatesGrid.Visibility=ShowIf(History);
         ViewAll.Visibility=ShowIf(Home);
-        if(ChartRange.Items.Count!=(History?2:3))
-            ChartRange.ItemsSource=History?new[]{"Daily","Monthly"}:new[]{"Last minute","Last 5 min","Last 15 min"};
+        if(ChartRange.Items.Count!=(History?3:5))
+            ChartRange.ItemsSource=History?new[]{"Daily","Monthly","Hourly"}:new[]{"Last minute","Last 5 min","Last 15 min","Last hour","Last 24 hours"};
         ChartRange.SelectedIndex=History?historyIndex:liveIndex;
         ChartTitle.Text=History?"Usage history":"Live traffic";
         DatesGrid.Tag=null;
-        if(Rules) RefreshFirewallAsync();
-        if(Settings) UpdateStartup();
+        if(History) { RefreshAdapters(); UpdateAdapterFilterState(); }
+        if(!Rules && systemRules.Count>0) { systemRules=[]; SystemRulesGrid.ItemsSource=null; }
+        if(FlowNav.IsChecked!=true && listeningPorts.Count>0) { listeningPorts=[]; ListeningTable.ItemsSource=null; }
+        if(Rules)
+        {
+            if(firewallTab==1) RefreshEndpointRules();
+            else if(firewallTab==2) RefreshSystemRulesAsync();
+            else RefreshFirewallAsync();
+        }
+        if(FlowNav.IsChecked==true && showingPorts) RefreshListeningPorts();
+        if(Settings) { UpdateStartup(); UpdateServiceStatus(); }
         if(DevicesNav.IsChecked==true) _=Devices.RefreshNetwork();
         ready=true;
         ArrangeBoard();
         Refresh();
+    }
+
+    void UpdateAdapterFilterState()
+    {
+        bool hourly=History && historyIndex==2;
+        AdapterFilter.IsEnabled=!hourly;
+        AdapterFilter.ToolTip=hourly?"Adapter filter applies to Daily and Monthly views":"Filter history by network adapter";
+    }
+
+    void RefreshAdapters()
+    {
+        if(AdapterFilter.IsDropDownOpen) return;
+        string? current=SelectedAdapter;
+        try { adapterNames=ledger.Adapters(DateOnly.MinValue,DateOnly.MaxValue); }
+        catch { adapterNames=[]; }
+        var items=new List<string>{"All adapters"};
+        items.AddRange(adapterNames);
+        AdapterFilter.ItemsSource=items;
+        int idx=current==null?0:Array.FindIndex(adapterNames,a=>string.Equals(a,current,StringComparison.OrdinalIgnoreCase))+1;
+        AdapterFilter.SelectedIndex=idx>=0?idx:0;
     }
 
     (DateOnly From,DateOnly To) Range()
@@ -154,16 +202,104 @@ partial class Dashboard : Window
     {
         if(!ready) return;
         if(sender==ScopeBox){view.Scope=ScopeBox.SelectedIndex;UpdateScopeButtons();SaveView();}
-        historyIndex=RangeBox.SelectedIndex is 5 or 6 or 7 or 8?1:0;
-        if(History) ChartRange.SelectedIndex=historyIndex;
+        if(historyIndex!=2) historyIndex=RangeBox.SelectedIndex is 5 or 6 or 7 or 8?1:0;
+        if(History) { ChartRange.SelectedIndex=historyIndex; UpdateAdapterFilterState(); }
+        Refresh();
+    }
+    void AdapterFilterChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(!ready) return;
+        DatesGrid.Tag=null;
         Refresh();
     }
     void CustomChanged(object sender,SelectionChangedEventArgs e)=>Refresh();
     void ChartChanged(object sender,SelectionChangedEventArgs e)
     {
         if(!ready || ChartRange.SelectedIndex<0) return;
-        if(History) historyIndex=ChartRange.SelectedIndex; else liveIndex=ChartRange.SelectedIndex;
+        if(History) { historyIndex=ChartRange.SelectedIndex; UpdateAdapterFilterState(); }
+        else liveIndex=ChartRange.SelectedIndex;
         Refresh();
+    }
+    void UnitChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(!ready || UnitChoice.SelectedIndex<0) return;
+        view.Units=UnitChoice.SelectedIndex;
+        Usage.Units=(UnitMode)view.Units;
+        SaveView();
+        DatesGrid.Tag=null;
+        shownChart=null;
+        foreach(var r in rows) r.ThemeChanged();
+        budgetDirty=true;
+        UpdateBudget();
+        Refresh();
+    }
+    void OpenHealthSettings(object sender,RoutedEventArgs e)=>SettingsNav.IsChecked=true;
+    void HealthToggleChanged(object sender,RoutedEventArgs e)
+    {
+        view.HealthEnabled=HealthToggle.IsChecked==true;
+        healthRunner.SetEnabled(view.HealthEnabled,view.HealthTarget);
+        SaveView();
+        UpdateHealthStrip();
+    }
+    void HealthTargetApply(object sender,RoutedEventArgs e)
+    {
+        if(!HealthRunner.ValidTarget(HealthTargetBox.Text))
+        {
+            ShowError("Enter a valid hostname or IPv4/IPv6 address.");
+            return;
+        }
+        view.HealthTarget=HealthTargetBox.Text.Trim();
+        healthRunner.UpdateTarget(view.HealthTarget);
+        SaveView();
+        UpdateHealthStrip();
+    }
+    void CountryFrequencyChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(!ready || CountryFrequency.SelectedIndex<0) return;
+        view.CountryUpdateDays=countryIntervals[CountryFrequency.SelectedIndex];
+        SaveView();
+    }
+    void RetentionChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(!ready || RetentionChoice.SelectedIndex<0) return;
+        int next=retentionDays[RetentionChoice.SelectedIndex];
+        if(next>0 && next!=view.HistoryRetentionDays && !Confirm($"Automatically prune daily history files older than {next} days?","History retention"))
+        {
+            ready=false;
+            RetentionChoice.SelectedIndex=Math.Max(0,Array.IndexOf(retentionDays,view.HistoryRetentionDays));
+            ready=true;
+            return;
+        }
+        view.HistoryRetentionDays=next;
+        SaveView();
+        if(next>0)
+        {
+            Try(()=>ledger.Prune(next,DateOnly.FromDateTime(DateTime.Today)));
+            Refresh();
+        }
+    }
+    void ExportBackupClick(object sender,RoutedEventArgs e)
+    {
+        var dialog=new Microsoft.Win32.SaveFileDialog{FileName=$"NetworkLedger-Backup-{DateTime.Today:yyyy-MM-dd}.zip",Filter="ZIP archive (*.zip)|*.zip"};
+        if(dialog.ShowDialog(this)!=true) return;
+        bool includeHistory=Confirm("Include daily traffic history files in this backup archive? Choosing No backs up settings, rules, and known networks only.","Export backup");
+        Try(()=>
+        {
+            Save();
+            BackupArchive.Export(ledger.DirectoryPath,dialog.FileName,includeHistory);
+            Feedback.Show($"Backup saved to {Path.GetFileName(dialog.FileName)}.",false);
+        });
+    }
+    void ImportBackupClick(object sender,RoutedEventArgs e)
+    {
+        var dialog=new Microsoft.Win32.OpenFileDialog{Filter="ZIP archive (*.zip)|*.zip",CheckFileExists=true};
+        if(dialog.ShowDialog(this)!=true) return;
+        if(!Confirm("Restore settings and history from this ZIP archive? Existing files with the same name will be overwritten.","Import backup")) return;
+        Try(()=>
+        {
+            int count=BackupArchive.Import(dialog.FileName,ledger.DirectoryPath);
+            Feedback.Show($"Imported {count} files from backup. Restart Network Ledger if all settings changed.",false);
+        });
     }
     void SearchChanged(object sender,TextChangedEventArgs e)=>Refresh();
     void ResetSearch(object sender,RoutedEventArgs e)=>Search.Clear();
@@ -191,6 +327,9 @@ partial class Dashboard : Window
         Placeholder.Visibility=ShowIf(Search.Text.Length==0);
         ClearSearch.Visibility=ShowIf(Search.Text.Length!=0);
         ResetHistory.Visibility=ShowIf(History && focusApp!=null);
+        Programs.Visibility=ShowIf(!History && (!Rules || firewallTab==0));
+        EndpointPanel.Visibility=ShowIf(Rules && firewallTab==1);
+        SystemRulesGrid.Visibility=ShowIf(Rules && firewallTab==2);
         dateError=null;
         if(SpeedPageOpen) UpdateCaps();
         if(FlowNav.IsChecked==true) ShowFlows();
@@ -207,24 +346,27 @@ partial class Dashboard : Window
         {
             try
             {
-                var data=Rules?new Dictionary<string,Counters>(StringComparer.OrdinalIgnoreCase):ledger.Read(range.From,range.To);
-                if(Apps && ActiveOnly.IsChecked==true)
-                    foreach(var key in meter.ActivePaths) data.TryAdd(key,default);
-                foreach(var key in blocked.Keys) data.TryAdd(key,default);
-                var entries=data.Select(pair=>new Entry(pair.Key,Traffic.From(pair.Value,Scope),meter.Rate(pair.Key,Scope),blocked.GetValueOrDefault(pair.Key))).ToList();
-                var totals=entries.Where(r=>r.Bytes.Total>0 && (focusApp==null || string.Equals(r.Key,focusApp,StringComparison.OrdinalIgnoreCase))).ToList();
-                var sum=totals.Aggregate(default(Traffic),(total,r)=>total+r.Bytes);
-                TotalValue.Text=Usage.Size(sum.Total);
-                DownValue.Text=Usage.Size(sum.Down);
-                UpValue.Text=Usage.Size(sum.Up);
-                AppCountValue.Text=totals.Count.ToString("N0");
-                if(History) ShowHistory(range.From,range.To,sum);
-                else ShowPrograms(entries);
-                if(Home)
+                if(Rules && firewallTab==1) ShowEndpointRules();
+                else if(Rules && firewallTab==2) ShowSystemRules();
+                else
                 {
-                    ShowLive();
+                    string? adapter=History && historyIndex!=2?SelectedAdapter:null;
+                    var data=Rules?new Dictionary<string,Counters>(StringComparer.OrdinalIgnoreCase):ledger.Read(range.From,range.To,adapter);
+                    if(Apps && ActiveOnly.IsChecked==true)
+                        foreach(var key in meter.ActivePaths) data.TryAdd(key,default);
+                    foreach(var key in blocked.Keys) data.TryAdd(key,default);
+                    var entries=data.Select(pair=>new Entry(pair.Key,Traffic.From(pair.Value,Scope),meter.Rate(pair.Key,Scope),blocked.GetValueOrDefault(pair.Key))).ToList();
+                    var totals=entries.Where(r=>r.Bytes.Total>0 && (focusApp==null || string.Equals(r.Key,focusApp,StringComparison.OrdinalIgnoreCase))).ToList();
+                    var sum=totals.Aggregate(default(Traffic),(total,r)=>total+r.Bytes);
+                    TotalValue.Text=Usage.Size(sum.Total);
+                    DownValue.Text=Usage.Size(sum.Down);
+                    UpValue.Text=Usage.Size(sum.Up);
+                    AppCountValue.Text=totals.Count.ToString("N0");
+                    if(History) ShowHistory(range.From,range.To,sum,adapter);
+                    else ShowPrograms(entries);
+                    if(Home) ShowLive();
+                    if(!Rules) historyError=null;
                 }
-                if(!Rules) historyError=null;
             }
             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
             {
@@ -238,20 +380,45 @@ partial class Dashboard : Window
         UpdateWidgets();
     }
 
-    void ShowHistory(DateOnly from,DateOnly to,Traffic sum)
+    void ShowHistory(DateOnly from,DateOnly to,Traffic sum,string? adapter)
     {
-        var monthly=historyIndex==1;
-        var values=Statistics.Trend(ledger.Days(from,to,focusApp),Scope,monthly);
+        Graph.LogScale=view.LogScale;
+        string name=focusApp==null?"All apps":Usage.FileName(focusApp);
+        TableTitle.ToolTip=focusApp;
         CurrentDown.Text=Usage.Size(sum.Down);
         CurrentUp.Text=Usage.Size(sum.Up);
-        string name=focusApp==null?"All apps":Path.GetFileName(focusApp);
-        TableTitle.Text=$"{name}   ·   {values.Count:N0} recorded "+(monthly?"month":"day")+(values.Count==1?"":"s");
-        TableTitle.ToolTip=focusApp;
-        Empty.Text=values.Count==0?"No history recorded for this period.":"";
-        if(values.SequenceEqual(history) && Equals(DatesGrid.Tag,monthly)) return;
-        history=values;
-        DatesGrid.Tag=monthly;
-        DatesGrid.ItemsSource=values.Reverse().Select(pair=>new {
+        if(historyIndex==2)
+        {
+            var raw=ledger.Hours(from,to,focusApp,adapter);
+            var values=new SortedDictionary<DateTime,Traffic>();
+            foreach(var (stamp,cnt) in raw)
+            {
+                var t=Traffic.From(cnt,Scope);
+                if(t.Total>0) values[stamp]=t;
+            }
+            TableTitle.Text=$"{name}   ·   {values.Count:N0} recorded hour"+(values.Count==1?"":"s");
+            Empty.Text=values.Count==0?"No hourly history recorded for this period.":"";
+            var cacheKey=(2,adapter??"",Scope,view.Units,focusApp??"");
+            if(values.SequenceEqual(historyHourly) && Equals(DatesGrid.Tag,cacheKey)) return;
+            historyHourly=values;
+            DatesGrid.Tag=cacheKey;
+            DatesGrid.ItemsSource=values.Reverse().Select(pair=>new {
+                Label=pair.Key.ToString("ddd, dd MMM HH:00"),
+                Down=Usage.Size(pair.Value.Down),Up=Usage.Size(pair.Value.Up),Total=Usage.Size(pair.Value.Total),
+                Share=sum.Total>0?((double)pair.Value.Total/sum.Total).ToString("P1"):"—"
+            }).ToArray();
+            Graph.HourlyHistory(historyHourly);
+            return;
+        }
+        var monthly=historyIndex==1;
+        var daysValues=Statistics.Trend(ledger.Days(from,to,focusApp,adapter),Scope,monthly);
+        TableTitle.Text=$"{name}   ·   {daysValues.Count:N0} recorded "+(monthly?"month":"day")+(daysValues.Count==1?"":"s");
+        Empty.Text=daysValues.Count==0?"No history recorded for this period.":"";
+        var key=(historyIndex,adapter??"",Scope,view.Units,focusApp??"");
+        if(daysValues.SequenceEqual(history) && Equals(DatesGrid.Tag,key)) return;
+        history=daysValues;
+        DatesGrid.Tag=key;
+        DatesGrid.ItemsSource=daysValues.Reverse().Select(pair=>new {
             Label=pair.Key.ToString(monthly?"MMMM yyyy":"ddd, dd MMM yyyy"),
             Down=Usage.Size(pair.Value.Down),Up=Usage.Size(pair.Value.Up),Total=Usage.Size(pair.Value.Total),
             Share=sum.Total>0?((double)pair.Value.Total/sum.Total).ToString("P1"):"—"
@@ -364,6 +531,7 @@ partial class Dashboard : Window
         public void ThemeChanged()
         {
             Changed(nameof(StateInk));Changed(nameof(StateBrush));Changed(nameof(ActionInk));Changed(nameof(CapInk));
+            Changed(nameof(Down));Changed(nameof(Up));Changed(nameof(Total));Changed(nameof(Speed));
         }
         public void Update(Entry item,double fraction,bool available,bool showPath,Cap? limit)
         {
@@ -385,7 +553,7 @@ partial class Dashboard : Window
         public string Down=>Usage.Size(Item.Bytes.Down);
         public string Up=>Usage.Size(Item.Bytes.Up);
         public string Total=>Usage.Size(Item.Bytes.Total);
-        public string Speed=>Usage.Size(Item.Rate.Total)+"/s";
+        public string Speed=>Usage.Rate(Item.Rate.Total);
         public double Bar=>86d*Fraction;
         public string Share=>Fraction.ToString("P1")+" of displayed usage";
         bool Blocked=>Item.Rules!=0;

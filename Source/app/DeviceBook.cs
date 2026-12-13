@@ -51,6 +51,7 @@ sealed partial class Client
 {
     public string Mac {get;set;}="";
     public string Ip {get;set;}="";
+    public string Ipv6 {get;set;}="";
     public string Label {get;set;}="";
     public string RouterName {get;set;}="";
     public string ReportedType {get;set;}="";
@@ -68,7 +69,7 @@ sealed partial class Client
     [JsonIgnore] public uint AddressOrder=>System.Net.IPAddress.TryParse(Ip,out var ip) && ip.GetAddressBytes() is {Length:4} bytes?
         System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes):0;
     public bool Matches(string query)=>query=="" ||
-        $"{Display} {Detected} {HardwareInfo} {Ip} {Mac} {DeviceType}".Contains(query,StringComparison.OrdinalIgnoreCase) ||
+        $"{Display} {Detected} {HardwareInfo} {Ip} {Ipv6} {Mac} {DeviceType}".Contains(query,StringComparison.OrdinalIgnoreCase) ||
         (query.Any(char.IsAsciiHexDigit) &&
             Mac.Replace(":","").Contains(query.Replace("-","").Replace(":",""),StringComparison.OrdinalIgnoreCase));
     public bool Trusted {get;set;}
@@ -105,6 +106,12 @@ sealed class DeviceBook
         foreach(var client in Clients) client.Owner=this;
     }
     public void Changed()=>Dirty=true;
+    public bool Forget(string mac)
+    {
+        int removed=Clients.RemoveAll(c=>string.Equals(c.Mac,mac,StringComparison.OrdinalIgnoreCase));
+        if(removed>0) Dirty=true;
+        return removed>0;
+    }
     public void Gap(DateTimeOffset now,string reason)
     {
         foreach(var c in Clients)
@@ -183,11 +190,12 @@ sealed class DeviceBook
             seen.Add(entry.Mac);
             if(!byMac.TryGetValue(entry.Mac,out var client))
             {
-                client=new(){Owner=this,Mac=entry.Mac,Ip=entry.Ip,First=now};
+                client=new(){Owner=this,Mac=entry.Mac,Ip=entry.Ip,Ipv6=entry.Ipv6,First=now};
                 if(!entry.Reachable) client.Log(now,"Cached entry · "+entry.Ip);
                 Clients.Add(client);
                 Dirty=true;
             }
+            if(entry.Ipv6!="" && client.Ipv6!=entry.Ipv6){client.Ipv6=entry.Ipv6;Dirty=true;}
             if(Initialized && entry.Reachable && !client.LastConfirmed.HasValue) added.Add(client);
             if(entry.FromRouter)
             {
@@ -237,7 +245,7 @@ sealed class DeviceBook
         var book=JsonSerializer.Deserialize<DeviceBook>(File.ReadAllText(path))??throw new InvalidDataException();
         if(book.NetworkName==null || book.RetentionDays is <0 or >3650 || book.Gaps==null || book.Gaps.Any(g=>g?.Text==null) ||
             book.Clients==null || book.Clients.Any(c=>c==null || string.IsNullOrEmpty(c.Mac) || LocalNetwork.Mac(c.Mac)!=c.Mac ||
-            c.CustomType==null || c.ImportedName==null || c.ResolvedName==null ||
+            c.CustomType==null || c.ImportedName==null || c.ResolvedName==null || c.Ipv6==null ||
             c.Model==null || c.Manufacturer==null || c.ReportedType==null || c.Ip==null || c.Label==null || c.RouterName==null || c.Events==null || c.Events.Any(e=>e?.Text==null)) ||
             book.Clients.Select(c=>c.Mac).Distinct().Count()!=book.Clients.Count)
             throw new InvalidDataException("Invalid network history. The original file has been preserved.");
