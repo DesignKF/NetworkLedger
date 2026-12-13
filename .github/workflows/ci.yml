@@ -18,6 +18,11 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Verify .NET SDK
+        run: |
+          dotnet --version
+          dotnet --list-sdks
+
       - name: Restore Packages
         run: |
           dotnet restore Source/tests/Ledger.Tests.csproj --source https://api.nuget.org/v3/index.json

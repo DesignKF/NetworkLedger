@@ -53,7 +53,7 @@ $licenses=Join-Path $target 'Licenses/.NET'
 [void][IO.Directory]::CreateDirectory($licenses)
 Copy-Item (Join-Path $cache "microsoft.netcore.app.runtime.win-x64/$($runtime.version)/*.txt") -Destination $licenses
 Copy-Item (Join-Path $cache "microsoft.windowsdesktop.app.runtime.win-x64/$($runtime.version)/LICENSE") -Destination (Join-Path $licenses 'WindowsDesktop-LICENSE.txt')
-foreach($name in 'NetworkLedger.exe','NetworkLedger.dll','WinDivert/WinDivert64.sys','coreclr.dll','PresentationFramework.dll','Licenses/.NET/LICENSE.TXT'){
+foreach($name in 'NetworkLedger.exe','NetworkLedger.dll','hostfxr.dll','hostpolicy.dll','WinDivert/WinDivert64.sys','coreclr.dll','PresentationFramework.dll','Licenses/.NET/LICENSE.TXT'){
     if(!(Test-Path -LiteralPath (Join-Path $target $name))){throw "Missing $name"}
 }
 $portable=Join-Path $Output "NetworkLedger-$version-portable-win-x64.zip"
@@ -85,6 +85,7 @@ $wxs=Join-Path $build 'Setup.wxs'
 @"
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
  <Package Name="Network Ledger" Manufacturer="DesignKF" Version="$version" Language="1033" UpgradeCode="788F003C-1168-46DB-BE5F-3A89E7586E54" Scope="perMachine">
+  <SetProperty Id="REINSTALLMODE" Value="amus" Before="CostInitialize" Sequence="both" Condition="NOT REINSTALLMODE"/>
   <MajorUpgrade AllowDowngrades="yes" Schedule="afterInstallInitialize"/>
   <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
   <Icon Id="LedgerIcon" SourceFile="$icon"/>
