@@ -32,6 +32,10 @@ partial class Dashboard
             }
             if(e.Key==Key.F)
             {
+                if(DevicesNav.IsChecked==true && Devices.Query.IsVisible)
+                {
+                    Devices.Query.Focus();Devices.Query.SelectAll();e.Handled=true;return;
+                }
                 if(!Apps && !Rules && FlowNav.IsChecked!=true) FlowNav.IsChecked=true;
                 var field=FlowNav.IsChecked==true?FlowQuery:Search;
                 field.Focus();field.SelectAll();e.Handled=true;return;

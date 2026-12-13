@@ -32,7 +32,11 @@ static class Smoke
     {
         
         var app=Program.CreateApplication();
-        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
+        if(Environment.GetCommandLineArgs().Contains("--devices"))
+        {
+            DeviceWorkflow.Run(app);
+            return;
+        }
         var ctor=typeof(Capture).GetConstructors().Single();
         var il=ctor.GetMethodBody()!.GetILAsByteArray()!;
         int CallAt(string name)

@@ -197,13 +197,23 @@ partial class Dashboard
     async void LoadCountry(bool download)
     {
         CountryButton.IsEnabled=false;CountryStatus.Text="Loading country data…";
+        Countries? loaded=null;
+        string status;
         try
         {
-            countries=download?await Task.Run(()=>Countries.Download(CountryFile,lifetime.Token)):await Task.Run(()=>Countries.Load(CountryFile));
-            CountryStatus.Text=$"IP geolocation by DB-IP.com · CC BY 4.0 · Updated {File.GetLastWriteTime(CountryFile):d}";
+            var path=CountryFile;
+            loaded=download?await Task.Run(()=>Countries.Download(path,lifetime.Token)):await Task.Run(()=>Countries.Load(path));
+            status=$"IP geolocation by DB-IP.com · CC BY 4.0 · Updated {File.GetLastWriteTime(path):d}";
         }
-        catch(Exception ex){CountryStatus.Text="DB-IP.com · "+ex.Message;}
-        finally{CountryButton.IsEnabled=true;}
+        catch(Exception ex){status="Country data unavailable · "+ex.Message;}
+        if(Dispatcher.HasShutdownStarted) return;
+        _=Dispatcher.BeginInvoke(new Action(()=>
+        {
+            if(closed) return;
+            if(loaded!=null) countries=loaded;
+            CountryStatus.Text=status;
+            CountryButton.IsEnabled=true;
+        }));
     }
     async void InspectFlow(object sender,RoutedEventArgs e)
     {

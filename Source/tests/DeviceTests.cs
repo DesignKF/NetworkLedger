@@ -10,7 +10,7 @@ static class DeviceTests
         var alice=new Observation("02:00:00:00:00:04","192.168.1.4",false);
         var bob=new Observation("02:00:00:00:00:05","192.168.1.5",true,"Phone",true);
         var book=new DeviceBook();
-        var now=DateTimeOffset.UtcNow;
+        var now=DateTimeOffset.UtcNow.AddMinutes(-12);
         check(LocalNetwork.Mac("aa-00-00-00-00-01")=="AA:00:00:00:00:01" && LocalNetwork.Mac("ff:ff:ff:ff:ff:ff")=="" &&
             LocalNetwork.Mac("01:02:03:04:05:06")=="" && LocalNetwork.Mac("bad")=="","validate unicast hardware addresses");
         var baseline=book.Update(router,[alice,alice,new(router.GatewayMac,router.Gateway,true),new(router.LocalMac,router.Address,true),
@@ -23,16 +23,38 @@ static class DeviceTests
         book.Update(router,[],now.AddMinutes(3));
         book.Update(router,[alice with {Ip="192.168.1.27",Reachable=true}],now.AddMinutes(6));
         check(book.Returns.Single()==target,"returning device after a quiet period");
-        check(target.Ip=="192.168.1.27" && target.Events.Count==3 && !book.Clients.Last().Recent,"address changes and missing clients stay distinct");
+        check(target.Ip=="192.168.1.27" && target.Events.Select(e=>e.Kind).SequenceEqual(["Seen again","First seen","IP change","Cached entry"]) && !book.Clients.Last().Recent,"address changes and missing clients stay distinct");
+        check(!book.Notify && book.History(target).Any(e=>e.Kind=="Recording gap") &&
+            book.Clients.Last().Connection=="Not seen recently","gaps and missed observations do not assert disconnection");
+        var changed=alice with {Mac="02:10:10:10:10:10",Reachable=true,Ip=target.Ip};
+        book.Update(router,[changed],now.AddMinutes(7));
+        check(book.Clients.Count==3 && book.Clients.Last().Mac==changed.Mac,"private MAC rotation creates a separate identity at the same IP");
+        book.Gap(now.AddMinutes(8),"PC sleep");
         target.Trusted=true;target.Label="Test PC";
         var file=Path.Combine(temp,"devices.json");
         book.Save(file);
         var reloaded=DeviceBook.Load(file);
+        check(reloaded.Gaps.First().Text.Contains("PC sleep") && reloaded.Clients.First().Events.Any(e=>e.Kind=="IP change"),
+            "timeline IP and sleep events survive restart");
         check(reloaded.Clients.First() is {Label:"Test PC",Trusted:true,Recent:false} &&
             reloaded.Update(router,[alice,bob],now.AddMinutes(3)).Count==0,"saved labels persist without stale online claims or duplicate alerts");
         check(router.Key!=(router with {GatewayMac=alice.Mac}).Key && (router with {GatewayMac=""}).Key=="","trust isolated by router, no empty identity");
+        reloaded.RetentionDays=7;
+        reloaded.Prune(now.AddDays(10));
+        check(reloaded.Gaps.Count==0 && reloaded.Clients.All(c=>c.Events.Count==0) && reloaded.Clients.First().Label=="Test PC","retention preserves aliases");
         string pasted="Printer 192.168.1.9 02-33-44-55-66-aa\n192.168.1.9 02:33:44:55:66:AA\n192.168.1.1 02:11:22:33:44:01\n192.168.2.100 02:33:44:55:66:AA";
         check(reloaded.Import(router,pasted,now)==1 && reloaded.Clients.Last() is {Recent:false,LastConfirmed:null},"manual client list import deduplicates and never asserts presence");
+        File.WriteAllText(file,"""
+            {"Initialized":true,"Notify":true,"Clients":[{"Mac":"02:00:00:00:00:04","Ip":"192.168.1.4","Label":"Legacy",
+            "Trusted":true,"RouterName":"Desk","First":"2025-01-01T01:00:00Z","LastConfirmed":"2025-01-02T01:00:00Z",
+            "Events":[{"Time":"2025-01-01T01:00:00Z","Text":"First observed · 192.168.1.4"}]}]}
+            """);
+        var legacy=DeviceBook.Load(file);
+        legacy.Update(router,[alice with {Reachable=true}],now);
+        legacy.Save(file);
+        var migrated=DeviceBook.Load(file);
+        check(migrated.Notify && migrated.Clients.Single() is {Label:"Legacy",Trusted:true,RouterName:"Desk"} &&
+            migrated.Clients.Single().Events.Last().Text.StartsWith("First observed"),"3.2 names, trust, preferences and activity survive upgrade");
         File.WriteAllText(file,"{bad");
         try{DeviceBook.Load(file);throw new Exception("Corrupt history accepted");}
         catch(System.Text.Json.JsonException){check(File.ReadAllText(file)=="{bad","unreadable device history retained");}

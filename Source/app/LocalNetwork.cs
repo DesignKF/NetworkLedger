@@ -8,7 +8,8 @@ using System.Text;
 
 namespace NetworkLedger;
 
-sealed record Observation(string Mac,string Ip,bool Reachable,string Name="",bool FromRouter=false);
+sealed record Observation(string Mac,string Ip,bool Reachable,string Name="",bool FromRouter=false,
+    string Type="",string Manufacturer="",string Model="");
 
 sealed record NetworkView(string Adapter,string AdapterId,string Address,int Prefix,string Gateway,
     string GatewayMac,string LocalMac,List<Observation> Neighbors)

@@ -50,7 +50,7 @@ sealed class RouterLink : IDisposable
             if(IsSwitch(id)) list.Switches.Add(new(id,name,state));
             if(!id.StartsWith("device_tracker.",StringComparison.Ordinal) || state!="home" || Get(a,"source_type")!="router") continue;
             string mac=LocalNetwork.Mac(Get(a,"mac")),ip=Get(a,"ip");
-            if(mac!="" && ip!="") list.Devices.Add(new(mac,ip,true,name,true));
+            if(mac!="" && ip!="") list.Devices.Add(new(mac,ip,true,name,true,Get(a,"device_type"),Get(a,"manufacturer"),Get(a,"model")));
         }
         return list;
     }

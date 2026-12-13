@@ -39,6 +39,8 @@ static class Program
     internal static Application CreateApplication()
     {
         var app=new Application{ThemeMode=ThemeMode.System,ShutdownMode=ShutdownMode.OnExplicitShutdown};
+        // Dashboard starts asynchronous reads before Show/Run installs the dispatcher context.
+        SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(app.Dispatcher));
         Appearance.Apply(app,Appearance.SystemDark);
         return app;
     }

@@ -8,22 +8,28 @@ namespace NetworkLedger;
 
 partial class DevicesPane
 {
-    bool Confirm(string prompt)=>MessageBox.Show(Window.GetWindow(this),prompt,"Network Ledger",
-        MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+    bool Confirm(string prompt)
+    {
+        confirming=true;
+        try{return MessageBox.Show(Window.GetWindow(this),prompt,"Network Ledger",
+            MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;}
+        finally{confirming=false;}
+    }
 
     void RememberClick(object sender,RoutedEventArgs e)
     {
-        if(network==null || network.Key=="") return;
+        if(network==null || network.Key=="" || busy || unreadable.Contains(network.Key)) return;
         try
         {
             if(!remembered)
             {
                 if(Confirm("Save device names, MAC and IP addresses, trust labels and activity locally for this network? Only enable this on a network you administer."))
-                {book.Save(Store);remembered=true;}
+                {book.Save(Store);saved[network.Key]=book;remembered=true;}
             }
             else if(Confirm("Turn off alerts and clear the saved device history for this network? Router settings will stay unchanged."))
             {
                 new DeviceBook().Save(Store);
+                saved.Remove(network.Key);
                 remembered=false;
                 book=new();
                 Disconnect();
@@ -32,6 +38,7 @@ partial class DevicesPane
         }
         catch(Exception ex){Notice(ex.Message);}
         Remember.IsChecked=remembered;Alerts.IsEnabled=!busy;Alerts.IsChecked=book.Notify;
+        Retention.IsEnabled=!busy && remembered;
     }
     void AlertsClick(object sender,RoutedEventArgs e)
     {
@@ -39,15 +46,33 @@ partial class DevicesPane
         if(!AlertsEnabled && book.Notify) Notice("Turn on device notifications in Notification settings to receive Windows notifications.");
         else if(!remembered) Notice("This preference applies to this session. Save history to remember it on this network.");
     }
-    void SaveName(object sender,RoutedEventArgs e)
+    void ResetName(object sender,RoutedEventArgs e)=>SaveLabel("");
+    void SaveName(object sender,RoutedEventArgs e)=>SaveLabel((QuickEdit.IsVisible?QuickName:Alias).Text.Trim());
+    void SaveLabel(string name)
     {
-        if(selected==null) return;
-        selected.Label=Alias.Text.Trim();
-        selected.Trusted=Known.IsChecked==true;
-        selected.Log(DateTimeOffset.Now,"Label saved · "+selected.Status);
-        Persist();
-        if(!remembered) Notice("Saved for this session. Turn on Save history to keep labels after quitting.");
-        ShowList(selected.Mac);
+        if(selected is not Client client) return;
+        var target=client.Owner;
+        if(!saved.ContainsValue(target))
+        {
+            if(target!=book || network==null || !Remember.IsEnabled)
+            {Notice("Saving needs a stable, readable network identity. Refresh and try again.");return;}
+            RememberClick(Remember,new RoutedEventArgs());
+            if(!saved.ContainsValue(target)) return;
+        }
+        var previous=(client.Label,client.Trusted);
+        client.Label=name==client.Detected && client.Label==""?"":name;
+        if(!QuickEdit.IsVisible) client.Trusted=Known.IsChecked==true;
+        client.Log(DateTimeOffset.Now,"Label saved · "+client.Status);
+        if(!Persist(target))
+        {
+            (client.Label,client.Trusted)=previous;
+            client.Events.RemoveAt(0);
+            return;
+        }
+        QuickEdit.Visibility=Visibility.Collapsed;
+        Known.IsChecked=client.Trusted;
+        Alias.Text=client.Display;
+        ShowList(client);
     }
     void CopyMac(object sender,RoutedEventArgs e)
     {
@@ -67,23 +92,36 @@ partial class DevicesPane
     }
     void ExportDevices(object sender,RoutedEventArgs e)
     {
-        var dialog=new SaveFileDialog{FileName=$"NetworkLedger-devices-{DateTime.Today:yyyy-MM-dd}.csv",Filter="CSV (*.csv)|*.csv"};
+        var dialog=new SaveFileDialog{FileName=$"NetworkLedger-{(inTimeline?"timeline":"devices")}-{DateTime.Today:yyyy-MM-dd}.csv",Filter="CSV (*.csv)|*.csv"};
         if(dialog.ShowDialog(Window.GetWindow(this))!=true) return;
         try
         {
             using var writer=new StreamWriter(dialog.FileName,false,new UTF8Encoding(true));
-            writer.WriteLine("Name,IPv4,MAC,Evidence,Trust,First observed,Last confirmed");
-            foreach(var c in shown) writer.WriteLine(string.Join(",",new[]{c.Display,c.Ip,c.Mac,c.Evidence,c.Status,
-                c.First.ToString("O",CultureInfo.InvariantCulture),c.LastConfirmed?.ToString("O",CultureInfo.InvariantCulture)??""}.Select(Usage.Csv)));
+            WriteCsv(writer);
         }
         catch(Exception ex){Notice(ex.Message);}
+    }
+
+    internal void WriteCsv(TextWriter writer)
+    {
+        if(inTimeline)
+        {
+            writer.WriteLine("Time,Event,Device,MAC,Network,Details");
+            foreach(var row in EventGrid.Items.Cast<TimelineRow>()) writer.WriteLine(string.Join(",",new[]{
+                row.Event.Time.ToString("O",CultureInfo.InvariantCulture),row.Event.Kind,row.Name,row.Mac,row.Network,row.Event.Text}.Select(Usage.Csv)));
+            return;
+        }
+        writer.WriteLine("Name,IPv4,MAC,Evidence,Trust,First recorded,Last confirmed,Network,Detected name,Type,Manufacturer / model,Status,First seen");
+        foreach(var c in GridClients.Items.Cast<Client>()) writer.WriteLine(string.Join(",",new[]{c.Display,c.Ip,c.Mac,c.Evidence,c.Status,
+            c.First.ToString("O",CultureInfo.InvariantCulture),c.LastConfirmed?.ToString("O",CultureInfo.InvariantCulture)??"",
+            c.Network,c.Detected,c.DeviceType,c.HardwareInfo,c.Connection,c.FirstConfirmed?.ToString("O",CultureInfo.InvariantCulture)??""}.Select(Usage.Csv)));
     }
 
     void StartImport(object sender,RoutedEventArgs e)
     {
         if(busy || network==null) return;
         Secret.Clear();Notice();
-        Integration.Visibility=Inventory.Visibility=Visibility.Collapsed;
+        Integration.Visibility=Filters.Visibility=Inventory.Visibility=Visibility.Collapsed;
         ImportPanel.Visibility=Visibility.Visible;
         ImportText.Focus();
     }
@@ -97,9 +135,8 @@ partial class DevicesPane
             Notice($"Imported {count} new devices."+(remembered?"":" Enable Save history to retain them."));
             Persist();
             ImportText.Clear();ImportPanel.Visibility=Visibility.Collapsed;
-            Inventory.Visibility=Visibility.Visible;
-            Query.Clear();Mode.SelectedIndex=0;
-            ShowList();
+            Filters.Visibility=Inventory.Visibility=Visibility.Visible;
+            ClearFilters(sender,e);
         }
         catch(Exception ex){Notice(ex.Message);}
     }
@@ -107,7 +144,7 @@ partial class DevicesPane
     {
         ImportText.Clear();ImportPanel.Visibility=Visibility.Collapsed;
         Note.Visibility=Visibility.Collapsed;
-        Inventory.Visibility=Visibility.Collapsed;
+        Filters.Visibility=Inventory.Visibility=Visibility.Collapsed;
         Integration.Visibility=Visibility.Visible;
         Mapping.Visibility=MapButton.Visibility=VisibleIf(mapping);
         UnmapButton.Visibility=VisibleIf(mapping && selected!=null && mappings.ContainsKey(selected.Mac));
@@ -128,7 +165,7 @@ partial class DevicesPane
         Secret.Clear();
         ImportText.Clear();ImportPanel.Visibility=Visibility.Collapsed;
         Integration.Visibility=Visibility.Collapsed;
-        Inventory.Visibility=Visibility.Visible;
+        Filters.Visibility=Inventory.Visibility=Visibility.Visible;
         _=RefreshNetwork();
     }
     async void Connect(object sender,RoutedEventArgs e)
@@ -157,7 +194,7 @@ partial class DevicesPane
     }
     void StartMap(object sender,RoutedEventArgs e)
     {
-        if(selected==null || busy) return;
+        if(selected==null || selected.Owner!=book || busy) return;
         if(snapshot==null || !snapshot.Switches.Any(s=>s.Available))
         {Notice("No available switches. Enable a per-client access switch in your router integration and refresh.");return;}
         var prior=mappings.GetValueOrDefault(selected.Mac);
@@ -169,7 +206,7 @@ partial class DevicesPane
     }
     void SaveMapping(object sender,RoutedEventArgs e)
     {
-        if(selected==null || Switches.SelectedItem is not AccessSwitch choice){Notice("Select a per-device access switch.");return;}
+        if(selected==null || selected.Owner!=book || Switches.SelectedItem is not AccessSwitch choice){Notice("Select a per-device access switch.");return;}
         if(mappings.Any(pair=>pair.Key!=selected.Mac && pair.Value.Id==choice.Id))
         {Notice("That switch is linked to another device.");return;}
         mappings[selected.Mac]=new(choice.Id,OnAllows.IsChecked==true);
@@ -184,10 +221,13 @@ partial class DevicesPane
     async void ManageDevice(object sender,RoutedEventArgs e)
     {
         if(busy || selected is not Client device || network is not NetworkView original || original.Protect(device.Mac,device.Ip)) return;
-        if(!mappings.TryGetValue(device.Mac,out var binding))
+        if(!CanManage()) return;
+        if(Verified(device) is { } provider)
         {
-            CopyMac(sender,e);OpenRouter(sender,e);return;
+            await SendRule(provider,device,new(InternetRule.Pause,provider.Rules[InternetRule.Pause].Value=="paused"?"allowed":"paused"));
+            return;
         }
+        if(!mappings.TryGetValue(device.Mac,out var binding)) return;
         var access=snapshot?.Switches.FirstOrDefault(s=>s.Id==binding.Id);
         if(link==null || access==null || !access.Available) return;
         bool allow=!binding.IsAllowed(access);
