@@ -19,6 +19,10 @@ partial class DevicesPane : UserControl
     readonly Dictionary<string,DeviceBook> saved=new();
     readonly HashSet<string> unreadable=new();
     RouterLink? link;
+    IRouterClient? routerClient;
+    LanDiscoveryListener? lanDiscovery;
+    SecretVault? vault;
+    readonly HashSet<string> attemptedAutoLink=new(StringComparer.Ordinal);
     RouterSnapshot? snapshot;
     readonly Dictionary<string,SwitchBinding> mappings=new();
     Client? selected;
@@ -31,6 +35,7 @@ partial class DevicesPane : UserControl
     internal Func<List<NetworkView>> Networks=LocalNetwork.Read;
     internal Action<List<NetworkView>>? CheckGateways;
     internal bool AlertsEnabled {get;set;}=true;
+    internal SecretVault? Vault=>vault;
     string Store=>Path.Combine(directory,network!.Key+".json");
     static Visibility VisibleIf(bool active)=>active?Visibility.Visible:Visibility.Collapsed;
     static readonly int[] days=[0,7,30,90,180,365];
@@ -40,6 +45,8 @@ partial class DevicesPane : UserControl
         updating=true;
         InitializeComponent();
         TypeChoice.ItemsSource=Client.TypeChoices;
+        ProviderChoice.ItemsSource=new[]{"Home Assistant","OpenWrt (ubus)","UniFi Network","OPNsense","MikroTik RouterOS"};
+        ProviderChoice.SelectedIndex=0;
         Mode.ItemsSource=new[]{"All statuses","Observed","Seen recently","Not seen recently","Cached only","Unknown","Review","Known","History"};
         EventKind.ItemsSource=new[]{"All events","First seen","Seen again","IP change","Recording gap","Cached entry","Import","Name or trust","Internet access"};
         Retention.ItemsSource=days.Select(d=>d==0?"All time":d+" days").ToArray();
@@ -48,9 +55,10 @@ partial class DevicesPane : UserControl
         ShowList();
     }
 
-    internal void Initialize(string history,Action<string> alert)
+    internal void Initialize(string history,Action<string> alert,SecretVault? secretVault=null)
     {
         directory=Path.GetFullPath(Path.Combine(history,"..","Networks"));
+        vault=secretVault??new SecretVault(history);
         notify=alert;
         SystemEvents.PowerModeChanged+=PowerChanged;
     }
@@ -86,7 +94,7 @@ partial class DevicesPane : UserControl
     void SetBusy(bool state)
     {
         busy=state;
-        Adapters.IsEnabled=ReloadButton.IsEnabled=LinkButton.IsEnabled=Bind.IsEnabled=RuleEditor.IsEnabled=
+        Adapters.IsEnabled=ReloadButton.IsEnabled=ScanButton.IsEnabled=LinkButton.IsEnabled=Bind.IsEnabled=RuleEditor.IsEnabled=
             MapButton.IsEnabled=UnmapButton.IsEnabled=!state;
         Remember.IsEnabled=!state && network is {Key.Length:>0} && !unreadable.Contains(network.Key);
         Alerts.IsEnabled=!state && network!=null;
@@ -97,7 +105,10 @@ partial class DevicesPane : UserControl
     void Disconnect()
     {
         link?.Dispose();
-        link=null;snapshot=null;mappings.Clear();
+        link=null;
+        routerClient?.Dispose();
+        routerClient=null;
+        snapshot=null;mappings.Clear();
         Secret.Clear();Switches.ItemsSource=null;
         ImportText.Clear();ImportPanel.Visibility=Visibility.Collapsed;
         Integration.Visibility=Visibility.Collapsed;
@@ -107,6 +118,8 @@ partial class DevicesPane : UserControl
     {
         stopped=true;
         SystemEvents.PowerModeChanged-=PowerChanged;
+        lanDiscovery?.Dispose();
+        lanDiscovery=null;
         Disconnect();
         Interrupt(DateTimeOffset.Now,"App closed");
     }
@@ -193,18 +206,48 @@ partial class DevicesPane : UserControl
             updating=false;
             MaintainHistory(DateTimeOffset.Now);
             OpenButton.IsEnabled=view!=null;
+            ScanButton.IsEnabled=view!=null;
             string warning=unreadable.Count==0?"":"Some saved device history is unreadable. Those files are preserved.";
             if(view==null)
             {
                 SourceText.Text="No active private IPv4 network. Showing saved history.";
                 Notice(warning);ShowList();return;
             }
-            if(!IsVisible && !AlertsEnabled && !remembered && link==null) return;
+            if(!IsVisible && !AlertsEnabled && !remembered && link==null && routerClient==null) return;
             snapshot=null;
             if(view.Key=="") warning="Router identity unavailable. Saving and router linking are disabled.";
-            if(link!=null)
+            if(view.Key!="" && link==null && routerClient==null && vault!=null && IsVisible && attemptedAutoLink.Add(view.Key))
             {
-                try{snapshot=await link.Read();}
+                try
+                {
+                    if(vault.Get("router:"+view.Key) is string json &&
+                        System.Text.Json.JsonSerializer.Deserialize<RouterCredentials>(json) is { } creds)
+                    {
+                        Server.Text=creds.BaseUrl;
+                        if(creds.Kind==RouterProviderKind.HomeAssistant)
+                        {
+                            link=new RouterLink(creds.BaseUrl,creds.Secret);
+                            routerClient=new HomeAssistantClient(creds.BaseUrl,creds.Secret);
+                        }
+                        else routerClient=RouterClientFactory.Create(creds);
+                        if(vault.Get("switches:"+view.Key) is string mapJson &&
+                            System.Text.Json.JsonSerializer.Deserialize<Dictionary<string,SwitchBinding>>(mapJson) is { } savedMaps)
+                            foreach(var kv in savedMaps) mappings[kv.Key]=kv.Value;
+                    }
+                }
+                catch(Exception ex){Disconnect();warning="Saved router link unavailable. "+ex.Message;}
+            }
+            if(link!=null || routerClient!=null)
+            {
+                try
+                {
+                    if(link!=null)
+                    {
+                        snapshot=await link.Read();
+                        if(routerClient!=null) try{await routerClient.Read();}catch(Exception){}
+                    }
+                    else if(routerClient!=null) snapshot=await routerClient.Read();
+                }
                 catch(Exception ex){warning="Router link unavailable. "+ex.Message;}
                 if(stopped || suspended) return;
             }
@@ -227,6 +270,7 @@ partial class DevicesPane : UserControl
             Disconnect();
             network=null;book=new();remembered=false;
             OpenButton.IsEnabled=false;
+            ScanButton.IsEnabled=false;
             SourceText.Text="Device list unavailable.";
             Notice(ex.Message);
             ShowList();
@@ -325,7 +369,9 @@ partial class DevicesPane : UserControl
         var last=client.LastConfirmed?.ToLocalTime().ToString("g")??"Unknown";
         var source=client.NameSource==""?"":$" ({client.NameSource})";
         Info.Text=$"Detected name   {client.Detected}{source}\nType   {client.DeviceType}\nManufacturer / model   {client.HardwareInfo}\n"+
-            $"Status   {client.Connection} · {client.Evidence}\nIP   {client.Ip}\nNetwork   {client.Network}\n"+
+            $"Status   {client.Connection} · {client.Evidence}\nIP   {client.Ip}"+
+            (client.Ipv6==""?"":$"\nIPv6   {client.Ipv6}")+
+            $"\nNetwork   {client.Network}\n"+
             $"First seen   {first}\nLast seen   {last}"+(client.FirstConfirmed!=client.First?$"\nFirst recorded   {client.First.ToLocalTime():g}":"");
         Timeline.ItemsSource=client.Owner.History(client).ToArray();
         ShowAccess(client);

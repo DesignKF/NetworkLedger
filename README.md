@@ -10,18 +10,18 @@ Network Ledger shows which Windows apps are using your connection, how much data
 
 Both editions include the .NET 10 desktop runtime. Choose the **MSI** for a Start menu shortcut and Windows Installer support. Choose the **portable ZIP** to run without installing. Extract the complete ZIP before launching `NetworkLedger.exe`.
 
-Windows requests administrator access for network events and firewall rules. Version 3.3.0 is unsigned. Compare the SHA-256 of your download with the checksum on the release page. Closing the main window keeps the app in the tray. Use **Settings → Quit Network Ledger** before switching versions.
+Windows requests administrator access for network events and firewall rules. Version 3.4.0 is unsigned. Compare the SHA-256 of your download with the checksum on the release page. Closing the main window keeps the app in the tray. Use **Settings → Quit Network Ledger** before switching versions.
 
 ## Features
 
-- Resize panels or detach them into independent windows. Choose light, dark or system mode and customize the accent, chart colors and surface tint.
-- Open the bell or press Ctrl+8 to review up to 200 notifications from the current session. Choose **Notification settings** to adjust alerts.
-- Review app totals, network usage history and recent TCP and UDP traffic. Save searches and export filtered data as CSV.
-- Set speed limits, weighted shares, time schedules, quotas and directional blocks. Short connections and shared ports can escape shaping.
-- Receive a first-use notice once per executable path and Windows network profile. Review possible RDP, gateway changes and traffic spikes. Threat lists and offline country data are optional downloads.
-- Find and name devices across saved networks. Filter the timeline, review recording gaps and export activity. Windows sees only some devices. Per-device internet controls require a compatible provider.
-- Right-click a connection to open its file location, search by filename or upload the executable to VirusTotal. Uploads require an API key and may share files with others.
-- Review Windows firewall decisions. Optional remote sessions use Windows account permissions and pinned TLS.
+- **Flexible dashboard & floating tools**: Resize or detach cards/charts with persisted layout bounds, toggle a floating **Mini speed bar**, switch display units (binary bytes, decimal bytes, bit/s), use **Log scale**, view **1m / 5m / 15m / 1h / 24h** intervals with an **app overlay**, and customize Fluent themes/backdrops.
+- **History & flexible data budgets**: Inspect daily, monthly, or lazy-loaded hourly usage filtered by network adapter; configure billing-cycle reset days (1–28), 75%/90%/100% milestones, daily/weekly/metered adapter limits, automatic retention pruning, and ZIP backup export/import.
+- **Real-time connections & deep inspection**: Trace live DNS queries via ETW (`Microsoft-Windows-DNS-Client`), sort rich connection columns, view active listening ports and close TCP sockets, inspect Authenticode signatures, SHA-256 hashes, command lines, parent processes, VirusTotal hash/IP lookups, and rDNS/RDAP endpoint registration.
+- **Multi-rule traffic shaping**: Create multiple independent rules per app with pause/resume toggles, Mon–Sun schedules, Day/Week/Month quotas with progress bars & resets, network-profile scopes, and Kbps / KiB/s / MiB/s rate units.
+- **Granular Firewall**: Add program rules scoped by direction and Windows Firewall profile (`Domain`/`Private`/`Public`), persistent IP/CIDR/port endpoint blocks, interactive signature-aware prompts for new connections (including optional Public-network lockdown), and an on-demand Windows Firewall audit viewer.
+- **Router & LAN device discovery**: Connect **Home Assistant**, **OpenWrt** (`ubus`), **UniFi**, **OPNsense**, or **MikroTik RouterOS** with DPAPI-encrypted credentials; scan the active subnet via ARP, listen passively for mDNS/SSDP/NetBIOS hints, monitor gateway/internet health on demand (ping latency, jitter, loss, outages), and run Ping, Wake-on-LAN, Web UI, or Forget actions.
+- **Actionable notifications & allowlists**: Filter/search the inbox, persist alerts across restarts, configure quiet hours, snooze popups, export CSV, customize watched ports & custom IOC/HTTPS threat feeds, schedule threat/GeoIP updates, and inspect or mute alerts inline.
+- **Remote management, CLI & Windows Service**: Inspect remote **Apps, Connections, Alerts, and Firewall** tabs over pinned TLS named pipes with vault-saved hosts, run `--cli` reports (`--json`), or install the headless `--service` Windows collector (`NetworkLedgerCollector`).
 
 ![Theme editor with a custom purple accent and automatic checks turned off](screenshots/theme.png)
 
@@ -29,11 +29,14 @@ Windows requests administrator access for network events and firewall rules. Ver
 
 ![Notification center with sample events](screenshots/notifications.png)
 
-## Updates and storage
+## Updates, storage, and headless modes
 
 Starting with 3.1, **Settings → Updates** checks GitHub weekly by default. Change the interval or disable automatic checks. Downloads require confirmation. **Revert to previous version** selects the previous stable package for your edition. If the app cannot start, choose an older version from [Releases](https://github.com/DesignKF/NetworkLedger/releases).
 
-Both editions use `%LOCALAPPDATA%\NetworkLedger` for settings and history. Endpoint history and remote access are off by default. Back up this folder before a downgrade. Older versions can have different settings. Remove persistent firewall blocks and disable sign-in startup before uninstalling.
+Both editions use `%LOCALAPPDATA%\NetworkLedger` for settings, DPAPI-encrypted credentials (`vault.json`), and history. Endpoint history and remote access are off by default. Use **Settings → Local history & backup** to export or restore settings and history archives before switching versions. Remove persistent firewall blocks and disable sign-in startup or the optional Windows Service before uninstalling.
+
+- **CLI mode**: `NetworkLedger.exe --cli summary|history|rules|devices [--period 30d] [--scope external] [--json]` (or live remote pipe queries `status|snapshot|connections|alerts|firewall --host . --pin <sha256>`).
+- **Windows Service**: Place the folder in `C:\Program Files\Network Ledger` and install/start the headless `NetworkLedgerCollector` service from **Settings → Monitoring**.
 
 ## Build and test
 

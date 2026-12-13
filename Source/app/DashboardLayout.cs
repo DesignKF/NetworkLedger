@@ -21,6 +21,19 @@ sealed class ViewPreferences
     public List<string> Searches {get;set;}=new();
     public double[] Widths {get;set;}=[1,1,1,1,1,1];
     public double[] Heights {get;set;}=[1,2.4,3.2];
+    public int Units {get;set;}
+    public bool LogScale {get;set;}
+    public bool RestoreWidgets {get;set;}
+    public Dictionary<int,double[]> WidgetBounds {get;set;}=new();
+    public bool MiniBarOpen {get;set;}
+    public double[] MiniBarPos {get;set;}=[];
+    public bool HealthEnabled {get;set;}
+    public string HealthTarget {get;set;}="1.1.1.1";
+    public int HistoryRetentionDays {get;set;}
+    public int ThreatUpdateDays {get;set;}=7;
+    public DateTimeOffset? LastThreatUpdate {get;set;}
+    public int CountryUpdateDays {get;set;}=30;
+    public DateTimeOffset? LastCountryUpdate {get;set;}
 }
 
 partial class Dashboard
@@ -32,6 +45,7 @@ partial class Dashboard
     Border[] tiles=[];
     static readonly string[] titles=["Total usage","Downloaded","Uploaded","Apps used","Live traffic","Top applications"];
     readonly Dictionary<int,(Window Window,Action<Traffic,List<Entry>> Update)> widgets=new();
+    MiniSpeedBar? miniBar;
     bool Docked(int i)=>!widgets.ContainsKey(i);
     void InitializeView()
     {
@@ -44,12 +58,22 @@ partial class Dashboard
                     !Appearance.Valid(saved.Accent) || saved.Download!=null && !Appearance.Valid(saved.Download) ||
                     saved.Upload!=null && !Appearance.Valid(saved.Upload) || saved.Tint is <0 or >25 ||
                     saved.CheckDays is not (0 or 1 or 7 or 14 or 30) ||
+                    saved.Units is <0 or >2 ||
+                    saved.ThreatUpdateDays is not (0 or 1 or 7 or 30) ||
+                    saved.CountryUpdateDays is not (0 or 7 or 30) ||
+                    saved.HistoryRetentionDays is not (0 or 30 or 90 or 180 or 365) ||
                     saved.Widths.Concat(saved.Heights).Any(n=>!double.IsFinite(n)||n<=0||n>100000))
                     throw new InvalidDataException("Invalid dashboard settings.");
+                saved.WidgetBounds??=new();
+                saved.MiniBarPos??=[];
+                if(!HealthRunner.ValidTarget(saved.HealthTarget)) saved.HealthTarget="1.1.1.1";
                 view=saved;
             }
         }
         catch(Exception e){invalidView=true;viewError="Check view.json. "+e.Message;}
+        Usage.Units=(UnitMode)view.Units;
+        Graph.LogScale=view.LogScale;
+        LogScaleCheck.IsChecked=view.LogScale;
         InitializeColors();
         ApplyTheme();
         foreach(var name in new[]{"All traffic","Internet","Local"})
@@ -87,6 +111,12 @@ partial class Dashboard
             Cards.Children.Add(bar);
         }
     }
+    void ScheduleSaveView()
+    {
+        if(invalidView) return;
+        tintSave.Stop();
+        tintSave.Start();
+    }
     void SaveView()
     {
         tintSave.Stop();
@@ -100,16 +130,67 @@ partial class Dashboard
         }
         catch(Exception e){viewError="Could not save dashboard settings. "+e.Message;}
     }
+    internal void RestoreFloatingTools()
+    {
+        if(view.RestoreWidgets && view.WidgetBounds.Count>0)
+        {
+            foreach(var (index,bounds) in view.WidgetBounds.ToArray())
+            {
+                if(index is >=0 and <=5 && bounds is {Length:4})
+                    Detach(index,w=>ApplyBounds(w,bounds));
+            }
+        }
+        if(view.MiniBarOpen) OpenMiniSpeedBar(false);
+    }
+    static void ApplyBounds(Window w,double[] b)
+    {
+        if(b.Any(v=>!double.IsFinite(v)) || b[2]<150 || b[3]<100) return;
+        double minX=SystemParameters.VirtualScreenLeft;
+        double minY=SystemParameters.VirtualScreenTop;
+        double maxX=minX+Math.Max(200,SystemParameters.VirtualScreenWidth-100);
+        double maxY=minY+Math.Max(150,SystemParameters.VirtualScreenHeight-60);
+        w.WindowStartupLocation=WindowStartupLocation.Manual;
+        w.Left=Math.Clamp(b[0],minX,maxX);
+        w.Top=Math.Clamp(b[1],minY,maxY);
+        w.Width=Math.Min(b[2],SystemParameters.VirtualScreenWidth);
+        w.Height=Math.Min(b[3],SystemParameters.VirtualScreenHeight);
+    }
+    void OpenMiniSpeedBar(bool save=true)
+    {
+        if(miniBar!=null){miniBar.Activate();return;}
+        miniBar=new MiniSpeedBar(
+            ()=>Dispatcher.BeginInvoke(Reveal),
+            pos=>{view.MiniBarPos=[pos.Left,pos.Top];ScheduleSaveView();},
+            ()=>{view.MiniBarOpen=false;SaveView();});
+        if(view.MiniBarPos is {Length:2} p && double.IsFinite(p[0]) && double.IsFinite(p[1]))
+        {
+            double minX=SystemParameters.VirtualScreenLeft;
+            double minY=SystemParameters.VirtualScreenTop;
+            double maxX=minX+Math.Max(200,SystemParameters.VirtualScreenWidth-100);
+            double maxY=minY+Math.Max(150,SystemParameters.VirtualScreenHeight-50);
+            miniBar.WindowStartupLocation=WindowStartupLocation.Manual;
+            miniBar.Left=Math.Clamp(p[0],minX,maxX);
+            miniBar.Top=Math.Clamp(p[1],minY,maxY);
+        }
+        miniBar.Closed+=(_,_)=>miniBar=null;
+        miniBar.Show();
+        if(save){view.MiniBarOpen=true;SaveView();}
+    }
+    void ToggleMiniSpeedBar()
+    {
+        if(miniBar!=null){view.MiniBarOpen=false;SaveView();miniBar.Close();}
+        else OpenMiniSpeedBar();
+    }
+    internal static void StylePill(Button button,bool active)
+    {
+        button.SetResourceReference(BackgroundProperty,active?"NavSelected":"PanelFill");
+        button.SetResourceReference(ForegroundProperty,active?"Accent":"Ink");
+        button.SetResourceReference(BorderBrushProperty,active?"Accent":"CardEdge");
+        button.FontWeight=active?FontWeights.SemiBold:FontWeights.Normal;
+    }
     void UpdateScopeButtons()
     {
-        for(int i=0;i<3;i++)
-        {
-            var button=(Button)Scopes.Children[i];
-            button.SetResourceReference(BackgroundProperty,i==view.Scope?"NavSelected":"PanelFill");
-            button.SetResourceReference(ForegroundProperty,i==view.Scope?"Accent":"Ink");
-            button.SetResourceReference(BorderBrushProperty,i==view.Scope?"Accent":"CardEdge");
-            button.FontWeight=i==view.Scope?FontWeights.SemiBold:FontWeights.Normal;
-        }
+        for(int i=0;i<3;i++) StylePill((Button)Scopes.Children[i],i==view.Scope);
     }
     void SelectTheme(object sender,SelectionChangedEventArgs e)
     {
@@ -139,7 +220,10 @@ partial class Dashboard
         if(!ready) return;
         UpdateBackdrop();Graph.InvalidateVisual();
         foreach(var item in widgets.Values) Appearance.Backdrop(item.Window,2);
+        if(miniBar!=null) Appearance.Backdrop(miniBar,2);
         FlowGraph.InvalidateVisual();
+        UpdateFirewallPills();
+        UpdateFlowPills();
         foreach(var row in rows) row.ThemeChanged();
     }
     void ShowPanels()
@@ -222,12 +306,15 @@ partial class Dashboard
         }
         Option("Stack chart and apps",()=>view.Columns=false,!view.Columns);
         Option("Side by side",()=>view.Columns=true,view.Columns);
+        Option("Mini speed bar",ToggleMiniSpeedBar,miniBar!=null);
+        Option("Restore detached widgets on launch",()=>view.RestoreWidgets=!view.RestoreWidgets,view.RestoreWidgets);
         foreach(var (i,item) in widgets) Option("Dock "+titles[i],item.Window.Close);
         Option("Reset dashboard",()=>
         {
             foreach(var widget in widgets.Values.ToArray()) widget.Window.Close();
             var defaults=new ViewPreferences();
             view.Widths=defaults.Widths;view.Heights=defaults.Heights;view.Columns=false;
+            view.WidgetBounds.Clear();
         });
         menu.IsOpen=true;
     }
@@ -259,8 +346,10 @@ partial class Dashboard
             panel.Children.Add(graph);
             render=(_,_)=>{
                 var speed=meter.Latest?.Rate(Scope)??default;
-                label.Text+=$"   ↓ {Usage.Size(speed.Down)}/s   ↑ {Usage.Size(speed.Up)}/s";
-                graph.Live(meter.Samples,Scope,liveIndex switch{1=>300,2=>900,_=>60},lastTick,false);
+                label.Text+=$"   ↓ {Usage.Rate(speed.Down)}   ↑ {Usage.Rate(speed.Up)}";
+                graph.LogScale=view.LogScale;
+                int span=LiveSpanSeconds(liveIndex);
+                graph.Live(meter.SamplesFor(span),Scope,span,lastTick,false,meter.OverlaySamples,meter.OverlayApp is { } ov?Usage.FileName(ov):null);
             };
         }
         else
@@ -270,13 +359,23 @@ partial class Dashboard
                 grid.Columns.Add(new DataGridTextColumn{Header=key=="Speed"?"Live rate":key,Binding=new System.Windows.Data.Binding(key),
                     Width=key=="Name"?new DataGridLength(1,DataGridLengthUnitType.Star):new DataGridLength(102)});
             panel.Children.Add(grid);
-            render=(_,list)=>grid.ItemsSource=list.OrderByDescending(x=>x.Bytes.Total).Select(x=>new{x.Name,Total=Usage.Size(x.Bytes.Total),Speed=Usage.Size(x.Rate.Total)+"/s"}).ToList();
+            render=(_,list)=>grid.ItemsSource=list.OrderByDescending(x=>x.Bytes.Total).Select(x=>new{x.Name,Total=Usage.Size(x.Bytes.Total),Speed=Usage.Rate(x.Rate.Total)}).ToList();
         }
         widgets[index]=(win,(t,list)=>{label.Text=(string)((Button)Scopes.Children[(int)Scope]).Content;render(t,list);});
+        void SaveWidgetBounds()
+        {
+            if(closed || !view.RestoreWidgets || win.WindowState!=WindowState.Normal) return;
+            view.WidgetBounds[index]=[win.Left,win.Top,win.Width,win.Height];
+            ScheduleSaveView();
+        }
         win.SourceInitialized+=(_,_)=>Appearance.Backdrop(win,2);
-        win.Closed+=(_,_)=>{widgets.Remove(index);if(!closed){ArrangeBoard();Refresh();}};
+        win.LocationChanged+=(_,_)=>SaveWidgetBounds();
+        win.SizeChanged+=(_,_)=>SaveWidgetBounds();
+        win.Closed+=(_,_)=>{widgets.Remove(index);if(!closed){view.WidgetBounds.Remove(index);SaveView();ArrangeBoard();Refresh();}};
         prepare?.Invoke(win);
-        win.Show();ArrangeBoard();Refresh();return win;
+        win.Show();
+        if(view.RestoreWidgets) SaveWidgetBounds();
+        ArrangeBoard();Refresh();return win;
     }
     void UpdateWidgets()
     {

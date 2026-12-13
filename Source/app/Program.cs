@@ -13,6 +13,16 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args.Contains("--service",StringComparer.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode=CollectorService.Run(args);
+            return;
+        }
+        if (args.Contains("--cli",StringComparer.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode=CliMode.Run(args);
+            return;
+        }
         using var mutex = new Mutex(true,@"Local\NetworkLedger.Instance",out bool first);
         if (!first)
         {

@@ -1,0 +1,20 @@
+<Window x:Class="NetworkLedger.ConnectionPromptDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="New connection detected" ShowInTaskbar="False"
+ Width="540" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
+ Background="{DynamicResource BaseFill}" Foreground="{DynamicResource Ink}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
+ KeyboardNavigation.TabNavigation="Cycle" FocusManager.FocusedElement="{Binding ElementName=AllowBtn}">
+ <StackPanel Margin="22">
+  <TextBlock x:Name="Headline" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap"/>
+  <TextBlock x:Name="Subline" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,12"/>
+  <TextBox x:Name="PathBox" IsReadOnly="True" TextWrapping="Wrap" Padding="8" MaxHeight="72" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10"/>
+  <TextBlock x:Name="MetaText" TextWrapping="Wrap" Margin="0,0,0,14"/>
+  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="13" Margin="0,0,0,18"
+   Text="Initial packets may already have passed before this prompt appeared. Firewall blocks take effect immediately for new traffic."/>
+  <WrapPanel HorizontalAlignment="Right">
+   <Button x:Name="MuteBtn" Content="Mute alerts for app" Click="MuteClick" Margin="0,0,8,4"/>
+   <Button x:Name="BlockPublicBtn" Content="Block on Public only" Click="BlockPublicClick" Margin="0,0,8,4"/>
+   <Button x:Name="BlockBtn" Content="Block app" Click="BlockClick" Margin="0,0,8,4"/>
+   <Button x:Name="AllowBtn" Content="Allow" IsDefault="True" IsCancel="True" Click="AllowClick" Margin="0,0,0,4" Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}"/>
+  </WrapPanel>
+ </StackPanel>
+</Window>

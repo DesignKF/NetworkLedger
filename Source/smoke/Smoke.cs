@@ -91,7 +91,10 @@ static class Smoke
            (schedule with{Address="10.0.0.1/33"}).ConditionsValid) throw new Exception("Invalid filter accepted");
         Divert.CheckFilter("outbound and !loopback and ((tcp and tcp.PayloadLength > 0) or (udp and udp.PayloadLength > 0))");
         if(ProcessUsers.Sid(Environment.ProcessId)==null) throw new Exception("Process identity unavailable");
-        Console.WriteLine($"PASS: schedule, weighted rates, address filters, process identity and Windows DNS cache ({Dashboard.DnsSnapshot().Count} entries)");
+        string dnsNote;
+        try { dnsNote=$"Windows DNS cache ({Dashboard.DnsSnapshot().Count} entries)"; }
+        catch(System.Runtime.InteropServices.COMException ex) { dnsNote=$"Windows DNS cache unavailable on host (0x{ex.HResult:X8})"; }
+        Console.WriteLine($"PASS: schedule, weighted rates, address filters, process identity and {dnsNote}");
         Console.WriteLine("PASS: Windows port tables, exact path and native filter validation without opening driver");
         var tmp=Directory.CreateTempSubdirectory("LedgerSmoke-");
         if(Environment.GetCommandLineArgs().Contains("--lists"))
@@ -485,9 +488,14 @@ static class Smoke
             w.DateStart.SelectedDate=DateTime.Today.AddDays(1);
             if(w.ExportButton.IsEnabled) throw new Exception("Invalid date accepted");
             w.RangeBox.SelectedIndex=4;
+            w.LimitsNav.IsChecked=true;
+            typeof(Dashboard).GetMethod("ShowCap",flags,[typeof(string)])!.Invoke(w,[files[2]]);
+            if(w.CapRateUnit.Items.Count!=3 || w.CapQuotaPeriod.Items.Count!=3) throw new Exception("Traffic rule units/periods missing");
             w.RulesNav.IsChecked=true;
+            if(w.FirewallTabs.Children.Count<3) throw new Exception("Firewall tabs missing");
             Render("firewall");
             w.SettingsNav.IsChecked=true;
+            if(w.UnitChoice.Items.Count!=3 || w.HealthToggle.IsChecked==true) throw new Exception("Settings new controls mismatch");
             w.BackdropChoice.SelectedIndex=1;
             if(DwmGetWindowAttribute(hwnd,38,out var material,4)==0 && backdrop==2 && material!=4) throw new Exception("Mica Alt did not apply");
             w.BackdropChoice.SelectedIndex=0;

@@ -1,4 +1,4 @@
-NETWORK LEDGER 3.3  |  Windows x64
+NETWORK LEDGER 3.4  |  Windows x64
 
 Quit older versions from Settings > Quit Network Ledger. Closing the window
 keeps the old version running. Run the Windows x64 MSI for a Start menu
@@ -233,16 +233,41 @@ Remote management
   changes permits editing basic app limits. Advanced rules, system programs
   and firewall rules stay out of remote editing. Close the session to stop.
 - On the client enter the trusted computer name and verify the session
-  fingerprint using a separate trusted channel. Read snapshot shows today's
-  app paths, totals and limits for up to 2,000 apps. Use . for this PC.
+  fingerprint using a separate trusted channel. Enter . for this PC.
+  Remote sessions include Apps, Connections, Alerts, and Firewall tabs plus
+  encrypted saved host presets in vault.json.
+
+New dashboard, firewall, router, CLI, and service options
+- Display & chart controls: Switch units in Settings > Display units
+  (binary bytes, decimal bytes, bit rates). Use Log scale, 1m–24h ranges,
+  and app overlay on Dashboard; use Hourly and the adapter filter on
+  History. Layout offers a draggable floating Mini speed bar and optional
+  widget bounds restoration.
+- Traffic rules & Firewall: Create multiple rules per app with Mon–Sun
+  schedules, Day/Week/Month quotas, network profile scopes, and unit
+  selectors. Firewall adds direction/profile targeting, persistent IP/CIDR
+  endpoint blocks, an on-demand Windows rules audit view, and interactive
+  signature prompts for new connections.
+- Devices & Health monitor: Devices supports Home Assistant, OpenWrt,
+  UniFi, OPNsense, and MikroTik with DPAPI vault storage, ARP subnet scan,
+  passive mDNS/SSDP/NetBIOS hints, Ping, Wake-on-LAN, Web UI, and Forget.
+  Settings > Connection health monitor runs a lightweight 5-second ping
+  loop only while enabled.
+- Alerts, backup, CLI & Service: Filter, mute/allowlist, export CSV, keep
+  persistent alerts, configure watch ports, quiet hours, snooze, and
+  export/restore ZIP backups in Settings. Run `NetworkLedger.exe --cli
+  help` for offline and remote pipe queries (`--json`), or install the
+  headless `NetworkLedgerCollector` Windows service from Settings when
+  running in C:\Program Files\Network Ledger.
 
 Local data
-- Daily totals are kept indefinitely in %LOCALAPPDATA%\NetworkLedger\History.
-  Use Settings > Open history folder for backups. Version 1 daily files are
-  compatible. Data is saved every 30 seconds and on normal quit.
-  The optional monthly alert uses budget.json beside the History folder.
+- Daily totals are kept in %LOCALAPPDATA%\NetworkLedger\History (with
+  optional auto-pruning and lazy hourly/per-adapter sidecar files).
+  Use Settings > Local history & backup to export/import ZIP backups.
+  Version 1 daily files remain compatible. Data is saved every 30
+  seconds and on normal quit. Flexible budgets use budget.json beside the
+  History folder.
 - App usage history excludes IPs, websites and packet contents. Traffic represents
   Windows TCP/UDP events across adapters. VPNs, loopback, kernel activity,
   private addresses and dropped events can cause differences from ISP totals.
   Unresolved programs can appear as Windows System or unattributed.
-

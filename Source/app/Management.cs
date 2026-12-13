@@ -12,12 +12,24 @@ namespace NetworkLedger;
 
 sealed record RemoteApp(string Path,long Down,long Up,int Download,int Upload,bool Editable)
 {
-    public string Name=>System.IO.Path.GetFileName(Path);
+    public string Name=>Usage.FileName(Path);
     public string Traffic=>Usage.Size(Down+Up);
     public string Rates=>Cap.Format(Download)+" / "+Cap.Format(Upload);
 }
+sealed record RemoteStatus(string Machine,bool Recording,bool FirewallAvailable,long DownBps,long UpBps,int ActiveApps,int ActiveRules,int AlertCount);
+sealed record RemoteFlow(string Name,string App,string Endpoint,string Host,string Protocol,long Received,long Sent,long RateBytes,DateTimeOffset Last)
+{
+    public string Traffic=>Usage.Size(Received+Sent);
+    public string Speed=>Usage.Rate(RateBytes);
+}
+sealed record RemoteAlert(DateTimeOffset Time,AlertKind Kind,string Title,string Detail,string Path)
+{
+    public string When=>Time.ToLocalTime().ToString("MMM d, HH:mm:ss");
+}
+sealed record RemoteRule(string Name,string Direction,string Action,bool Enabled,string Detail);
 sealed record Request(string Action,string? Path=null,int Download=0,int Upload=0);
-sealed record Reply(RemoteApp[] Apps,bool Manage=false,string? Error=null);
+sealed record Reply(RemoteApp[] Apps,bool Manage=false,string? Error=null,
+    RemoteStatus? Status=null,RemoteFlow[]? Flows=null,RemoteAlert[]? Alerts=null,RemoteRule[]? FirewallRules=null);
 
 // A single Windows-account ACL controls access. Clients pin the temporary TLS
 // certificate independently, including for local third-party integrations.
@@ -80,7 +92,7 @@ sealed class Management : IDisposable
                 var request=await Read<Request>(secure,8192,timeout.Token);
                 token.ThrowIfCancellationRequested();
                 var response=handle(request);
-                status(response.Error??(request.Action=="rates"?"Updated app rates":"Read usage snapshot"));
+                status(response.Error??(request.Action=="rates"?"Updated app rates":"Served "+request.Action));
                 await Write(secure,response,timeout.Token);
                 // Disconnect discards unread pipe data. Let the one-request client
                 // finish reading and close, bounded by the existing session timeout.

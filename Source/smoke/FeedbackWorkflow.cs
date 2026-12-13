@@ -118,7 +118,10 @@ static class FeedbackWorkflow
             menu.IsOpen=true;
             Pump();
             var actions=menu.Items.OfType<MenuItem>().ToArray();
-            Check(row.IsSelected && actions.Length==3 && actions.All(a=>a.IsEnabled==enabled),"menu targets selected flow, available="+enabled);
+            Check(row.IsSelected && actions.Length==11 &&
+                actions[0].IsEnabled==enabled && actions[9].IsEnabled==enabled && actions[10].IsEnabled==enabled &&
+                actions[1].IsEnabled && actions[2].IsEnabled,
+                "menu targets selected flow, available="+enabled);
             menu.IsOpen=false;
             return actions.Last();
         }

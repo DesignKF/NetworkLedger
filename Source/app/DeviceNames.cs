@@ -68,13 +68,21 @@ partial class DevicesPane
         try
         {
             var hints=await Task.Run(ReadHints);
+            var lan=lanDiscovery?.Snapshot();
             if(stopped || suspended || book!=target || network?.Key!=view.Key) return;
             foreach(var (client,ip) in candidates)
             {
                 if(!client.Recent || client.Ip!=ip) continue;
                 var hint=hints.GetValueOrDefault(ip);
+                if(hint==null && lan!=null && lan.TryGetValue(ip,out var lHint) && lHint.Hostname!="")
+                    hint=new(lHint.Hostname,lHint.Source);
                 client.WindowsHint=hint?.Name??"";
                 client.HintSource=hint?.Source??"";
+                if(lan!=null && lan.TryGetValue(ip,out var extra))
+                {
+                    if(extra.Model!="" && client.Model=="") client.Model=extra.Model;
+                    if(extra.DeviceType!="" && client.ReportedType=="") client.ReportedType=extra.DeviceType;
+                }
             }
             if(IsVisible) ShowList();
         }
@@ -84,8 +92,14 @@ partial class DevicesPane
 
     static async Task<string> Lookup(string ip)
     {
-        var result=await Dns.GetHostEntryAsync(IPAddress.Parse(ip)).WaitAsync(TimeSpan.FromSeconds(5));
-        return result.AddressList.Any(a=>a.ToString()==ip)?Client.CleanName(result.HostName):"";
+        try
+        {
+            var result=await Dns.GetHostEntryAsync(IPAddress.Parse(ip)).WaitAsync(TimeSpan.FromSeconds(5));
+            var name=result.AddressList.Any(a=>a.ToString()==ip)?Client.CleanName(result.HostName):"";
+            if(name!="") return name;
+        }
+        catch(Exception) { }
+        return await LanDiscovery.QueryNetBiosAsync(ip,CancellationToken.None);
     }
 
     async void LookupClick(object sender,RoutedEventArgs e)

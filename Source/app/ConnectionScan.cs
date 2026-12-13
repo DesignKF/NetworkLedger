@@ -38,7 +38,7 @@ partial class Dashboard
             scanReport=null;
             ReportButton.Visibility=Visibility.Collapsed;
             ScanPanel.Visibility=Visibility.Visible;
-            string file=Path.GetFileName(path);
+            string file=Usage.FileName(path);
             ScanMessage($"Uploading {file} to VirusTotal…");
             try
             {

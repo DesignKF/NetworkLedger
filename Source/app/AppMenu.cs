@@ -50,12 +50,22 @@ partial class Dashboard
         // Capture the clicked record before live refresh recycles the row.
         string path=flow.Key.App;
         bool named=Usage.LooksLikeExe(path);
-        string name=named?Path.GetFileName(path):path.StartsWith("[Path unavailable] ",StringComparison.Ordinal)?
-            Path.GetFileName(path["[Path unavailable] ".Length..]):"";
+        string name=named?Usage.FileName(path):path.StartsWith("[Path unavailable] ",StringComparison.Ordinal)?
+            Usage.FileName(path["[Path unavailable] ".Length..]):"";
         bool exists=named && File.Exists(path);
+        bool hasIp=System.Net.IPAddress.TryParse(flow.Key.Ip,out _);
         MenuAction(menu,"Open file location",exists,()=>ShowInExplorer(path),path);
+        MenuAction(menu,"Copy remote IP",hasIp,()=>Clipboard.SetText(flow.Key.Ip),flow.Key.Ip);
+        MenuAction(menu,"Copy endpoint",hasIp,()=>Clipboard.SetText(flow.Endpoint),flow.Endpoint);
+        MenuAction(menu,"Reverse DNS & ASN lookup",hasIp && !flow.Local,()=>LookupEndpointFlow(flow),"Query reverse DNS and RDAP registration for "+flow.Key.Ip);
+        MenuAction(menu,"Block remote IP in Firewall",hasIp && !flow.Local && Available,()=>BlockEndpointIp(flow.Key.Ip,flow.Name),"Add a persistent Windows Firewall block for "+flow.Key.Ip);
+        MenuAction(menu,"Terminate TCP connection",flow.Key.Tcp && hasIp,()=>TerminateFlow(flow),"Close active IPv4 TCP socket "+flow.Endpoint);
+        MenuAction(menu,"End process",exists && flow.Key.Pid>4 && !Firewall.IsProtected(path),()=>EndFlowProcess(flow),"Terminate PID "+flow.Key.Pid);
+        menu.Items.Add(new Separator());
         MenuAction(menu,"Search online",!string.IsNullOrWhiteSpace(name),
             ()=>Browse("https://www.google.com/search?q="+Uri.EscapeDataString(name)),"Search Google for "+name);
+        MenuAction(menu,"Check IP on VirusTotal",hasIp && !flow.Local,()=>Browse(VirusTotal.IpReportUrl(flow.Key.Ip)),"Open VirusTotal report for "+flow.Key.Ip);
+        MenuAction(menu,"Check file hash on VirusTotal",exists,()=>CheckReport(path),"Look up the SHA-256 hash without uploading the file");
         MenuAction(menu,"Scan with VirusTotal",exists && scan==null,()=>ScanConnection(path),
             "Upload "+path+" to VirusTotal for scanning. Files may be shared.");
     }
@@ -71,7 +81,7 @@ partial class Dashboard
         bool named=Usage.LooksLikeExe(path);
         bool exists=named && File.Exists(path);
         const string unavailable="[Path unavailable] ";
-        string name=app.Name.StartsWith(unavailable,StringComparison.Ordinal)?Path.GetFileName(app.Name[unavailable.Length..]):app.Name;
+        string name=app.Name.StartsWith(unavailable,StringComparison.Ordinal)?Usage.FileName(app.Name[unavailable.Length..]):app.Name;
         void Add(string label,bool enabled,Action action,string? tip=null)=>MenuAction(menu,label,enabled,action,tip);
         Add("Open file location",exists,()=>ShowInExplorer(path),path);
         Add("Copy file path",named,()=>Clipboard.SetText(path),path);

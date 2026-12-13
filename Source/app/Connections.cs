@@ -9,12 +9,26 @@ readonly record struct FlowKey(string App,int Pid,string Ip,int Port,int LocalPo
 sealed record Flow(FlowKey Key,DateTimeOffset Start,DateTimeOffset Last,bool Outgoing,long Sent,long Received,bool Local)
 {
     [JsonIgnore] public bool Individual=>true;
-    [JsonIgnore] public string Name=>Usage.LooksLikeExe(Key.App)?Path.GetFileName(Key.App):Key.App;
+    [JsonIgnore] public string Name=>Usage.LooksLikeExe(Key.App)?Usage.FileName(Key.App):Key.App;
     [JsonIgnore] public string Protocol=>(Key.Tcp?"TCP":"UDP")+(Outgoing?" ↑":" ↓");
     [JsonIgnore] public string When=>Last.ToLocalTime().ToString("MMM d HH:mm:ss");
     [JsonIgnore] public string Total=>Usage.Size(Sent+Received);
+    [JsonIgnore] public string Down=>Usage.Size(Received);
+    [JsonIgnore] public string Up=>Usage.Size(Sent);
+    [JsonIgnore] public long TotalBytes=>Sent+Received;
+    [JsonIgnore] public int Pid=>Key.Pid;
     [JsonIgnore] public string Network=>Local?"Local":"Internet";
     [JsonIgnore] public string Endpoint=>Key.Ip.Contains(':')?$"[{Key.Ip}]:{Key.Port}":$"{Key.Ip}:{Key.Port}";
+    [JsonIgnore] public string Host {get;set;}="";
+    [JsonIgnore] public string Country {get;set;}="";
+    [JsonIgnore] public long RateBytes {get;set;}
+    [JsonIgnore] public string Rate=>Usage.Rate(RateBytes);
+    [JsonIgnore] public uint AddressOrder=>IPAddress.TryParse(Key.Ip,out var ip) && ip.GetAddressBytes() is {Length:4} bytes?
+        System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes):0;
+
+    public bool Equals(Flow? other) => other is not null && Key==other.Key && Start==other.Start &&
+        Last==other.Last && Outgoing==other.Outgoing && Sent==other.Sent && Received==other.Received && Local==other.Local;
+    public override int GetHashCode() => HashCode.Combine(Key,Start,Last,Outgoing,Sent,Received,Local);
 }
 sealed class FlowFeed
 {
@@ -64,20 +78,27 @@ sealed class FlowBook
         }
         catch(Exception ex){Error=ex.Message;}
     }
-    public List<Flow> Record(FlowFeed feed,DateTimeOffset now,Action<SocketKey,long>? count=null)
+    public List<Flow> Record(FlowFeed feed,DateTimeOffset now,Action<SocketKey,long>? count=null,double elapsed=1)
     {
         var updated=new List<Flow>();
+        double seconds=Math.Max(0.25,elapsed);
+        var activeKeys=new HashSet<FlowKey>();
         foreach(var (socket,counter) in feed.Drain())
         {
             count?.Invoke(socket,counter.Up+counter.Down);
             var ip=socket.Address.IsIPv4MappedToIPv6?socket.Address.MapToIPv4():socket.Address;
             var key=new FlowKey(socket.App,socket.Pid,ip.ToString(),socket.Port,socket.LocalPort,socket.Tcp,socket.ProcessCreated);
+            activeKeys.Add(key);
             if(!records.TryGetValue(key,out var old) || counter.Start || now-old.Last>TimeSpan.FromMinutes(5))
                 old=new(key,now,now,counter.Outgoing,0,0,Usage.IsLocal(ip));
-            var flow=old with{Last=now,Sent=old.Sent+counter.Up,Received=old.Received+counter.Down};
+            long delta=counter.Up+counter.Down;
+            var flow=old with{Last=now,Sent=old.Sent+counter.Up,Received=old.Received+counter.Down,
+                RateBytes=(long)Math.Round(delta/seconds)};
             records[key]=flow;
             updated.Add(flow);
         }
+        foreach(var (k,f) in records)
+            if(!activeKeys.Contains(k) && f.RateBytes!=0) f.RateBytes=0;
         dirty|=updated.Count>0;
         if(records.Count>Max)
             foreach(var item in records.Values.OrderBy(f=>f.Last).Take(records.Count-Max+500).ToList()) records.Remove(item.Key);

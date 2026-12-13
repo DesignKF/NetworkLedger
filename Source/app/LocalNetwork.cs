@@ -9,7 +9,7 @@ using System.Text;
 namespace NetworkLedger;
 
 sealed record Observation(string Mac,string Ip,bool Reachable,string Name="",bool FromRouter=false,
-    string Type="",string Manufacturer="",string Model="");
+    string Type="",string Manufacturer="",string Model="",string Ipv6="");
 
 sealed record NetworkView(string Adapter,string AdapterId,string Address,int Prefix,string Gateway,
     string GatewayMac,string LocalMac,List<Observation> Neighbors)
@@ -34,6 +34,7 @@ static class LocalNetwork
 {
     [DllImport("iphlpapi.dll")] static extern int GetIpNetTable2(ushort family,out nint table);
     [DllImport("iphlpapi.dll")] static extern void FreeMibTable(nint table);
+    [DllImport("iphlpapi.dll")] static extern int SendARP(uint destIp,uint srcIp,byte[] macAddr,ref int phyAddrLen);
 
     public static string Mac(string? raw)
     {
@@ -48,27 +49,49 @@ static class LocalNetwork
     {
         var byInterface=new Dictionary<int,List<Observation>>();
         if(!Environment.Is64BitProcess) throw new PlatformNotSupportedException("Use the x64 build.");
-        int error=GetIpNetTable2(2,out var table);
-        if(error!=0) throw new Win32Exception(error);
-        try
+
+        void ReadFamily(ushort family)
         {
-            int count=Marshal.ReadInt32(table);
-            for(int i=0;i<count;i++)
+            int error=GetIpNetTable2(family,out var table);
+            if(error!=0) { if(family==2) throw new Win32Exception(error); return; }
+            try
             {
-                nint row=table+8+i*88;
-                int index=Marshal.ReadInt32(row,28);
-                int state=Marshal.ReadInt32(row,76);
-                if(state is <2 or >6 || Marshal.ReadInt32(row,72)!=6) continue;
-                byte[] macBytes=new byte[6],ipBytes=new byte[4];
-                Marshal.Copy(row+40,macBytes,0,6);
-                Marshal.Copy(row+4,ipBytes,0,4);
-                string mac=Mac(Convert.ToHexString(macBytes));
-                if(mac=="" || ipBytes[0] is 0 or 127 or >=224) continue;
-                if(!byInterface.TryGetValue(index,out var rows)) byInterface[index]=rows=new();
-                rows.Add(new(mac,new IPAddress(ipBytes).ToString(),state==5));
+                int count=Marshal.ReadInt32(table);
+                for(int i=0;i<count;i++)
+                {
+                    nint row=table+8+i*88;
+                    int index=Marshal.ReadInt32(row,28);
+                    int state=Marshal.ReadInt32(row,76);
+                    if(state is <2 or >6 || Marshal.ReadInt32(row,72)!=6) continue;
+                    byte[] macBytes=new byte[6];
+                    Marshal.Copy(row+40,macBytes,0,6);
+                    string mac=Mac(Convert.ToHexString(macBytes));
+                    if(mac=="") continue;
+                    if(!byInterface.TryGetValue(index,out var rows)) byInterface[index]=rows=new();
+                    if(family==2)
+                    {
+                        byte[] ipBytes=new byte[4];
+                        Marshal.Copy(row+4,ipBytes,0,4);
+                        if(ipBytes[0] is 0 or 127 or >=224) continue;
+                        rows.Add(new(mac,new IPAddress(ipBytes).ToString(),state==5));
+                    }
+                    else
+                    {
+                        byte[] ip6Bytes=new byte[16];
+                        Marshal.Copy(row+8,ip6Bytes,0,16);
+                        var ip6=new IPAddress(ip6Bytes);
+                        if(ip6.IsIPv6Multicast || IPAddress.IsLoopback(ip6) || ip6.Equals(IPAddress.IPv6Any)) continue;
+                        int existing=rows.FindIndex(r=>r.Mac==mac);
+                        if(existing>=0 && rows[existing].Ipv6=="")
+                            rows[existing]=rows[existing] with {Ipv6=ip6.ToString(),Reachable=rows[existing].Reachable || state==5};
+                    }
+                }
             }
+            finally { FreeMibTable(table); }
         }
-        finally { FreeMibTable(table); }
+
+        ReadFamily(2);
+        ReadFamily(23);
         return byInterface;
     }
 
@@ -109,5 +132,75 @@ static class LocalNetwork
             }
         }
         return result;
+    }
+
+    public static async Task<List<Observation>> ScanSubnetAsync(NetworkView view,CancellationToken token)
+    {
+        if(!OperatingSystem.IsWindows()) return [];
+        var baseIp=IPAddress.Parse(view.Address).GetAddressBytes();
+        uint ipNum=BinaryPrimitivesRead(baseIp);
+        int effectivePrefix=Math.Max(24,view.Prefix);
+        uint mask=effectivePrefix==32?uint.MaxValue:~((1u<<(32-effectivePrefix))-1u);
+        uint net=ipNum & mask;
+        uint bcast=net | ~mask;
+        var targets=new List<uint>();
+        for(uint addr=net+1;addr<bcast && targets.Count<254;addr++) targets.Add(addr);
+
+        var found=new List<Observation>();
+        using var gate=new SemaphoreSlim(16);
+        var tasks=targets.Select(async target=>
+        {
+            await gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                byte[] ipBytes=[
+                    (byte)((target>>24)&0xFF),(byte)((target>>16)&0xFF),(byte)((target>>8)&0xFF),(byte)(target&0xFF)
+                ];
+                string ipStr=new IPAddress(ipBytes).ToString();
+                if(ipStr==view.Address || ipStr==view.Gateway) return;
+                uint dest=BitConverter.ToUInt32(ipBytes,0);
+                byte[] macBytes=new byte[6];
+                int len=6;
+                int rc=await Task.Run(()=>SendARP(dest,0,macBytes,ref len),token).ConfigureAwait(false);
+                if(rc==0 && len==6)
+                {
+                    string mac=Mac(Convert.ToHexString(macBytes));
+                    if(mac!="" && !view.Protect(mac,ipStr))
+                        lock(found) found.Add(new(mac,ipStr,true));
+                }
+            }
+            finally { gate.Release(); }
+        });
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+        return found;
+    }
+
+    static uint BinaryPrimitivesRead(byte[] b)=>((uint)b[0]<<24)|((uint)b[1]<<16)|((uint)b[2]<<8)|b[3];
+
+    public static byte[] BuildWakeOnLanPacket(string mac)
+    {
+        var clean=Mac(mac);
+        if(clean=="") throw new ArgumentException("Invalid MAC address for Wake-on-LAN.");
+        byte[] macBytes=Convert.FromHexString(clean.Replace(":",""));
+        byte[] packet=new byte[102];
+        for(int i=0;i<6;i++) packet[i]=0xFF;
+        for(int i=0;i<16;i++) Buffer.BlockCopy(macBytes,0,packet,6+i*6,6);
+        return packet;
+    }
+
+    public static void SendWakeOnLan(string mac,string? broadcastIp=null)
+    {
+        var packet=BuildWakeOnLanPacket(mac);
+        using var udp=new UdpClient{EnableBroadcast=true};
+        var dest=IPAddress.TryParse(broadcastIp,out var b)?b:IPAddress.Broadcast;
+        udp.Send(packet,packet.Length,new IPEndPoint(dest,9));
+    }
+
+    public static async Task<(bool Success,long RoundtripMs,string Status)> PingAsync(string ip,CancellationToken token)
+    {
+        using var ping=new Ping();
+        var reply=await ping.SendPingAsync(IPAddress.Parse(ip),TimeSpan.FromSeconds(2),null,null,token).ConfigureAwait(false);
+        return (reply.Status==IPStatus.Success,reply.RoundtripTime,reply.Status.ToString());
     }
 }

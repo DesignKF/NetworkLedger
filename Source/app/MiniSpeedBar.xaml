@@ -1,0 +1,25 @@
+<Window x:Class="NetworkLedger.MiniSpeedBar" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Speed bar · Network Ledger" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+ ShowInTaskbar="False" ResizeMode="NoResize" SizeToContent="WidthAndHeight" Topmost="True"
+ MouseLeftButtonDown="DragOrOpen" MouseLeftButtonUp="PointerReleased">
+ <Border Background="{DynamicResource PanelFill}" BorderBrush="{DynamicResource CardEdge}" BorderThickness="1" CornerRadius="16" Padding="12,6" ToolTip="Double-click to open Network Ledger">
+  <Border.ContextMenu>
+   <ContextMenu>
+    <MenuItem Header="Open Network Ledger" Click="OpenMain"/>
+    <MenuItem x:Name="PinItem" Header="Always on top" IsCheckable="True" IsChecked="True" Click="ToggleTopmost"/>
+    <MenuItem Header="Hide mini speed bar" Click="HideBar"/>
+   </ContextMenu>
+  </Border.ContextMenu>
+  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+   <Ellipse Width="7" Height="7" Fill="{DynamicResource Download}" VerticalAlignment="Center"/>
+   <TextBlock x:Name="DownText" Text="0 B/s" FontWeight="SemiBold" FontSize="12.5" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Ink}"/>
+   <Ellipse Width="7" Height="7" Fill="{DynamicResource Upload}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+   <TextBlock x:Name="UpText" Text="0 B/s" FontWeight="SemiBold" FontSize="12.5" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Ink}"/>
+   <Canvas Width="58" Height="16" Margin="12,0,0,0" VerticalAlignment="Center" ClipToBounds="True">
+    <Polyline x:Name="DownLine" Stroke="{DynamicResource Download}" StrokeThickness="1.5" StrokeLineJoin="Round"/>
+    <Polyline x:Name="UpLine" Stroke="{DynamicResource Upload}" StrokeThickness="1.3" StrokeLineJoin="Round"/>
+   </Canvas>
+  </StackPanel>
+ </Border>
+</Window>

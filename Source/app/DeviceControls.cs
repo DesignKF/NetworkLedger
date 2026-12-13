@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
 using Microsoft.Win32;
 
 namespace NetworkLedger;
@@ -86,6 +88,76 @@ partial class DevicesPane
         try{if(selected!=null) Clipboard.SetText(selected.Mac);}
         catch(Exception ex){Notice(ex.Message);}
     }
+    async void PingDeviceClick(object sender,RoutedEventArgs e)
+    {
+        if(selected is not {} client || !System.Net.IPAddress.TryParse(client.Ip,out _)) return;
+        PingButton.IsEnabled=false;
+        Notice("Pinging "+client.Ip+"…");
+        try
+        {
+            var res=await LocalNetwork.PingAsync(client.Ip,CancellationToken.None);
+            if(!stopped) Notice(res.Success?$"{client.Display} ({client.Ip}) replied in {res.RoundtripMs} ms.":$"No ping reply from {client.Ip} ({res.Status}).");
+        }
+        catch(Exception ex){if(!stopped) Notice("Ping failed. "+ex.Message);}
+        finally{PingButton.IsEnabled=true;}
+    }
+    void WolDeviceClick(object sender,RoutedEventArgs e)
+    {
+        if(selected is not {} client) return;
+        if(!Confirm($"Send Wake-on-LAN magic packet to {client.Display} ({client.Mac})?")) return;
+        try
+        {
+            LocalNetwork.SendWakeOnLan(client.Mac);
+            Notice($"Sent Wake-on-LAN packet to {client.Mac}.");
+        }
+        catch(Exception ex){Notice("Wake-on-LAN failed. "+ex.Message);}
+    }
+    void WebUiDeviceClick(object sender,RoutedEventArgs e)
+    {
+        if(selected is not {} client || !System.Net.IPAddress.TryParse(client.Ip,out _)) return;
+        try{Process.Start(new ProcessStartInfo($"http://{client.Ip}/"){UseShellExecute=true});}
+        catch(Exception ex){Notice(ex.Message);}
+    }
+    void ForgetDeviceClick(object sender,RoutedEventArgs e)
+    {
+        if(selected is not {} client || busy) return;
+        if(!Confirm($"Remove {client.Display} ({client.Mac}) from this network's device history?")) return;
+        var owner=client.Owner;
+        if(owner.Forget(client.Mac))
+        {
+            Persist(owner);
+            GridClients.SelectedItem=null;
+            ShowList();
+        }
+    }
+    async void ScanSubnetClick(object sender,RoutedEventArgs e)
+    {
+        if(busy || network==null) return;
+        var current=network;
+        SetBusy(true);
+        Notice("Scanning active /24 subnet via ARP…");
+        try
+        {
+            var discovered=await LocalNetwork.ScanSubnetAsync(current,CancellationToken.None);
+            if(stopped || suspended || network?.Key!=current.Key) return;
+            var fresh=book.Update(current,discovered.Concat(snapshot?.Devices??[]),DateTimeOffset.Now);
+            if(remembered && book.Dirty) Persist();
+            Notice($"Subnet scan complete · {discovered.Count} reachable hosts found{(fresh.Count>0?$" ({fresh.Count} new)":"")}.");
+            ShowList();
+        }
+        catch(Exception ex){if(!stopped) Notice("Subnet scan failed. "+ex.Message);}
+        finally{SetBusy(false);}
+    }
+    void ToggleDiscovery(object sender,RoutedEventArgs e)
+    {
+        if(DiscoveryCheck.IsChecked==true)
+            lanDiscovery??=new LanDiscoveryListener();
+        else
+        {
+            lanDiscovery?.Dispose();
+            lanDiscovery=null;
+        }
+    }
     bool Matches(NetworkView expected)=>Networks().Any(n=>n.AdapterId==expected.AdapterId &&
         n.Gateway==expected.Gateway && n.Key==expected.Key && n.Address==expected.Address);
     void OpenRouter(object sender,RoutedEventArgs e)
@@ -147,18 +219,42 @@ partial class DevicesPane
         }
         catch(Exception ex){Notice(ex.Message);}
     }
+    void ProviderChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(ProviderChoice==null || RouterUserPanel==null || RouterSitePanel==null) return;
+        var kind=(RouterProviderKind)Math.Max(0,ProviderChoice.SelectedIndex);
+        RouterUserPanel.Visibility=VisibleIf(kind!=RouterProviderKind.HomeAssistant);
+        RouterSitePanel.Visibility=VisibleIf(kind==RouterProviderKind.UniFi);
+        ServerLabel.Text=kind switch
+        {
+            RouterProviderKind.OpenWrt=>"OpenWrt LuCI address (HTTPS)",
+            RouterProviderKind.UniFi=>"UniFi Network / OS URL (HTTPS)",
+            RouterProviderKind.OpnSense=>"OPNsense web URL (HTTPS)",
+            RouterProviderKind.MikroTik=>"MikroTik REST URL (HTTPS)",
+            _=>"Home Assistant server (HTTPS)"
+        };
+        SecretLabel.Text=kind switch
+        {
+            RouterProviderKind.OpnSense=>"API secret",
+            RouterProviderKind.UniFi=>"Password or API key",
+            RouterProviderKind.HomeAssistant=>"Long-lived access token",
+            _=>"Password"
+        };
+        RouterUserLabel.Text=kind==RouterProviderKind.OpnSense?"API key":"Username";
+    }
     void OpenSetup(bool mapping)
     {
         ImportText.Clear();ImportPanel.Visibility=Visibility.Collapsed;
         Note.Visibility=Visibility.Collapsed;
         Filters.Visibility=Inventory.Visibility=Visibility.Collapsed;
         Integration.Visibility=Visibility.Visible;
+        bool connected=link!=null || routerClient!=null;
         Mapping.Visibility=MapButton.Visibility=VisibleIf(mapping);
         UnmapButton.Visibility=VisibleIf(mapping && selected!=null && mappings.ContainsKey(selected.Mac));
-        SignIn.Visibility=VisibleIf(!mapping && link==null);
+        SignIn.Visibility=VisibleIf(!mapping && !connected);
         LinkButton.Visibility=VisibleIf(!mapping);
-        LinkButton.Content=link==null?"Connect":"Disconnect";
-        if(!mapping && link!=null) Notice($"Connected to {Server.Text}. Disconnecting leaves existing router rules in place.");
+        LinkButton.Content=connected?"Disconnect":"Connect";
+        if(!mapping && connected) Notice($"Connected to {(routerClient?.DisplayName??"Home Assistant")} at {Server.Text}. Disconnecting leaves existing router rules in place.");
     }
     void Setup(object sender,RoutedEventArgs e)
     {
@@ -178,26 +274,44 @@ partial class DevicesPane
     async void Connect(object sender,RoutedEventArgs e)
     {
         if(busy || network==null) return;
-        if(link!=null)
+        if(link!=null || routerClient!=null)
         {
+            if(vault!=null && network.Key!="")
+                try { vault.Remove("router:"+network.Key); } catch(Exception) { }
             Disconnect();
             await RefreshNetwork();
             return;
         }
         SetBusy(true);
-        RouterLink? draft=null;
+        RouterLink? draftLink=null;
+        IRouterClient? draftClient=null;
+        var kind=(RouterProviderKind)Math.Max(0,ProviderChoice.SelectedIndex);
         try
         {
             if(!Matches(network)) throw new InvalidOperationException("Network changed. Go back and refresh.");
-            draft=new RouterLink(Server.Text,Secret.Password);
+            var creds=new RouterCredentials(kind,Server.Text,RouterUser.Text,Secret.Password,RouterSite.Text);
             Secret.Clear();
-            await draft.Read();
+            if(kind==RouterProviderKind.HomeAssistant)
+            {
+                draftLink=new RouterLink(creds.BaseUrl,creds.Secret);
+                draftClient=new HomeAssistantClient(creds.BaseUrl,creds.Secret);
+                await draftLink.Read();
+                try { await draftClient.Read(); } catch(Exception) { }
+            }
+            else
+            {
+                draftClient=RouterClientFactory.Create(creds);
+                await draftClient.Read();
+            }
             if(stopped || !Matches(network)) throw new InvalidOperationException("Network changed during sign-in.");
-            link=draft;draft=null;
+            link=draftLink;draftLink=null;
+            routerClient=draftClient;draftClient=null;
+            if(RememberCreds.IsChecked==true && vault!=null)
+                try { vault.Set("router:"+network.Key,JsonSerializer.Serialize(creds)); } catch(Exception) { }
         }
         catch(Exception ex){Notice("Unable to connect. "+ex.Message);}
-        finally{draft?.Dispose();SetBusy(false);}
-        if(!stopped && link!=null) Back(sender,e);
+        finally{draftLink?.Dispose();draftClient?.Dispose();SetBusy(false);}
+        if(!stopped && (link!=null || routerClient!=null)) Back(sender,e);
     }
     void StartMap(object sender,RoutedEventArgs e)
     {
@@ -217,12 +331,19 @@ partial class DevicesPane
         if(mappings.Any(pair=>pair.Key!=selected.Mac && pair.Value.Id==choice.Id))
         {Notice("That switch is linked to another device.");return;}
         mappings[selected.Mac]=new(choice.Id,OnAllows.IsChecked==true);
+        SaveMappings();
         Back(sender,e);
     }
     void Unmap(object sender,RoutedEventArgs e)
     {
-        if(selected!=null) mappings.Remove(selected.Mac);
+        if(selected!=null) { mappings.Remove(selected.Mac); SaveMappings(); }
         Back(sender,e);
+    }
+    void SaveMappings()
+    {
+        if(vault==null || network==null || network.Key=="" || RememberCreds.IsChecked!=true) return;
+        try { vault.Set("switches:"+network.Key,JsonSerializer.Serialize(mappings)); }
+        catch(Exception) { }
     }
 
     async void ManageDevice(object sender,RoutedEventArgs e)
