@@ -4,10 +4,11 @@ using System.Text.Json.Serialization;
 
 namespace NetworkLedger;
 
-readonly record struct SocketKey(string App,int Pid,IPAddress Address,int Port,int LocalPort,bool Tcp);
-readonly record struct FlowKey(string App,int Pid,string Ip,int Port,int LocalPort,bool Tcp);
+readonly record struct SocketKey(string App,int Pid,IPAddress Address,int Port,int LocalPort,bool Tcp,long ProcessCreated=0);
+readonly record struct FlowKey(string App,int Pid,string Ip,int Port,int LocalPort,bool Tcp,long ProcessCreated=0);
 sealed record Flow(FlowKey Key,DateTimeOffset Start,DateTimeOffset Last,bool Outgoing,long Sent,long Received,bool Local)
 {
+    [JsonIgnore] public bool Individual=>true;
     [JsonIgnore] public string Name=>Usage.LooksLikeExe(Key.App)?Path.GetFileName(Key.App):Key.App;
     [JsonIgnore] public string Protocol=>(Key.Tcp?"TCP":"UDP")+(Outgoing?" ↑":" ↓");
     [JsonIgnore] public string When=>Last.ToLocalTime().ToString("MMM d HH:mm:ss");
@@ -70,7 +71,7 @@ sealed class FlowBook
         {
             count?.Invoke(socket,counter.Up+counter.Down);
             var ip=socket.Address.IsIPv4MappedToIPv6?socket.Address.MapToIPv4():socket.Address;
-            var key=new FlowKey(socket.App,socket.Pid,ip.ToString(),socket.Port,socket.LocalPort,socket.Tcp);
+            var key=new FlowKey(socket.App,socket.Pid,ip.ToString(),socket.Port,socket.LocalPort,socket.Tcp,socket.ProcessCreated);
             if(!records.TryGetValue(key,out var old) || counter.Start || now-old.Last>TimeSpan.FromMinutes(5))
                 old=new(key,now,now,counter.Outgoing,0,0,Usage.IsLocal(ip));
             var flow=old with{Last=now,Sent=old.Sent+counter.Up,Received=old.Received+counter.Down};

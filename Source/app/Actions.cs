@@ -294,16 +294,17 @@ partial class Dashboard
     void OpenFolder(object sender,RoutedEventArgs e)=>Try(()=>Process.Start(new ProcessStartInfo(ledger.DirectoryPath){UseShellExecute=true}));
     void Save(){flowBook.Save();bandwidth.Quotas.Save();try{ledger.Save();saveError=null;}catch(Exception ex){saveError=ex.Message;}}
     void Try(Action act){try{act();}catch(Exception ex){ShowError(ex.Message);}}
-    void ShowError(string text)=>MessageBox.Show(text,"Network Ledger",MessageBoxButton.OK,MessageBoxImage.Warning);
-    bool Confirm(string text,string title)=>MessageBox.Show(text,title,MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
+    void ShowError(string text)=>Feedback.Show(text);
+    bool Confirm(string text,string title)=>DecisionDialog.Ask(this,title,text);
     void Reveal(){Show();if(WindowState==WindowState.Minimized) WindowState=WindowState.Normal;Activate();Refresh();}
     void QuitClick(object sender,RoutedEventArgs e)=>Quit();
     void Quit()
     {
         if(!Confirm("Stop recording and traffic rules until the next launch? Firewall blocks stay in place until you unblock them.","Quit Network Ledger")) return;
+        Save();
+        if(saveError!=null && !Confirm("Pending activity could not be saved. "+saveError+"\n\nQuit anyway?","Unsaved activity")) return;
         exiting=true;
         Shutdown();
-        if(saveError!=null) ShowError("Pending activity could not be saved: "+saveError);
         Application.Current.Shutdown();
     }
     public void Shutdown()
@@ -312,7 +313,7 @@ partial class Dashboard
         FlushTint();
         closed=true;timer.Stop();Graph.Stop();Devices.Stop();profiles.Dispose();bandwidth.Dispose();StopCapture();Save();alerts.Flush();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged-=ThemeChanged;
-        lifetime.Cancel();FlowGraph.Stop();management?.Close();
+        ClearScanKey();lifetime.Cancel();FlowGraph.Stop();management?.Close();
         foreach(var widget in widgets.Values.ToArray()) widget.Window.Close();
         if(tray!=null){tray.Visible=false;tray.Icon?.Dispose();tray.ContextMenuStrip?.Dispose();tray.Dispose();}
     }

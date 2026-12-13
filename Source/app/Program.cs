@@ -19,7 +19,7 @@ static class Program
             if (EventWaitHandle.TryOpenExisting(@"Local\NetworkLedger.Show",out var existing))
                 using (existing) existing.Set();
             if(!EventWaitHandle.TryOpenExisting(@"Local\NetworkLedger.Version32",out var current))
-                MessageBox.Show("Another version of Network Ledger is running. Choose Settings > Quit Network Ledger in that version, then open version 3.2 again.","Network Ledger",MessageBoxButton.OK,MessageBoxImage.Information);
+                InlineNotice.StartupConflict();
             current?.Dispose();
             return;
         }

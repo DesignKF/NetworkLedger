@@ -13,9 +13,11 @@ static class VirusTotal
     public static async Task<string> Report(Stream file,CancellationToken token)=>
         "https://www.virustotal.com/gui/file/"+Convert.ToHexStringLower(await SHA256.HashDataAsync(file,token));
 
+    public static bool ValidKey(string key)=>!string.IsNullOrWhiteSpace(key) && key.All(char.IsAsciiLetterOrDigit);
+
     public static async Task<string> Submit(string path,string key,CancellationToken token,HttpMessageHandler? handler=null)
     {
-        if(string.IsNullOrWhiteSpace(key) || !key.All(char.IsAsciiLetterOrDigit))
+        if(!ValidKey(key))
             throw new ArgumentException("Enter a valid VirusTotal API key.");
         await using var file=Open(path);
         if(file.Length is 0 or >650*1024*1024) throw new IOException("Choose a non-empty file up to 650 MB.");

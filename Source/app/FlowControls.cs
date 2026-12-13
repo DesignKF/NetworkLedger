@@ -14,6 +14,14 @@ partial class Dashboard
     bool readingDns,selecting;
     string? dnsWarning;
     Flow? chosen;
+    int inspectionVersion;
+    FlowKey? inspected;
+    void ResetInspection()
+    {
+        inspectionVersion++;
+        inspected=null;
+        InspectionNotice.Clear();
+    }
     readonly Queue<Sample> trend=new();
     List<Flow> filtered=[];
     void InitializeFlows()
@@ -110,12 +118,12 @@ partial class Dashboard
     void ClearFlows(object sender,RoutedEventArgs e)
     {
         if(!Confirm("Clear recent connections, including any saved connection log? Usage totals stay unchanged.","Clear connections")) return;
-        flowBook.Clear();chosen=null;ShowFlows();
+        ResetInspection();flowBook.Clear();chosen=null;trend.Clear();ShowFlows();
     }
     void FlowChanged(object sender,RoutedEventArgs e)
     {
         if(!ready) return;
-        chosen=null;trend.Clear();ShowFlows();
+        ResetInspection();chosen=null;trend.Clear();ShowFlows();
     }
     IEnumerable<string> Hosts(Flow f)=>dns.GetValueOrDefault(f.Key.Ip)??[];
     void FilterMenuClick(object sender,RoutedEventArgs e)
@@ -140,11 +148,11 @@ partial class Dashboard
         }
         menu.IsOpen=true;
     }
-    void ShowFlows()
+    internal void ShowFlows(DateTimeOffset? at=null)
     {
         int mode=FlowMode.SelectedIndex;
         var query=FlowQuery.Text.Trim();
-        var now=DateTimeOffset.Now;
+        var now=at??DateTimeOffset.Now;
         var scope=Scope;
         filtered=flowBook.Records.Where(f=>(scope==Scope.All || (scope==Scope.Local)==f.Local) &&
             (mode!=1 || now-f.Last<TimeSpan.FromSeconds(10)) && (query=="" ||
@@ -152,28 +160,40 @@ partial class Dashboard
              || Hosts(f).Any(name=>name.Contains(query,StringComparison.OrdinalIgnoreCase)))).OrderByDescending(f=>f.Last).ToList();
         selecting=true;
         int count=filtered.Count;
+        bool retained=false;
         if(mode>=2)
         {
             var groups=filtered.GroupBy(f=>mode==2?f.Key.App:mode==3?f.Key.Ip:f.Key.Port.ToString(),StringComparer.OrdinalIgnoreCase)
                 .Select(g=>new{Name=mode==2?g.First().Name:"All apps",Endpoint=mode==2?"All addresses":g.Key,Protocol=g.Count()+" rows",
                     Network=Scope==Scope.External?"Internet":Scope.ToString(),Bytes=g.Sum(f=>f.Received+f.Sent),When=g.First().When})
-                .OrderByDescending(x=>x.Bytes).Select(x=>new{x.Name,x.Endpoint,x.Protocol,x.Network,Total=Usage.Size(x.Bytes),x.When}).ToArray();
+                .OrderByDescending(x=>x.Bytes).Select(x=>new{Individual=false,x.Name,x.Endpoint,x.Protocol,x.Network,Total=Usage.Size(x.Bytes),x.When}).ToArray();
             if(FlowTable.ItemsSource is not IEnumerable<object> old || !old.SequenceEqual(groups)) FlowTable.ItemsSource=groups;
             count=groups.Length;chosen=null;
         }
         else
         {
-            if(FlowTable.ItemsSource is not List<Flow> old || !old.SequenceEqual(filtered)) FlowTable.ItemsSource=filtered;
-            chosen=filtered.FirstOrDefault(f=>f.Key==chosen?.Key);
+            // Retain an inspected record even when it ages out of the active window.
+            var visible=filtered;
+            if(chosen is {} pinned && inspected==pinned.Key && !filtered.Any(f=>f.Key==pinned.Key) &&
+                (scope==Scope.All || (scope==Scope.Local)==pinned.Local))
+            {
+                visible=[pinned,..filtered];
+                retained=true;
+            }
+            if(FlowTable.ItemsSource is not List<Flow> old || !old.SequenceEqual(visible)) FlowTable.ItemsSource=visible;
+            chosen=visible.FirstOrDefault(f=>f.Key==chosen?.Key);
             FlowTable.SelectedItem=chosen;
+            if(chosen==null && inspected!=null) ResetInspection();
+            if(retained) FlowTable.ScrollIntoView(chosen);
         }
         selecting=false;
-        FlowSummary.Text=$"{count:N0} {(mode>=2?"groups":"connections")} · {Usage.Size(filtered.Sum(f=>f.Sent+f.Received))} · Search by app, cached host, IP, port or PID · {(flowBook.SaveEnabled?"Saved locally":"In memory only")}";
+        FlowSummary.Text=(retained?"Showing recorded selection · ":"")+$"{count:N0} {(mode>=2?"groups":"connections")} · {Usage.Size(filtered.Sum(f=>f.Sent+f.Received))} · Search by app, cached host, IP, port or PID · {(flowBook.SaveEnabled?"Saved locally":"In memory only")}";
         ShowFlowDetail();
     }
     void SelectFlow(object sender,SelectionChangedEventArgs e)
     {
         if(selecting || !ready) return;
+        ResetInspection();
         chosen=FlowTable.SelectedItem as Flow;trend.Clear();ShowFlowDetail();
     }
     void ShowFlowDetail()
@@ -218,12 +238,23 @@ partial class Dashboard
     async void InspectFlow(object sender,RoutedEventArgs e)
     {
         if(chosen is not { } f) return;
+        int version=++inspectionVersion;
+        inspected=f.Key;
+        InspectionNotice.Show("Checking this process…",false);
         try
         {
-            var description=await Task.Run(()=>Inspection.Describe(f));
-            if(!closed) MessageBox.Show(this,description,"Process information");
+            string result=await Task.Run(()=>Inspection.Describe(f));
+            if(!closed && version==inspectionVersion && chosen?.Key==f.Key)
+            {
+                InspectionNotice.Show(result,result==Inspection.Unverified);
+                FlowTable.ScrollIntoView(chosen);
+            }
         }
-        catch(Exception ex){if(!closed) ShowError("Cannot inspect this process. "+ex.Message);}
+        catch(Exception ex)
+        {
+            if(!closed && version==inspectionVersion && chosen?.Key==f.Key)
+                InspectionNotice.Show("Cannot inspect this process. "+ex.Message);
+        }
     }
     async void AuditClick(object sender,RoutedEventArgs e)
     {
@@ -233,10 +264,10 @@ partial class Dashboard
         {
             var decisions=await Task.Run(Inspection.FirewallEvents);
             if(closed) return;
-            if(decisions.Count==0){MessageBox.Show(this,"No connection decisions were found. Windows must already audit Filtering Platform connections. Network Ledger does not change audit policy.","Windows firewall log");return;}
+            if(decisions.Count==0){Feedback.Show("No firewall decisions were found. Windows must already audit Filtering Platform connections. Network Ledger does not change audit policy.",false);return;}
             var table=new DataGrid{ItemsSource=decisions,IsReadOnly=true,CanUserAddRows=false,AutoGenerateColumns=true,
                 ColumnWidth=new DataGridLength(1,DataGridLengthUnitType.Star),CanUserResizeColumns=true};
-            new Window{Owner=this,Title="Windows filtering audit · Up to 500 recent decisions",Content=table,
+            new Window{Owner=this,Background=Appearance.Brush("BaseFill"),Foreground=Appearance.Brush("Ink"),Title="Windows filtering audit · Up to 500 recent decisions",Content=table,
                 Width=Math.Min(1120,ActualWidth),Height=540,WindowStartupLocation=WindowStartupLocation.CenterOwner}.Show();
         }
         catch(Exception ex){if(!closed) ShowError("Cannot read the Windows Security log. "+ex.Message);}

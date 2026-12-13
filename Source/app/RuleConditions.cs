@@ -84,17 +84,21 @@ sealed partial record Cap
 static class ProcessUsers
 {
     [DllImport("advapi32.dll",SetLastError=true)]
-    static extern bool OpenProcessToken(nint process,uint access,out SafeAccessTokenHandle token);
+    static extern bool OpenProcessToken(SafeProcessHandle process,uint access,out SafeAccessTokenHandle token);
     public static string? Sid(int pid)
     {
         try
         {
             using var process=Process.GetProcessById(pid);
-            if(!OpenProcessToken(process.Handle,8,out var token)) return null;
-            using(token)
-            using(var identity=new WindowsIdentity(token.DangerousGetHandle())) return identity.User?.Value;
+            return Sid(process.SafeHandle);
         }
         catch(Exception){return null;}
+    }
+    internal static string? Sid(SafeProcessHandle process)
+    {
+        if(!OpenProcessToken(process,8,out var token)) return null;
+        using(token)
+        using(var identity=new WindowsIdentity(token.DangerousGetHandle())) return identity.User?.Value;
     }
     public static string Account(string sid)
     {

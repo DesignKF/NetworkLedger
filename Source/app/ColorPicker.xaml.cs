@@ -14,6 +14,7 @@ partial class ColorPicker : Window
     {
         InitializeComponent();
         Caption.Text=label;
+        ContentRendered+=(_,_)=>{Hex.Focus();Hex.SelectAll();};
         Plane.SizeChanged+=(_,_)=>MoveMarker();
         Hex.Text=initial;
     }

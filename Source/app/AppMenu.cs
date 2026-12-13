@@ -33,6 +33,33 @@ partial class Dashboard
         catch(Exception ex){if(!closed) ShowError(ex.Message);}
     }
 
+    void MenuAction(ContextMenu menu,string label,bool enabled,Action action,string? tip=null)
+    {
+        var item=new MenuItem{Header=label,IsEnabled=enabled,ToolTip=enabled?tip:"Executable unavailable"};
+        ToolTipService.SetShowOnDisabled(item,true);
+        item.Click+=(_,_)=>Try(action);
+        menu.Items.Add(item);
+    }
+
+    void ConnectionMenuOpened(object sender,RoutedEventArgs e)
+    {
+        var menu=(ContextMenu)sender;
+        menu.Items.Clear();
+        if(menu.PlacementTarget is not DataGridRow {Item:Flow flow} row) return;
+        row.IsSelected=true;
+        // Capture the clicked record before live refresh recycles the row.
+        string path=flow.Key.App;
+        bool named=Usage.LooksLikeExe(path);
+        string name=named?Path.GetFileName(path):path.StartsWith("[Path unavailable] ",StringComparison.Ordinal)?
+            Path.GetFileName(path["[Path unavailable] ".Length..]):"";
+        bool exists=named && File.Exists(path);
+        MenuAction(menu,"Open file location",exists,()=>ShowInExplorer(path),path);
+        MenuAction(menu,"Search online",!string.IsNullOrWhiteSpace(name),
+            ()=>Browse("https://www.google.com/search?q="+Uri.EscapeDataString(name)),"Search Google for "+name);
+        MenuAction(menu,"Scan with VirusTotal",exists && scan==null,()=>ScanConnection(path),
+            "Upload "+path+" to VirusTotal for scanning. Files may be shared.");
+    }
+
     void AppMenuOpened(object sender,RoutedEventArgs e)
     {
         var menu=(ContextMenu)sender;
@@ -45,13 +72,7 @@ partial class Dashboard
         bool exists=named && File.Exists(path);
         const string unavailable="[Path unavailable] ";
         string name=app.Name.StartsWith(unavailable,StringComparison.Ordinal)?Path.GetFileName(app.Name[unavailable.Length..]):app.Name;
-        void Add(string label,bool enabled,Action action,string? tip=null)
-        {
-            var item=new MenuItem{Header=label,IsEnabled=enabled,ToolTip=enabled?tip:"Executable unavailable"};
-            ToolTipService.SetShowOnDisabled(item,true);
-            item.Click+=(_,_)=>Try(action);
-            menu.Items.Add(item);
-        }
+        void Add(string label,bool enabled,Action action,string? tip=null)=>MenuAction(menu,label,enabled,action,tip);
         Add("Open file location",exists,()=>ShowInExplorer(path),path);
         Add("Copy file path",named,()=>Clipboard.SetText(path),path);
         Add("Search online",named || app.Name.StartsWith(unavailable,StringComparison.Ordinal),

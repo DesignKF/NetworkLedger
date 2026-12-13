@@ -9,7 +9,7 @@ sealed class Capture : IDisposable
     readonly Ledger ledger;
     public FlowFeed Flows {get;}=new();
     public ConnectionFeed Connections {get;}=new();
-    readonly Dictionary<int,string> paths = new();
+    readonly Dictionary<int,(string Path,long Created)> paths = new();
     readonly TraceEventSession session;
     readonly Task reader;
     volatile string? error;
@@ -56,21 +56,22 @@ sealed class Capture : IDisposable
         catch { session.Dispose(); throw; }
     }
 
-    string App(int pid,string name)
+    (string Path,long Created) App(int pid,string name,DateTime stamp)
     {
         if (!paths.TryGetValue(pid,out var path))
         {
             if(paths.Count>32768) paths.Clear();
-            path = Resolve(pid,name);
+            path=Resolve(pid,name,stamp);
             paths[pid]=path;
         }
+        if(path.Created!=0 && path.Created>stamp.ToUniversalTime().ToFileTimeUtc()) return ("[Unattributed]",0);
         return path;
     }
 
     void Record(int pid,string name,DateTime stamp,int size,IPAddress remote,int port,IPAddress localIp,int localPort,bool outbound,bool tcp)
     {
-        var path=App(pid,name);
-        Flows.Add(new(path,pid,remote,port,localPort,tcp),outbound,size);
+        var (path,created)=App(pid,name,stamp);
+        Flows.Add(new(path,pid,remote,port,localPort,tcp,created),outbound,size);
         if(!tcp || size==0) Connections.Observe(path,remote,!outbound,tcp?null:port,localIp);
         if(size<=0) return;
         bool local=Usage.IsLocal(remote);
@@ -79,17 +80,19 @@ sealed class Capture : IDisposable
         Interlocked.Increment(ref events);
     }
 
-    static string Resolve(int id,string fallback)
+    static (string,long) Resolve(int id,string fallback,DateTime stamp)
     {
-        if (id<=0) return "[Unattributed]";
-        if (id==4) return "[Windows System]";
+        if (id<=0) return ("[Unattributed]",0);
+        if (id==4) return ("[Windows System]",0);
         try
         {
-            using var process = Process.GetProcessById(id);
-            if(process.MainModule?.FileName is string path && Usage.LooksLikeExe(path)) return path;
+            using var process=new ProcessInstance(id);
+            long created=process.Created;
+            if(created<=stamp.ToUniversalTime().ToFileTimeUtc() && process.Image is string path && Usage.LooksLikeExe(path))
+                return (path,created);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
-        return string.IsNullOrWhiteSpace(fallback) || fallback=="Unknown" ? "[Unattributed]" : $"[Path unavailable] {Path.GetFileName(fallback)}";
+        return (string.IsNullOrWhiteSpace(fallback) || fallback=="Unknown" ? "[Unattributed]" : $"[Path unavailable] {Path.GetFileName(fallback)}",0);
     }
 
     public void Dispose()

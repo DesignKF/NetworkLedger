@@ -11,8 +11,7 @@ partial class DevicesPane
     bool Confirm(string prompt)
     {
         confirming=true;
-        try{return MessageBox.Show(Window.GetWindow(this),prompt,"Network Ledger",
-            MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;}
+        try{return DecisionDialog.Ask(Window.GetWindow(this),"Devices",prompt);}
         finally{confirming=false;}
     }
 

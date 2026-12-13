@@ -1,0 +1,26 @@
+<Window x:Class="NetworkLedger.DecisionDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" ShowInTaskbar="False" Width="480" SizeToContent="Height"
+ ResizeMode="NoResize" WindowStartupLocation="CenterOwner" Background="{DynamicResource BaseFill}"
+ Foreground="{DynamicResource Ink}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
+ KeyboardNavigation.TabNavigation="Cycle" FocusManager.FocusedElement="{Binding ElementName=Cancel}">
+ <Window.Resources>
+  <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="BorderThickness" Value="2"/>
+   <Style.Triggers>
+    <Trigger Property="IsKeyboardFocused" Value="True">
+     <Setter Property="BorderBrush" Value="{DynamicResource Ink}"/>
+    </Trigger>
+   </Style.Triggers>
+  </Style>
+ </Window.Resources>
+ <StackPanel Margin="22">
+  <TextBlock Text="{Binding Title,RelativeSource={RelativeSource AncestorType=Window}}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap"/>
+  <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="260" Margin="0,12,0,20" Focusable="False">
+   <TextBlock x:Name="Question" TextWrapping="Wrap"/>
+  </ScrollViewer>
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+   <Button x:Name="Cancel" Content="Cancel" IsCancel="True" IsDefault="True" MinWidth="92" Margin="0,0,10,0"/>
+   <Button x:Name="Accept" Content="Continue" Click="AcceptClick" MinWidth="92" Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}"/>
+  </StackPanel>
+ </StackPanel>
+</Window>

@@ -5,6 +5,7 @@
  FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" UseLayoutRounding="True">
  <Window.Resources>
   <ContextMenu x:Key="AppContext" Opened="AppMenuOpened"/>
+  <ContextMenu x:Key="ConnectionContext" Opened="ConnectionMenuOpened"/>
   <Style x:Key="ResizeBar" TargetType="GridSplitter">
    <Setter Property="Background" Value="Transparent"/>
    <Setter Property="ResizeBehavior" Value="PreviousAndNext"/>
@@ -230,6 +231,7 @@
     </DockPanel>
    </StackPanel>
    <StackPanel Grid.Row="1">
+    <local:InlineNotice x:Name="Feedback" Margin="0,0,0,10"/>
     <StackPanel x:Name="CustomDates" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,12">
      <TextBlock Text="From" VerticalAlignment="Center"/><DatePicker x:Name="DateStart" Margin="9,0,18,0" SelectedDateChanged="CustomChanged"/>
      <TextBlock Text="Through" VerticalAlignment="Center"/><DatePicker x:Name="DateEnd" Margin="9,0,0,0" SelectedDateChanged="CustomChanged"/>
@@ -435,9 +437,25 @@
       <TextBox x:Name="FlowQuery" TextChanged="FlowChanged" AutomationProperties.Name="Filter connections" ToolTip="Filter by application, path, IP, cached domain, port, protocol or process ID"/>
      </DockPanel>
      <TextBlock x:Name="FlowSummary" Foreground="{DynamicResource Muted}" Margin="0,7,0,10" TextWrapping="Wrap"/>
+     <Border x:Name="ScanPanel" Visibility="Collapsed" Background="{DynamicResource NavSelected}" Padding="10,6" Margin="0,0,0,8" CornerRadius="7">
+      <DockPanel>
+       <Button DockPanel.Dock="Right" Content="Forget key" Click="ForgetKey" ToolTip="Disable one-click uploads and clear the session key"/>
+       <Button DockPanel.Dock="Right" x:Name="ReportButton" Content="Open report" Click="OpenScanReport" Margin="0,0,8,0" Visibility="Collapsed"/>
+       <TextBlock x:Name="ScanStatus" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0"/>
+      </DockPanel>
+     </Border>
     </StackPanel>
     <Border Grid.Row="1" Style="{StaticResource Panel}" Padding="4">
      <DataGrid x:Name="FlowTable" SelectionChanged="SelectFlow" RowHeight="36" CanUserSortColumns="False" Foreground="{DynamicResource Ink}">
+      <DataGrid.RowStyle>
+       <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding Individual,FallbackValue=False}" Value="True">
+          <Setter Property="ContextMenu" Value="{StaticResource ConnectionContext}"/>
+         </DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </DataGrid.RowStyle>
       <DataGrid.Columns>
        <DataGridTextColumn Header="Application" Binding="{Binding Name}" Width="1.2*"/>
        <DataGridTextColumn Header="Remote address" Binding="{Binding Endpoint}" Width="1.5*"/>
@@ -453,10 +471,11 @@
       <DockPanel>
        <Button DockPanel.Dock="Right" x:Name="FlowRule" Content="Set rule" Click="RuleForFlow" IsEnabled="False"/>
        <Button DockPanel.Dock="Right" x:Name="FlowBlock" Content="Block app" Click="BlockForFlow" IsEnabled="False" Margin="0,0,8,0"/>
-       <Button DockPanel.Dock="Right" Content="Inspect" Click="InspectFlow" Margin="0,0,8,0" IsEnabled="{Binding IsVisible,ElementName=FlowGraph}" ToolTip="Check live process, package, service and account details"/>
+       <Button DockPanel.Dock="Right" x:Name="InspectButton" Content="Inspect" Click="InspectFlow" Margin="0,0,8,0" IsEnabled="{Binding IsVisible,ElementName=FlowGraph}" ToolTip="Check live process, package, service and account details"/>
        <CheckBox DockPanel.Dock="Right" Content="App chart" x:Name="AppChart" Click="ChangeTrend" Margin="0,0,12,0" ToolTip="Show traffic for the whole application within the selected scope"/>
        <TextBlock x:Name="FlowDetail" TextWrapping="Wrap" Margin="0,0,10,0" VerticalAlignment="Center" Text="Select a connection to see its details and live traffic."/>
       </DockPanel>
+      <local:InlineNotice x:Name="InspectionNotice" Margin="0,6,0,0"/>
       <local:TrafficChart x:Name="FlowGraph" Height="106" Visibility="Collapsed" ClipToBounds="True"/>
      </StackPanel>
     </Border>

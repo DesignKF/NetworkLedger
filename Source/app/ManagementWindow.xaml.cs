@@ -58,8 +58,7 @@ partial class ManagementWindow : Window
         if(Apps.SelectedItem is not RemoteApp app || !allowed) return;
         if(!int.TryParse(Down.Text,out int down)|| !int.TryParse(Up.Text,out int up) || down is <0 or >1000000 || up is <0 or >1000000)
         {Status.Text="Use 0 to 1,000,000 KiB/s. Zero is unlimited.";return;}
-        if(MessageBox.Show(this,$"Change rates on {target} for {app.Path}?\nDownload {Cap.Format(down)} · Upload {Cap.Format(up)}",
-            Title,MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes)
+        if(DecisionDialog.Ask(this,"Change remote rates",$"Change rates on {target} for {app.Path}?\nDownload {Cap.Format(down)} · Upload {Cap.Format(up)}"))
             Send(new("rates",app.Path,down,up));
     }
     async void Send(Request request)

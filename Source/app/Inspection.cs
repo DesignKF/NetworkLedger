@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
-using System.Diagnostics;
+using System.ComponentModel;
+using Microsoft.Win32.SafeHandles;
 using System.Diagnostics.Eventing.Reader;
 using System.IO.Compression;
 using System.Net;
@@ -68,23 +69,48 @@ sealed class Countries
 static class Inspection
 {
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
-    static extern int GetPackageFullName(nint process,ref int length,StringBuilder fullName);
-    public static string Describe(Flow f)
+    static extern int GetPackageFullName(SafeProcessHandle process,ref int length,StringBuilder fullName);
+    public const string Ended="This process has ended. You can still view its recorded activity.";
+    public const string Unverified="The original process cannot be verified. You can still view its recorded activity.";
+    public static string Describe(Flow f,Func<Flow,ProcessInstance,string>? read=null)
     {
-        using var process=Process.GetProcessById(f.Key.Pid);
-        if(!string.Equals(process.MainModule?.FileName,f.Key.App,StringComparison.OrdinalIgnoreCase) ||
-            process.StartTime.ToUniversalTime()>f.Last.UtcDateTime)
-            return "The original process is no longer available.";
+        if(f.Key.Pid<=0) return Unverified;
+        ProcessInstance process;
+        try{process=new ProcessInstance(f.Key.Pid);}
+        catch(Win32Exception ex) when(ex.NativeErrorCode is 87 or 1168){return Ended;}
+        using(process)
+        {
+            try
+            {
+                if(process.Ended) return Ended;
+                var created=process.Created;
+                if(f.Key.ProcessCreated==0)
+                    return created>f.Start.UtcDateTime.ToFileTimeUtc()?Ended:Unverified;
+                if(created!=f.Key.ProcessCreated) return Ended;
+                if(!string.Equals(process.Image,f.Key.App,StringComparison.OrdinalIgnoreCase)) return Unverified;
+                if(process.Ended) return Ended;
+                var result=(read??ReadDetails)(f,process);
+                // WMI exposes service associations by PID only. Discard everything if
+                // the pinned process stopped while that snapshot was being collected.
+                return process.Ended?Ended:result;
+            }
+            catch(Exception) when(process.Ended){return Ended;}
+        }
+    }
+    static string ReadDetails(Flow f,ProcessInstance process)
+    {
         int size=512;
         var buffer=new StringBuilder(size);
         string package=GetPackageFullName(process.Handle,ref size,buffer)==0?buffer.ToString():"No package reported";
-        string user=ProcessUsers.Sid(process.Id) is string sid?ProcessUsers.Account(sid):"Unavailable";
+        string user=ProcessUsers.Sid(process.Handle) is string sid?ProcessUsers.Account(sid):"Unavailable";
+        if(process.Ended) return Ended;
         dynamic locator=Activator.CreateInstance(Type.GetTypeFromProgID("WbemScripting.SWbemLocator",true)!)!;
         dynamic service=locator.ConnectServer(".",@"root\cimv2");
         var list=new List<string>();
+        if(process.Ended) return Ended;
         foreach(dynamic item in service.ExecQuery("SELECT DisplayName FROM Win32_Service WHERE ProcessId="+f.Key.Pid))
             list.Add((string)item.DisplayName);
-        return $"{f.Key.App}\n\nAccount · {user}\nPackage · {package}\nWindows services · {(list.Count==0?"None reported":string.Join(", ",list))}\n\nFirst seen · {f.Start:g}\nLast seen · {f.Last:g}";
+        return $"Account · {user}\nPackage · {package}\nWindows services · {(list.Count==0?"None reported":string.Join(", ",list))}\nFirst seen · {f.Start:g}\nLast seen · {f.Last:g}";
     }
     public sealed record Decision(DateTime? Time,string Action,string App,string Source,string Destination,string Protocol);
     public static List<Decision> FirewallEvents()

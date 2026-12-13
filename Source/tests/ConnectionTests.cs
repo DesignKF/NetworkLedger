@@ -20,6 +20,14 @@ static class ConnectionTests
         check(!new FlowBook(folder).Records.Any(),"no endpoint history saved by default");
         book.Toggle(true);
         check(new FlowBook(folder).Records.Single(x=>!x.Local).Key.Pid==123,"saved connection history reloads");
+        var reused=remote with {ProcessCreated=now.UtcDateTime.ToFileTimeUtc()};
+        feed.Add(reused,true,42);
+        feed.Add(reused with {ProcessCreated=reused.ProcessCreated+1},true,7);
+        book.Record(feed,now);
+        book.Save();
+        var launches=new FlowBook(folder).Records.Where(f=>!f.Local).OrderBy(f=>f.Key.ProcessCreated).ToArray();
+        check(launches.Length==3 && launches[0].Key.ProcessCreated==0 && launches[1].Sent==42 && launches[2].Sent==7,
+            "same executable, PID and socket stay separate across process launches and reload");
         book.Toggle(false);
         check(!new FlowBook(folder).Records.Any(),"disabling saved history removes the log");
         var threats=new Threats{List=new(["# comment","203.0.113.5","example.invalid"])};
