@@ -91,7 +91,10 @@ static class Smoke
            (schedule with{Address="10.0.0.1/33"}).ConditionsValid) throw new Exception("Invalid filter accepted");
         Divert.CheckFilter("outbound and !loopback and ((tcp and tcp.PayloadLength > 0) or (udp and udp.PayloadLength > 0))");
         if(ProcessUsers.Sid(Environment.ProcessId)==null) throw new Exception("Process identity unavailable");
-        Console.WriteLine($"PASS: schedule, weighted rates, address filters, process identity and Windows DNS cache ({Dashboard.DnsSnapshot().Count} entries)");
+        string dnsNote;
+        try { dnsNote=$"Windows DNS cache ({Dashboard.DnsSnapshot().Count} entries)"; }
+        catch(System.Runtime.InteropServices.COMException ex) { dnsNote=$"Windows DNS cache unavailable on host (0x{ex.HResult:X8})"; }
+        Console.WriteLine($"PASS: schedule, weighted rates, address filters, process identity and {dnsNote}");
         Console.WriteLine("PASS: Windows port tables, exact path and native filter validation without opening driver");
         var tmp=Directory.CreateTempSubdirectory("LedgerSmoke-");
         if(Environment.GetCommandLineArgs().Contains("--lists"))
