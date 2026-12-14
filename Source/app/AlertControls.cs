@@ -404,9 +404,70 @@ partial class Dashboard
     }
     void Notify(Alert notice,string extra)
     {
+        bool canBlock=Available && !string.IsNullOrWhiteSpace(notice.Path) &&
+            !Firewall.IsProtected(notice.Path) && !blocked.ContainsKey(notice.Path) && File.Exists(notice.Path);
+        if(WindowsToasts.TryShow(notice,extra,canBlock,action=>Dispatcher.BeginInvoke(()=>HandleToastAction(action))))
+            return;
         string title=notice.Title.Length<=60?notice.Title:notice.Title[..59]+"…";
         string detail=notice.Detail.Length<=215?notice.Detail:notice.Detail[..214]+"…";
         tray?.ShowBalloonTip(7000,title,detail+extra,notice.Kind==AlertKind.Review?Forms.ToolTipIcon.Warning:Forms.ToolTipIcon.Info);
+    }
+    void HandleToastAction(ToastAction act)
+    {
+        if(closed) return;
+        switch(act.Action)
+        {
+            case "dismiss":
+                return;
+            case "mute":
+                bool muted=false;
+                if(!string.IsNullOrWhiteSpace(act.Ip)) muted=alerts.Allowlist.AllowIp(act.Ip);
+                else if(!string.IsNullOrWhiteSpace(act.Path)) muted=alerts.Allowlist.MuteApp(act.Path);
+                else if(!string.IsNullOrWhiteSpace(act.Host)) muted=alerts.Allowlist.AllowDomain(act.Host);
+                if(muted) UpdateAllowlistUi();
+                return;
+            case "block":
+                Reveal();
+                if(Available && !string.IsNullOrWhiteSpace(act.Path) && !Firewall.IsProtected(act.Path) && File.Exists(act.Path))
+                    ApplyBlock(act.Path,true);
+                return;
+            case "devices":
+                Reveal();
+                DevicesNav.IsChecked=true;
+                if(!string.IsNullOrWhiteSpace(act.Ip)) Devices.Query.Text=act.Ip;
+                return;
+            case "history":
+                Reveal();
+                HistoryNav.IsChecked=true;
+                return;
+            case "updates":
+                Reveal();
+                SettingsNav.IsChecked=true;
+                return;
+            case "alerts":
+                Reveal();
+                OpenNotifications(this,new RoutedEventArgs());
+                return;
+            default:
+                Reveal();
+                if(act.Kind==AlertKind.Device)
+                {
+                    DevicesNav.IsChecked=true;
+                    if(!string.IsNullOrWhiteSpace(act.Ip)) Devices.Query.Text=act.Ip;
+                }
+                else if(!string.IsNullOrWhiteSpace(act.Ip) || !string.IsNullOrWhiteSpace(act.Host))
+                {
+                    FlowNav.IsChecked=true;
+                    FlowQuery.Text=!string.IsNullOrWhiteSpace(act.Ip)?act.Ip:act.Host;
+                }
+                else if(!string.IsNullOrWhiteSpace(act.Path))
+                {
+                    AppsNav.IsChecked=true;
+                    Search.Text=Usage.FileName(act.Path);
+                }
+                else OpenNotifications(this,new RoutedEventArgs());
+                return;
+        }
     }
     void TestAlert(object sender,RoutedEventArgs e)
     {

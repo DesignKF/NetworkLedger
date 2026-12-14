@@ -342,6 +342,8 @@ static class Smoke
                 new("02:10:20:30:40:53","192.168.1.67",true)
             ]);
             w.Devices.Networks=()=>[view];
+            w.Devices.VerifyNeighbors=(_,_,_)=>System.Threading.Tasks.Task.FromResult(new System.Collections.Generic.List<Observation>());
+            w.Devices.DiscoverLan=(_,_,_)=>System.Threading.Tasks.Task.FromResult(new System.Collections.Generic.Dictionary<string,LanHint>());
             w.DevicesNav.IsChecked=true;
             void WaitDevices()
             {
@@ -489,8 +491,32 @@ static class Smoke
             if(w.ExportButton.IsEnabled) throw new Exception("Invalid date accepted");
             w.RangeBox.SelectedIndex=4;
             w.LimitsNav.IsChecked=true;
+            var detailedProfiles=NetworkProfiles.ReadDetailed();
+            Console.WriteLine($"Windows detailed network profiles: {detailedProfiles.Count}");
             typeof(Dashboard).GetMethod("ShowCap",flags,[typeof(string)])!.Invoke(w,[files[2]]);
             if(w.CapRateUnit.Items.Count!=3 || w.CapQuotaPeriod.Items.Count!=3) throw new Exception("Traffic rule units/periods missing");
+            w.CapRateUnit.SelectedIndex=1;
+            w.CapRateUnit.SelectedIndex=2;
+            w.CapRateUnit.SelectedIndex=0;
+            if(!Environment.GetCommandLineArgs().Contains("--startup"))
+            {
+                var bw=Field<Bandwidth>("bandwidth");
+                string ruleApp=Path.Combine(tmp.FullName,"rule-smoke.exe");
+                File.WriteAllBytes(ruleApp,[]);
+                bw.Save(new Cap(ruleApp,512,128,StartMinute:60,EndMinute:120,QuotaMiB:50,QuotaPeriod:"Week",DaysMask:31,Id:"smk1"));
+                bw.Save(new Cap(Cap.Computer,2048,0,Enabled:false));
+                w.HomeNav.IsChecked=true;
+                w.LimitsNav.IsChecked=true;
+                w.UpdateLayout();
+                if(w.CapList.Items.Count!=2 || w.NoCaps.IsVisible) throw new Exception("Traffic rules list did not render saved rules");
+                Render("limits-populated");
+                bw.Remove(ruleApp+"#smk1");
+                bw.Remove(Cap.Computer);
+                typeof(Dashboard).GetMethod("Refresh",flags)!.Invoke(w,null);
+            }
+            w.HistoryNav.IsChecked=true;
+            w.ChartRange.SelectedIndex=2;
+            if(!w.AdapterFilter.IsEnabled) throw new Exception("AdapterFilter should remain enabled in Hourly history view");
             w.RulesNav.IsChecked=true;
             if(w.FirewallTabs.Children.Count<3) throw new Exception("Firewall tabs missing");
             Render("firewall");

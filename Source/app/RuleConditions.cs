@@ -41,10 +41,10 @@ sealed partial record Cap
         !Enabled?"Paused":"",
         DaysText,
         Scheduled?Clock(StartMinute)+"–"+Clock(EndMinute):"",
-        QuotaMiB>0?$"After {QuotaMiB:N0} MiB ({QuotaPeriod.ToLowerInvariant()})":"",
-        NetworkId==""?"":NetworkId==MeteredNetwork?"Metered networks":"Selected network",
-        Address,RemotePort==0?"":"Remote port "+RemotePort,LocalPort==0?"":"Local port "+LocalPort,
-        Protocol=="Any"?"":Protocol,Weight==0?"":$"Share weight {Weight}"}.Where(x=>x!=""));
+        QuotaMiB>0?$"After {QuotaMiB:N0} MiB ({(QuotaPeriod??"Month").ToLowerInvariant()})":"",
+        string.IsNullOrEmpty(NetworkId)?"":NetworkId==MeteredNetwork?"Metered networks":"Selected network",
+        Address??"",RemotePort==0?"":"Remote port "+RemotePort,LocalPort==0?"":"Local port "+LocalPort,
+        (Protocol??"Any")=="Any"?"":Protocol,Weight==0?"":$"Share weight {Weight}"}.Where(x=>!string.IsNullOrEmpty(x)));
 
     public bool Host=>Address!="" && !IPAddress.TryParse(Address.Split('/')[0],out _) && Uri.CheckHostName(Address)==UriHostNameType.Dns;
     static (IPAddress First,IPAddress Last)? Range(string value)

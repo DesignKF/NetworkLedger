@@ -82,10 +82,31 @@ static class SecurityAndDiscoveryTests
             !ToastNotifier.IsQuiet(quietOpts,new DateTimeOffset(2026,1,1,12,0,0,TimeSpan.Zero)),"quiet hours handle overnight boundary");
         tn.SnoozeUntilQuit();
         check(tn.IsSuppressed(new AlertOptions(),DateTimeOffset.UtcNow),"snooze until quit suppresses desktop popups");
+        var connAlert=new Alert(DateTimeOffset.UtcNow,AlertKind.Connection,"New connection","app.exe connected to <test> & 1.2.3.4",@"C:\Apps\demo.exe","1.2.3.4","cdn.example.com");
+        string xml=ToastNotifier.BuildToastXml(connAlert,"\n+ 2 more in Notifications",canBlock:true);
+        var doc=System.Xml.Linq.XDocument.Parse(xml);
+        check(doc.Root?.Name=="toast" && xml.Contains("Inspect") && xml.Contains("Mute app") && xml.Contains("Block app") && xml.Contains("&lt;test&gt;"),"WinRT toast XML builds valid escaped payload with interactive buttons");
+        string encoded=ToastNotifier.EncodeArgs("block",connAlert);
+        check(ToastNotifier.TryParseArgs(encoded,out var parsedAct) && parsedAct.Action=="block" && parsedAct.Kind==AlertKind.Connection && parsedAct.Path==@"C:\Apps\demo.exe" && parsedAct.Ip=="1.2.3.4","WinRT toast action arguments round-trip cleanly");
 
-        // LAN discovery SSDP / NetBIOS parsers
-        var ssdp=LanDiscovery.ParseSsdpPacket("NOTIFY * HTTP/1.1\r\nSERVER: Linux/4.0 UPnP/1.0 Epson Printer/2.1\r\nUSN: uuid:1\r\n",IPAddress.Parse("192.168.1.80"));
-        check(ssdp!=null && ssdp.DeviceType=="Printer","SSDP parser infers device category from SERVER banner");
+        // LAN discovery SSDP / UPnP XML / Apple model / NetBIOS parsers
+        var ssdp=LanDiscovery.ParseSsdpPacket("NOTIFY * HTTP/1.1\r\nSERVER: Linux/4.0 UPnP/1.0 Epson Printer/2.1\r\nLOCATION: http://192.168.1.80:80/desc.xml\r\nUSN: uuid:1\r\n",IPAddress.Parse("192.168.1.80"));
+        check(ssdp!=null && ssdp.DeviceType=="Printer" && LanDiscovery.ExtractSsdpLocation("LOCATION: http://192.168.1.80:80/desc.xml")=="http://192.168.1.80:80/desc.xml","SSDP parser infers category and extracts LOCATION URL");
+
+        string upnpXml="""
+            <root xmlns="urn:schemas-upnp-org:device-1-0">
+              <device>
+                <deviceType>urn:schemas-upnp-org:device:Printer:1</deviceType>
+                <friendlyName>Office LaserJet</friendlyName>
+                <manufacturer>HP Inc.</manufacturer>
+                <modelName>LaserJet Pro M404</modelName>
+              </device>
+            </root>
+            """;
+        var upnp=LanDiscovery.ParseUpnpDeviceXml(upnpXml,IPAddress.Parse("192.168.1.81"));
+        check(upnp!=null && upnp.Hostname=="Office LaserJet" && upnp.Manufacturer=="HP Inc" && upnp.Model=="LaserJet Pro M404" && upnp.DeviceType=="Printer","UPnP XML parser extracts friendly name, manufacturer, model, and type");
+        check(LanDiscovery.ParseUpnpDeviceXml("<!DOCTYPE foo [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><root><device><friendlyName>&xxe;</friendlyName></device></root>",IPAddress.Parse("192.168.1.82"))==null,"UPnP XML parser rejects DTD/XXE payloads");
+        check(LanDiscovery.MapModelName("iPhone15,2")=="iPhone 14 Pro" && LanDiscovery.MapModelName("MacBookPro18,1")=="MacBook Pro" && LanDiscovery.MapModelName("AppleTV14,1")=="Apple TV","Apple mDNS model codes map to readable names");
 
         byte[] nbPacket=new byte[57+18];
         nbPacket[56]=1;

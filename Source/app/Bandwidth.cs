@@ -45,10 +45,19 @@ sealed class Bandwidth : IDisposable
             string input=File.Exists(file)?file:Path.Combine(Path.GetDirectoryName(file)!,"limits.json");
             if(File.Exists(input))
             {
-                var saved=JsonSerializer.Deserialize<Cap[]>(File.ReadAllText(input))??throw new InvalidDataException();
-                if(saved.Any(x=>x is null || !x.Valid) || saved.Select(x=>x.RuleKey).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=saved.Length)
+                var raw=JsonSerializer.Deserialize<Cap[]>(File.ReadAllText(input))??throw new InvalidDataException();
+                var saved=raw.Select(x=>x==null?null:x with
+                {
+                    Address=x.Address??"",
+                    Protocol=string.IsNullOrEmpty(x.Protocol)?"Any":x.Protocol,
+                    Id=x.Id??"",
+                    DaysMask=x.DaysMask==0?127:x.DaysMask,
+                    QuotaPeriod=string.IsNullOrEmpty(x.QuotaPeriod)?"Month":x.QuotaPeriod,
+                    NetworkId=x.NetworkId??""
+                }).ToArray();
+                if(saved.Any(x=>x is null || !x.Valid) || saved.Select(x=>x!.RuleKey).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=saved.Length)
                     throw new InvalidDataException("Check "+Path.GetFileName(input)+" for invalid or duplicate entries.");
-                limits=saved;
+                limits=saved!;
             }
         }
         catch(Exception ex){LoadError=ex.Message;}
@@ -61,7 +70,7 @@ sealed class Bandwidth : IDisposable
         if(c.QuotaMiB<=0) return 0;
         if(c.MeterFilter) return Quotas.Used(c,now);
         var today=DateOnly.FromDateTime(now);
-        var from=c.QuotaPeriod switch
+        var from=(c.QuotaPeriod??"Month") switch
         {
             "Day"=>today,
             "Week"=>today.AddDays(-(((int)today.DayOfWeek+6)%7)),

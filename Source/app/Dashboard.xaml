@@ -951,7 +951,7 @@
      </Border>
      <DockPanel Margin="0,22,0,0">
       <Button Content="Quit Network Ledger" Click="QuitClick" DockPanel.Dock="Right"/>
-      <TextBlock Text="Network Ledger  3.3" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+      <TextBlock x:Name="AppVersionText" Text="Network Ledger" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
      </DockPanel>
     </StackPanel>
    </ScrollViewer>

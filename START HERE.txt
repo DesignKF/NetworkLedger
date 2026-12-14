@@ -1,4 +1,4 @@
-NETWORK LEDGER 3.4  |  Windows x64
+NETWORK LEDGER 3.5  |  Windows x64
 
 Quit older versions from Settings > Quit Network Ledger. Closing the window
 keeps the old version running. Run the Windows x64 MSI for a Start menu
