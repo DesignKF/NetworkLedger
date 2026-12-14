@@ -525,7 +525,8 @@ static class Smoke
             var samplePkg=new ReleasePackage(new Version(3,5,1),"NetworkLedger-3.5.1-win-x64.msi",new string('a',64),66_000_000);
             typeof(Dashboard).GetMethod("BusyUpdate",flags)!.Invoke(w,[true,true]);
             typeof(Dashboard).GetMethod("RenderUpdateProgress",flags)!.Invoke(w,[samplePkg,new UpdateProgressReport(UpdateStage.Downloading,33_000_000,66_000_000,2_500_000)]);
-            if(w.UpdateProgress.IsIndeterminate || Math.Abs(w.UpdateProgress.Value-50)>0.5 || w.UpdatePercentText.Text!="50%" || !w.CancelUpdateButton.IsVisible)
+            w.UpdateLayout();
+            if(w.UpdateProgress.IsIndeterminate || Math.Abs(w.UpdateProgress.Value-50)>0.5 || w.UpdatePercentText.Text!="50%" || w.CancelUpdateButton.Visibility!=Visibility.Visible)
                 throw new Exception("Update download progress UI mismatch");
             typeof(Dashboard).GetMethod("RenderUpdateProgress",flags)!.Invoke(w,[samplePkg,new UpdateProgressReport(UpdateStage.Installing,40,100,0)]);
             if(w.UpdateProgress.IsIndeterminate || Math.Abs(w.UpdateProgress.Value-40)>0.5 || w.UpdatePercentText.Text!="40%")
