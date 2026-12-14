@@ -1,6 +1,6 @@
 ## What's new in 3.5.0
 
-- **Traffic rules crash fix & diagnostics**: Fixed a COM ABI mismatch (`INetworkConnectionCost.GetCost` missing `[PreserveSig]`) and hardened `LimitControls` / `Bandwidth` rule loading, quota refreshes, and ComboBox selection handling so opening or editing **Traffic rules** never crashes. Added automatic crash logging to `%LOCALAPPDATA%\NetworkLedger\crash.log` with graceful UI error recovery.
+- **Traffic rules crash fix & diagnostics**: Fixed the crash when opening **Traffic rules** with saved rules (`ProgressBar.Value` defaulting to two-way binding against read-only `QuotaPercent`), fixed the `INetworkConnectionCost.GetCost` COM `[PreserveSig]` signature, hardened rule loading/quota refresh guards, and added `%LOCALAPPDATA%\NetworkLedger\crash.log` with graceful UI error recovery.
 - **Native Windows interactive toasts**: Replaced legacy tray balloon tips with native Windows 10/11 WinRT interactive toast notifications (`DesignKF.NetworkLedger` AUMID registered on the Start Menu shortcut and user profile) featuring quick action buttons (**Inspect**, **Mute app**, **Block app**, **View devices**, **View history**, **Open updates**), with automatic fallback to tray balloons when unavailable.
 - **Per-adapter hourly history**: Added lazy per-adapter hourly sidecar storage (`.adapter-hours.json`) with automatic pruning and backup support, keeping the **Adapter filter** active across **Daily**, **Monthly**, and **Hourly** history views.
 - **Overhauled LAN Device discovery & plain-English inventory**:
