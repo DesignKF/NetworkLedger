@@ -21,8 +21,12 @@ static class UpdateTests
         check(list.Count==2 && list[0].Version.ToString()=="3.2.0" && list[1].Version.ToString()=="3.0.0" &&
             Releases.Parse(json,true).Single().Version.ToString()=="3.4.0","stable release order, edition matching, upgrade and rollback");
         using var dest=new MemoryStream();
-        await Releases.Verify(new MemoryStream(bytes),dest,list[0],default);
-        check(dest.ToArray().SequenceEqual(bytes),"verified package bytes");
+        var reports=new List<UpdateProgressReport>();
+        var sink=new SyncProgress<UpdateProgressReport>(reports.Add);
+        await Releases.Verify(new MemoryStream(bytes),dest,list[0],default,sink);
+        check(dest.ToArray().SequenceEqual(bytes) &&
+            reports.Any(r=>r.Stage==UpdateStage.Downloading && r.Completed==bytes.Length && r.Percent==100) &&
+            reports.Any(r=>r.Stage==UpdateStage.Verifying),"verified package bytes with download & verify progress");
         foreach(var bad in new byte[][]{[1,2],[1,2,4],[1,2,3,4]})
         {
             try{await Releases.Verify(new MemoryStream(bad),Stream.Null,list[0],default);throw new Exception("Accepted bad download");}
@@ -36,5 +40,23 @@ static class UpdateTests
         }
         try{Releases.ExtractPortable(zip,temp);throw new Exception("Unexpected entry accepted");}
         catch(InvalidDataException){check(!File.Exists(Path.Combine(temp,"invalid.txt")),"portable extraction rejects traversal before writing");}
+
+        using var goodZip=new MemoryStream();
+        using(var archive=new ZipArchive(goodZip,ZipArchiveMode.Create,true))
+        {
+            using(var s=new StreamWriter(archive.CreateEntry("Network Ledger/NetworkLedger.exe").Open())) s.Write("exe");
+            using(var s=new StreamWriter(archive.CreateEntry("Network Ledger/readme.txt").Open())) s.Write("hi");
+        }
+        string extractDir=Path.Combine(temp,"portable-ok");
+        var extractReports=new List<UpdateProgressReport>();
+        Releases.ExtractPortable(goodZip,extractDir,new SyncProgress<UpdateProgressReport>(extractReports.Add));
+        check(File.Exists(Path.Combine(extractDir,"Network Ledger","NetworkLedger.exe")) &&
+            extractReports.Any(r=>r.Stage==UpdateStage.Installing && r.Completed==2 && r.Total==2 && r.Percent==100),
+            "portable extraction reports live installation progress");
+    }
+
+    sealed class SyncProgress<T>(Action<T> onReport):IProgress<T>
+    {
+        public void Report(T value)=>onReport(value);
     }
 }
