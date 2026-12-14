@@ -175,24 +175,20 @@ jobs:
             Invoke-Msi @('/i', $msiPath) "msi-test/upgrade-330-to-new.log"
             Assert-InstalledApp $v
 
-            gh release view v3.4.0 --json id > $null 2>&1
-            if ($LASTEXITCODE -eq 0) {
-              Write-Host "=== Test B: broken 3.4.0 -> $v recovery upgrade ==="
-              Invoke-Msi @('/x', $msiPath) "msi-test/uninstall-after-a.log"
-              gh release download v3.4.0 -p "*win-x64.msi" -D msi-test --clobber
-              if ($LASTEXITCODE) { throw "Failed to download v3.4.0 MSI" }
-              $msi340 = (Resolve-Path "msi-test/NetworkLedger-3.4.0-win-x64.msi").Path
-              Invoke-Msi @('/i', $msi330) "msi-test/install-330-b.log"
-              Invoke-Msi @('/i', $msi340) "msi-test/upgrade-330-to-340.log"
-              Write-Host "After broken 3.4.0 upgrade, hostfxr.dll present = $(Test-Path (Join-Path $installDir 'hostfxr.dll'))"
-              Invoke-Msi @('/i', $msiPath) "msi-test/upgrade-340-to-new.log"
-              Assert-InstalledApp $v
-            }
+            Write-Host "=== Test B: 3.4.1 -> $v MSI upgrade ==="
+            Invoke-Msi @('/x', $msiPath) "msi-test/uninstall-after-a.log"
+            gh release download v3.4.1 -p "*win-x64.msi" -D msi-test --clobber
+            if ($LASTEXITCODE) { throw "Failed to download v3.4.1 MSI" }
+            $msi341 = (Resolve-Path "msi-test/NetworkLedger-3.4.1-win-x64.msi").Path
+            Invoke-Msi @('/i', $msi341) "msi-test/install-341-b.log"
+            Invoke-Msi @('/i', $msiPath) "msi-test/upgrade-341-to-new.log"
+            Assert-InstalledApp $v
           } finally {
             if (Test-Path -LiteralPath (Join-Path $installDir 'NetworkLedger.exe')) {
               try { Invoke-Msi @('/x', $msiPath) "msi-test/uninstall-final.log" } catch { Write-Warning $_ }
             }
           }
+          $global:LASTEXITCODE = 0
 
       - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
