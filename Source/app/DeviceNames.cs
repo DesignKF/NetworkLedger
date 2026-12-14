@@ -10,6 +10,7 @@ partial class DevicesPane
 {
     internal Func<Dictionary<string,NameHint>> ReadHints=WindowsNames;
     internal Func<string,Task<string>> ResolveName=Lookup;
+    internal Func<NetworkView,IReadOnlyList<(string Ip,bool NeedName,bool NeedType)>,CancellationToken,Task<Dictionary<string,LanHint>>> DiscoverLan=LanDiscovery.DiscoverAsync;
     DateTimeOffset nextHints;
     bool readingHints,lookingUp;
 
@@ -56,35 +57,70 @@ partial class DevicesPane
         return entries.Any(n=>n.Mac==mac && n.Reachable) && entries.All(n=>n.Mac==mac);
     }
 
-    async void RefreshHints(NetworkView view,List<NetworkView> views)
+    static void ApplyLanHint(Client client,LanHint extra)
     {
-        if(readingHints || !IsVisible || DateTimeOffset.UtcNow<nextHints || view.Key=="") return;
+        if(extra.Hostname!="" && client.WindowsHint=="")
+        {
+            client.WindowsHint=extra.Hostname;
+            client.HintSource=extra.Source;
+        }
+        if(extra.Model!="" && client.TransientModel=="") client.TransientModel=extra.Model;
+        if(extra.Manufacturer!="" && client.TransientManufacturer=="") client.TransientManufacturer=extra.Manufacturer;
+        if(extra.DeviceType!="" && client.TransientType=="") client.TransientType=extra.DeviceType;
+    }
+
+    async void RefreshHints(NetworkView view,List<NetworkView> views,bool force=false)
+    {
+        if(readingHints || !IsVisible || (!force && DateTimeOffset.UtcNow<nextHints) || view.Key=="") return;
         var target=book;
-        var candidates=target.Clients.Where(c=>c.Recent && Unique(views,view,c.Ip,c.Mac))
+        var candidates=target.Clients.Where(c=>c.Recent && (Unique(views,view,c.Ip,c.Mac) || view.OnLink(c.Ip)))
             .Select(c=>(Client:c,c.Ip)).ToArray();
         if(candidates.Length==0) return;
         readingHints=true;
-        nextHints=DateTimeOffset.UtcNow.AddMinutes(1);
+        nextHints=DateTimeOffset.UtcNow.AddSeconds(45);
         try
         {
             var hints=await Task.Run(ReadHints);
-            var lan=lanDiscovery?.Snapshot();
+            var passiveLan=lanDiscovery?.Snapshot();
             if(stopped || suspended || book!=target || network?.Key!=view.Key) return;
             foreach(var (client,ip) in candidates)
             {
                 if(!client.Recent || client.Ip!=ip) continue;
                 var hint=hints.GetValueOrDefault(ip);
-                if(hint==null && lan!=null && lan.TryGetValue(ip,out var lHint) && lHint.Hostname!="")
-                    hint=new(lHint.Hostname,lHint.Source);
-                client.WindowsHint=hint?.Name??"";
-                client.HintSource=hint?.Source??"";
-                if(lan!=null && lan.TryGetValue(ip,out var extra))
+                if(hint!=null)
                 {
-                    if(extra.Model!="" && client.Model=="") client.Model=extra.Model;
-                    if(extra.DeviceType!="" && client.ReportedType=="") client.ReportedType=extra.DeviceType;
+                    client.WindowsHint=hint.Name;
+                    client.HintSource=hint.Source;
                 }
+                if(passiveLan!=null && passiveLan.TryGetValue(ip,out var extra))
+                    ApplyLanHint(client,extra);
             }
             if(IsVisible) ShowList();
+
+            if(DiscoveryCheck.IsChecked==true)
+            {
+                var probeTargets=candidates.Select(x=>(
+                    x.Ip,
+                    NeedName:string.IsNullOrEmpty(x.Client.RouterName) && string.IsNullOrEmpty(x.Client.ImportedName) &&
+                             string.IsNullOrEmpty(x.Client.ResolvedName) && string.IsNullOrEmpty(x.Client.WindowsHint),
+                    NeedType:string.IsNullOrEmpty(x.Client.CustomType) && string.IsNullOrEmpty(x.Client.ReportedType) &&
+                             string.IsNullOrEmpty(x.Client.TransientType) && x.Client.TypeLabel=="Device"
+                )).ToArray();
+                using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                var activeLan=await DiscoverLan(view,probeTargets,cts.Token);
+                if(stopped || suspended || book!=target || network?.Key!=view.Key) return;
+                bool updated=false;
+                foreach(var (client,ip) in candidates)
+                {
+                    if(!client.Recent || client.Ip!=ip) continue;
+                    if(activeLan.TryGetValue(ip,out var extra))
+                    {
+                        ApplyLanHint(client,extra);
+                        updated=true;
+                    }
+                }
+                if(updated && IsVisible) ShowList();
+            }
         }
         catch(Exception){ /* Names are optional. Keep the observed addresses available. */ }
         finally{readingHints=false;}
@@ -94,7 +130,7 @@ partial class DevicesPane
     {
         try
         {
-            var result=await Dns.GetHostEntryAsync(IPAddress.Parse(ip)).WaitAsync(TimeSpan.FromSeconds(5));
+            var result=await Dns.GetHostEntryAsync(IPAddress.Parse(ip)).WaitAsync(TimeSpan.FromSeconds(4));
             var name=result.AddressList.Any(a=>a.ToString()==ip)?Client.CleanName(result.HostName):"";
             if(name!="") return name;
         }
@@ -115,14 +151,14 @@ partial class DevicesPane
             if(!await Task.Run(MatchesNow)) {Notice("Windows cannot confirm this address on a single network.");return;}
             var name=await ResolveName(ip);
             if(!await Task.Run(MatchesNow) || stopped || suspended || client.Owner!=book || client.Ip!=ip || !client.Recent) return;
-            if(name==""){Notice("No matching hostname. You can import a router list or enter a name and type.");return;}
+            if(name==""){Notice("No matching hostname found. You can import a router list or enter a name and type.");return;}
             client.ResolvedName=name;
             book.Changed();
             if(remembered && !Persist()) return;
-            Notice("Windows returned "+name+" for "+ip+".");
+            Notice("Resolved "+name+" for "+ip+".");
             ShowList();
         }
-        catch(Exception){if(!stopped) Notice("Windows could not resolve this name. You can import a router list or enter a name and type.");}
+        catch(Exception){if(!stopped) Notice("Could not resolve a hostname for this device. You can import a router list or enter a name.");}
         finally
         {
             lookingUp=false;

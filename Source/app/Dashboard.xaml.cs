@@ -52,6 +52,8 @@ partial class Dashboard : Window
         InitializeView();
         InitializeUpdates();
         InitializeFirewallControls();
+        InitializeCapControls();
+        AppVersionText.Text="Network Ledger  "+Releases.Current;
         IEnumerable<string> prior=[];
         try{prior=ledger.Read(DateOnly.MinValue,DateOnly.MaxValue).Keys;}
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){historyError=ex.Message;}
@@ -171,9 +173,8 @@ partial class Dashboard : Window
 
     void UpdateAdapterFilterState()
     {
-        bool hourly=History && historyIndex==2;
-        AdapterFilter.IsEnabled=!hourly;
-        AdapterFilter.ToolTip=hourly?"Adapter filter applies to Daily and Monthly views":"Filter history by network adapter";
+        AdapterFilter.IsEnabled=History;
+        AdapterFilter.ToolTip="Filter Daily, Monthly, and Hourly history by network adapter";
     }
 
     void RefreshAdapters()
@@ -350,7 +351,7 @@ partial class Dashboard : Window
                 else if(Rules && firewallTab==2) ShowSystemRules();
                 else
                 {
-                    string? adapter=History && historyIndex!=2?SelectedAdapter:null;
+                    string? adapter=History?SelectedAdapter:null;
                     var data=Rules?new Dictionary<string,Counters>(StringComparer.OrdinalIgnoreCase):ledger.Read(range.From,range.To,adapter);
                     if(Apps && ActiveOnly.IsChecked==true)
                         foreach(var key in meter.ActivePaths) data.TryAdd(key,default);

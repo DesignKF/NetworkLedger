@@ -59,17 +59,21 @@ sealed partial class Client
     public string Manufacturer {get;set;}="";
     [JsonIgnore] public DeviceBook Owner {get;set;}=null!;
     [JsonIgnore] public string Network=>Owner.Title;
-    [JsonIgnore] public string Maker=>Manufacturer!=""?Manufacturer+" (reported)":Vendor!=""?Vendor+" (MAC vendor)":"Unknown";
-    [JsonIgnore] public string ModelText=>Model==""?"Unknown":Model+" (reported)";
-    [JsonIgnore] public string HardwareInfo=>Maker+" / "+ModelText;
+    [JsonIgnore] public string Maker=>EffectiveManufacturer!=""?EffectiveManufacturer:Vendor!=""?Vendor:IsPrivateMac?"Private Wi-Fi address":"Unknown";
+    [JsonIgnore] public string ModelText=>EffectiveModel==""?"Unknown":EffectiveModel;
+    [JsonIgnore] public string HardwareInfo=>ModelDisplay;
     [JsonIgnore] public string NetworkTag=>Owner.Key==""?"Session":Owner.Key[..8];
-    [JsonIgnore] public string Connection=>Recent?"Observed":LastConfirmed is {} last?
-        (DateTimeOffset.Now-last<TimeSpan.FromMinutes(3)?"Seen recently":"Not seen recently"):
-        Evidence=="Cached"?"Cached only":"Unknown";
+    [JsonIgnore] public string AccessState {get;set;}="";
+    [JsonIgnore] public string Connection=>AccessState!=""?AccessState:Recent?"Online":"Offline";
+    [JsonIgnore] public string StatusDetail=>AccessState=="Blocked"?"Blocked by router":
+        AccessState=="Limited"?"Speed-limited by router":
+        Recent?(Evidence=="Router"?"Online · confirmed by router":"Online · reachable on network"):
+        LastConfirmed is {} last?$"Offline · last seen {last.ToLocalTime():MMM d, HH:mm}":
+        Evidence=="Cached"?"Offline · cached address only":"Offline";
     [JsonIgnore] public uint AddressOrder=>System.Net.IPAddress.TryParse(Ip,out var ip) && ip.GetAddressBytes() is {Length:4} bytes?
         System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes):0;
     public bool Matches(string query)=>query=="" ||
-        $"{Display} {Detected} {HardwareInfo} {Ip} {Ipv6} {Mac} {DeviceType}".Contains(query,StringComparison.OrdinalIgnoreCase) ||
+        $"{Display} {Detected} {ModelDisplay} {Vendor} {Ip} {Ipv6} {Mac} {TypeLabel} {DeviceType} {Connection}".Contains(query,StringComparison.OrdinalIgnoreCase) ||
         (query.Any(char.IsAsciiHexDigit) &&
             Mac.Replace(":","").Contains(query.Replace("-","").Replace(":",""),StringComparison.OrdinalIgnoreCase));
     public bool Trusted {get;set;}
@@ -81,7 +85,7 @@ sealed partial class Client
     [JsonIgnore] public bool Recent=>Evidence is "Reachable" or "Router";
     [JsonIgnore] public string Vendor=>Vendors.Lookup(Mac);
     [JsonIgnore] public string Status=>Trusted?"Known":"Review";
-    [JsonIgnore] public string Last=>LastConfirmed?.ToLocalTime().ToString("MMM d, HH:mm")??"Unknown";
+    [JsonIgnore] public string Last=>Recent?"Now":LastConfirmed?.ToLocalTime().ToString("MMM d, HH:mm")??"—";
     public void Log(DateTimeOffset now,string text)
     {
         Events.Insert(0,new(now,text));
@@ -117,7 +121,7 @@ sealed class DeviceBook
         foreach(var c in Clients)
         {
             c.Evidence="History";
-            c.WindowsHint=c.HintSource="";
+            c.WindowsHint=c.HintSource=c.TransientType=c.TransientModel=c.TransientManufacturer=c.AccessState="";
         }
         if(Interrupted || !Initialized) return;
         Gaps.Insert(0,new(now,"Recording gap · "+reason));
@@ -208,7 +212,7 @@ sealed class DeviceBook
             if(entry.Reachable && client.Ip!=entry.Ip)
             {
                 client.Log(now,$"Address changed · {client.Ip} → {entry.Ip}");
-                client.WindowsHint=client.HintSource=client.ResolvedName="";
+                client.WindowsHint=client.HintSource=client.ResolvedName=client.TransientType=client.TransientModel=client.TransientManufacturer="";
                 client.Ip=entry.Ip;
                 Dirty=true;
             }
@@ -232,7 +236,7 @@ sealed class DeviceBook
         foreach(var client in Clients)
         {
             if(!seen.Contains(client.Mac)) client.Evidence="History";
-            if(!client.Recent) client.WindowsHint=client.HintSource="";
+            if(!client.Recent) client.WindowsHint=client.HintSource=client.TransientType=client.TransientModel=client.TransientManufacturer="";
         }
         if(!Initialized) Dirty=true;
         Initialized=true;

@@ -116,6 +116,8 @@ static class DeviceWorkflow
                 var d=w.Devices;
                 var active=home;
                 d.Networks=()=>[active];
+                d.VerifyNeighbors=(_,_,_)=>Task.FromResult(new List<Observation>());
+                d.DiscoverLan=(_,_,_)=>Task.FromResult(new Dictionary<string,LanHint>());
                 d.ReadHints=()=>new(){{"192.168.1.48",new("Office-laptop.local","Windows DNS cache")}};
                 d.ResolveName=_=>Task.FromResult("Office-printer.local");
                 using var signal=new EventWaitHandle(false,EventResetMode.AutoReset);
@@ -145,16 +147,14 @@ static class DeviceWorkflow
                     Render(w,"device-list");
                     Check(!HasBottomBar(grid),"default list fits without a bottom scrollbar");
                     var unlabelled=grid.Items.Cast<Client>().Single(c=>c.Mac.EndsWith("52"));
-                    Check(unlabelled.Display.Contains("304052") && unlabelled.DeviceType=="Unknown","anonymous client has a unique MAC label");
-                    Click(TypeButton(grid)??throw new Exception("No type picker in device list"));
-                    Pump(()=>true);
-                    Check(grid.SelectedItem==unlabelled,"Set type selects the correct device");
-                    Check(d.TypeChoice.IsDropDownOpen,"Set type opens the type choices");
-                    d.TypeChoice.IsDropDownOpen=false;
+                    Check(unlabelled.Display.Contains("304052") && !unlabelled.Display.Contains("Local MAC") && unlabelled.TypeLabel=="Device" && unlabelled.Connection=="Offline",
+                        "anonymous private-MAC device uses friendly label, Device type, and Offline status");
+                    grid.SelectedItem=unlabelled;
+                    Pump(()=>d.DetailCard.IsVisible);
                     d.TypeChoice.SelectedItem="Camera";
                     Click(d.SaveButton);
-                    Check(DeviceBook.Load(file).Clients.Last() is {CustomType:"Camera",Label:""} && unlabelled.DeviceType=="Camera (yours)",
-                        "device type saved without turning a generated label into an alias");
+                    Check(DeviceBook.Load(file).Clients.Last() is {CustomType:"Camera",Label:""} && unlabelled.TypeLabel=="Camera" && unlabelled.DeviceType=="Camera (yours)",
+                        "device type override saved without turning generated label into alias");
                     Click(d.CloseButton);
                     w.ThemeChoice.SelectedIndex=0;
                     w.Width=980;
@@ -165,10 +165,10 @@ static class DeviceWorkflow
                     Pump(()=>true);
                     var laptop=grid.Items.Cast<Client>().Single(c=>c.Mac.EndsWith("51"));
                     grid.SelectedItem=laptop;
-                    Check(laptop.NameSource=="Windows DNS cache" && laptop.DeviceType=="Laptop (inferred)","active Windows name hint and inferred type");
+                    Check(laptop.NameSource=="Windows DNS cache" && laptop.TypeLabel=="Laptop" && laptop.Connection=="Online","active Windows name hint, Laptop type, and Online status");
                     Click(d.LookupButton);
                     Pump(()=>d.LookupButton.IsEnabled);
-                    Check(laptop.Detected=="Office-printer.local" && laptop.DeviceType=="Printer (inferred)","Windows lookup with fresh address confirmation");
+                    Check(laptop.Detected=="Office-printer.local" && laptop.TypeLabel=="Printer","Windows lookup with fresh address confirmation");
                     Click(d.CloseButton);
                     _=d.RefreshNetwork();Pump(()=>d.ReloadButton.IsEnabled);
                     grid.Items.SortDescriptions.Add(new System.ComponentModel.SortDescription("AddressOrder",System.ComponentModel.ListSortDirection.Descending));
@@ -180,9 +180,9 @@ static class DeviceWorkflow
                     grid.Items.SortDescriptions.Clear();
                     d.Query.Text="Model Z";
                     d.Scope.SelectedItem=grid.Items.Cast<Client>().First(c=>c.Owner.Key==home.Key).Network;
-                    d.Types.SelectedItem="Phone";
-                    d.Mode.SelectedItem="Observed";
-                    Check(grid.Items.Count==1 && d.Types.SelectedIndex>0 && d.ClearButton.IsEnabled,"combined filters and model search");
+                    d.Types.SelectedItem=d.Types.Items.Cast<object>().First(x=>x.ToString()!.StartsWith("Mobile"));
+                    d.Mode.SelectedItem="Online";
+                    Check(grid.Items.Count==1 && d.Types.SelectedIndex>0 && d.ClearButton.IsEnabled,"combined filters with counted types, Online status, and model search");
                     grid.SelectedIndex=0;
                     Pump(()=>d.DetailCard.IsVisible);
                     Check(d.Alias.Text==phone.Name && !d.Manage.IsEnabled && d.UsageText.Text.Contains("Unavailable") &&

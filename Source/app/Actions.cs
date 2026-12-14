@@ -426,6 +426,12 @@ partial class Dashboard
     void Save(){flowBook.Save();bandwidth.Quotas.Save();FlushAlertLog();try{ledger.Save();saveError=null;}catch(Exception ex){saveError=ex.Message;}}
     void Try(Action act){try{act();}catch(Exception ex){ShowError(ex.Message);}}
     void ShowError(string text)=>Feedback.Show(text);
+    internal void ReportUnexpectedError(Exception ex)
+    {
+        if(closed) return;
+        try { ShowError("Something went wrong: "+ex.Message+" (details saved to crash.log)"); }
+        catch { }
+    }
     bool Confirm(string text,string title)=>DecisionDialog.Ask(this,title,text);
     void Reveal(){Show();if(WindowState==WindowState.Minimized) WindowState=WindowState.Normal;Activate();Refresh();}
     void QuitClick(object sender,RoutedEventArgs e)=>Quit();

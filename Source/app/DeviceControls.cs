@@ -135,15 +135,17 @@ partial class DevicesPane
         if(busy || network==null) return;
         var current=network;
         SetBusy(true);
-        Notice("Scanning active /24 subnet via ARP…");
+        Notice("Scanning active subnet and identifying devices…");
         try
         {
             var discovered=await LocalNetwork.ScanSubnetAsync(current,CancellationToken.None);
             if(stopped || suspended || network?.Key!=current.Key) return;
             var fresh=book.Update(current,discovered.Concat(snapshot?.Devices??[]),DateTimeOffset.Now);
+            UpdateAccessStates();
             if(remembered && book.Dirty) Persist();
-            Notice($"Subnet scan complete · {discovered.Count} reachable hosts found{(fresh.Count>0?$" ({fresh.Count} new)":"")}.");
+            Notice($"Scan complete · {discovered.Count} online device{(discovered.Count==1?"":"s")} found{(fresh.Count>0?$" ({fresh.Count} new)":"")}.");
             ShowList();
+            RefreshHints(current,[current],force:true);
         }
         catch(Exception ex){if(!stopped) Notice("Subnet scan failed. "+ex.Message);}
         finally{SetBusy(false);}
@@ -151,7 +153,10 @@ partial class DevicesPane
     void ToggleDiscovery(object sender,RoutedEventArgs e)
     {
         if(DiscoveryCheck.IsChecked==true)
+        {
             lanDiscovery??=new LanDiscoveryListener();
+            if(network!=null && IsVisible) RefreshHints(network,[network],force:true);
+        }
         else
         {
             lanDiscovery?.Dispose();

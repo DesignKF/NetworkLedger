@@ -90,6 +90,7 @@ static class Appearance
         Put(SystemColors.HighlightBrushKey,accent);
         Put(SystemColors.HighlightTextBrushKey,Contrast(accent));
         Set("Green","#008679","#57DACA");
+        Set("OnlineFill","#E3F6F1","#1B3A34");
         Put("NavSelected",Selection(accent,dark));
         Set("HoverFill","#100074CB","#19FFFFFF");
         Put("RowSelected",Selection(accent,dark));

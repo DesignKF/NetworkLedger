@@ -60,7 +60,7 @@
     </DockPanel>
     <DockPanel Margin="2,9,0,0">
      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-      <CheckBox x:Name="DiscoveryCheck" Content="mDNS/SSDP" Click="ToggleDiscovery" Margin="0,0,12,0" VerticalAlignment="Center" ToolTip="Passively listen for mDNS, SSDP, and NetBIOS device announcements"/>
+      <CheckBox x:Name="DiscoveryCheck" Content="Auto-identify" IsChecked="True" Click="ToggleDiscovery" Margin="0,0,12,0" VerticalAlignment="Center" ToolTip="Automatically identify device names, models, and types via mDNS, UPnP, DNS, and NetBIOS while viewing Devices"/>
       <CheckBox x:Name="Remember" Content="Save history" Click="RememberClick" VerticalAlignment="Center" ToolTip="Keep names and activity on this PC for the active network"/>
       <CheckBox x:Name="Alerts" Content="Device alerts" Margin="12,0,0,0" VerticalAlignment="Center" Click="AlertsClick" ToolTip="Notify for new and returning devices on the active network"/>
      </StackPanel>
@@ -72,13 +72,13 @@
    <TextBlock x:Name="Feedback" TextWrapping="Wrap" Foreground="{DynamicResource WarnInk}"/>
   </Border>
   <WrapPanel Grid.Row="2" x:Name="Filters" Margin="0,10,0,4">
-   <Grid Width="170" Margin="0,0,6,6">
+   <Grid Width="178" Margin="0,0,6,6">
     <TextBox x:Name="Query" TextChanged="Filtered" Padding="9,5" AutomationProperties.Name="Search devices or events"/>
     <TextBlock x:Name="Hint" Text="Name, model, IP or MAC" FontSize="13" IsHitTestVisible="False" VerticalAlignment="Center" Margin="10,0" Foreground="{DynamicResource Muted}"/>
    </Grid>
    <ComboBox x:Name="Scope" Width="166" Margin="0,0,6,6" SelectionChanged="Filtered" AutomationProperties.Name="Filter by network" ToolTip="{Binding SelectedItem, RelativeSource={RelativeSource Self}}"/>
-   <ComboBox x:Name="Types" Width="157" Margin="0,0,6,6" SelectionChanged="Filtered" AutomationProperties.Name="Device type"/>
-   <ComboBox x:Name="Mode" Width="172" Margin="0,0,6,6" SelectionChanged="Filtered" AutomationProperties.Name="Status or trust"/>
+   <ComboBox x:Name="Types" Width="162" Margin="0,0,6,6" SelectionChanged="Filtered" AutomationProperties.Name="Device type"/>
+   <ComboBox x:Name="Mode" Width="146" Margin="0,0,6,6" SelectionChanged="Filtered" AutomationProperties.Name="Status or trust"/>
    <ComboBox x:Name="EventKind" Width="137" Margin="0,0,6,6" Visibility="Collapsed" SelectionChanged="Filtered" AutomationProperties.Name="Event type"/>
    <WrapPanel x:Name="Dates" Visibility="Collapsed">
     <TextBlock VerticalAlignment="Center" Text="From" Margin="0,0,6,6"/>
@@ -95,7 +95,7 @@
     <TextBlock x:Name="Counts" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,10,0"/>
     <Button Style="{DynamicResource Flat}" Content="Export CSV" Click="ExportDevices"/>
     <Button x:Name="RenameButton" Style="{DynamicResource Flat}" Content="Rename" Click="RenameRow" ToolTip="Rename selected device (F2)" IsEnabled="False"/>
-    <CheckBox x:Name="AllColumns" VerticalAlignment="Center" Margin="8,0,0,0" Content="All columns" Click="ColumnsClick" ToolTip="Show every sortable column, including IP, trust and last confirmed"/>
+    <CheckBox x:Name="AllColumns" VerticalAlignment="Center" Margin="8,0,0,0" Content="All columns" Click="ColumnsClick" ToolTip="Show every sortable column, including MAC, network, trust and last seen"/>
     <WrapPanel x:Name="RetentionPanel" Visibility="Collapsed">
      <TextBlock Text="Active network · keep events" VerticalAlignment="Center" Margin="10,0,8,0"/>
      <ComboBox x:Name="Retention" Width="114" SelectionChanged="ChangeRetention" AutomationProperties.Name="Active network event retention"/>
@@ -119,14 +119,14 @@
        <TextBox x:Name="Alias" MaxLength="60" AutomationProperties.Name="Friendly name" KeyDown="AliasKey"/>
        <DockPanel Margin="0,6,0,0">
         <TextBlock DockPanel.Dock="Left" Text="Device type" Margin="0,0,10,0" VerticalAlignment="Center"/>
-        <ComboBox x:Name="TypeChoice" AutomationProperties.Name="Device type override" ToolTip="Automatic uses reported and inferred types. Your choice overrides both."/>
+        <ComboBox x:Name="TypeChoice" AutomationProperties.Name="Device type override" ToolTip="Automatic identifies the device type for you. Pick a type only if you want to override it."/>
        </DockPanel>
        <DockPanel Margin="0,6,0,8">
         <Button x:Name="SaveButton" DockPanel.Dock="Right" Content="Save" Click="SaveName"/>
         <Button x:Name="ResetButton" DockPanel.Dock="Right" Content="Reset" Click="ResetName" ToolTip="Use detected name" Style="{DynamicResource Flat}"/>
         <CheckBox x:Name="Known" Content="Known device" FontSize="13" ToolTip="Personal label only" VerticalAlignment="Center"/>
        </DockPanel>
-       <Button x:Name="LookupButton" Click="LookupClick" Style="{DynamicResource Flat}" Content="Look up name" HorizontalAlignment="Left" ToolTip="Ask Windows DNS or NetBIOS for this currently observed device’s hostname"/>
+       <Button x:Name="LookupButton" Click="LookupClick" Style="{DynamicResource Flat}" Content="Look up name" HorizontalAlignment="Left" ToolTip="Ask Windows DNS or NetBIOS for this online device’s hostname"/>
        <TextBlock x:Name="Info" TextWrapping="Wrap" FontSize="13" LineHeight="20" Foreground="{DynamicResource Muted}"/>
        <DockPanel Margin="0,2,0,8">
         <Button DockPanel.Dock="Right" Click="CopyMac" Style="{DynamicResource Flat}" ToolTip="Copy MAC address" AutomationProperties.Name="Copy MAC address"><TextBlock Style="{DynamicResource Glyph}" Text="&#xE8C8;"/></Button>
@@ -174,67 +174,82 @@
      <DataGrid x:Name="GridClients" SizeChanged="FitColumns" SelectionChanged="Pick" RowHeight="54" CanUserSortColumns="True" CanUserResizeColumns="True"
        PreviewKeyDown="ListKey" AutomationProperties.Name="Network devices" FontSize="13">
       <DataGrid.Columns>
-       <DataGridTemplateColumn Header="Device" SortMemberPath="Display" Width="1.15*" MinWidth="152">
+       <DataGridTemplateColumn Header="Type" Width="146" MinWidth="130" SortMemberPath="TypeLabel">
         <DataGridTemplateColumn.CellTemplate><DataTemplate>
-         <DockPanel ToolTip="{Binding NameTip}">
-          <Border Background="{DynamicResource NavSelected}" CornerRadius="7" Width="30" Height="30" Margin="0,0,8,0">
+         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" ToolTip="{Binding DeviceType}">
+          <Border Background="{DynamicResource NavSelected}" CornerRadius="7" Width="30" Height="30" Margin="0,0,9,0">
            <TextBlock Style="{DynamicResource Glyph}" Foreground="{DynamicResource Blue}" HorizontalAlignment="Center" Text="{Binding Icon}"/>
           </Border>
-          <StackPanel VerticalAlignment="Center">
-           <TextBlock Text="{Binding Display}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-           <TextBlock Text="{Binding Ip}" Foreground="{DynamicResource Muted}" FontSize="12"/>
-          </StackPanel>
-         </DockPanel>
+          <TextBlock Text="{Binding TypeLabel}" VerticalAlignment="Center" FontWeight="Medium" TextTrimming="CharacterEllipsis"/>
+         </StackPanel>
         </DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="Status" Width="138" MinWidth="130" SortMemberPath="Connection">
+       <DataGridTemplateColumn Header="Device / Model" SortMemberPath="Display" Width="1.45*" MinWidth="170">
         <DataGridTemplateColumn.CellTemplate><DataTemplate>
-         <TextBlock Text="{Binding Connection}">
-          <TextBlock.Style><Style TargetType="TextBlock">
-           <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
-           <Style.Triggers><DataTrigger Binding="{Binding Recent}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Green}"/></DataTrigger></Style.Triggers>
-          </Style></TextBlock.Style>
-         </TextBlock>
+         <StackPanel VerticalAlignment="Center" ToolTip="{Binding NameTip}">
+          <TextBlock Text="{Binding Display}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Text="{Binding Subtitle}" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+         </StackPanel>
         </DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="Type" Width="124" MinWidth="108" SortMemberPath="DeviceType">
-        <DataGridTemplateColumn.CellTemplate><DataTemplate><Grid>
-         <TextBlock Text="{Binding DeviceType}" ToolTip="{Binding DeviceType}" TextWrapping="Wrap">
-          <TextBlock.Style><Style TargetType="TextBlock">
-           <Style.Triggers><DataTrigger Binding="{Binding DeviceType}" Value="Unknown"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
-          </Style></TextBlock.Style>
-         </TextBlock>
-         <Button Content="Set type" Click="ChooseType" HorizontalAlignment="Left" Padding="7,3" ToolTip="Type unknown. Pick one for this device.">
-          <Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-           <Setter Property="Visibility" Value="Collapsed"/>
-           <Style.Triggers><DataTrigger Binding="{Binding DeviceType}" Value="Unknown"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
-          </Style></Button.Style>
-         </Button>
-        </Grid></DataTemplate></DataGridTemplateColumn.CellTemplate>
+       <DataGridTemplateColumn Header="Status" Width="108" MinWidth="96" SortMemberPath="Connection">
+        <DataGridTemplateColumn.CellTemplate><DataTemplate>
+         <Border CornerRadius="11" Padding="9,3" HorizontalAlignment="Left" VerticalAlignment="Center" ToolTip="{Binding StatusDetail}">
+          <Border.Style><Style TargetType="Border">
+           <Setter Property="Background" Value="{DynamicResource TableHead}"/>
+           <Style.Triggers>
+            <DataTrigger Binding="{Binding Connection}" Value="Online"><Setter Property="Background" Value="{DynamicResource OnlineFill}"/></DataTrigger>
+            <DataTrigger Binding="{Binding Connection}" Value="Limited"><Setter Property="Background" Value="{DynamicResource WarnFill}"/></DataTrigger>
+            <DataTrigger Binding="{Binding Connection}" Value="Blocked"><Setter Property="Background" Value="{DynamicResource BadFill}"/></DataTrigger>
+           </Style.Triggers>
+          </Style></Border.Style>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+           <Ellipse Width="7" Height="7" Margin="0,0,6,0" VerticalAlignment="Center">
+            <Ellipse.Style><Style TargetType="Ellipse">
+             <Setter Property="Fill" Value="{DynamicResource Muted}"/>
+             <Style.Triggers>
+              <DataTrigger Binding="{Binding Connection}" Value="Online"><Setter Property="Fill" Value="{DynamicResource Green}"/></DataTrigger>
+              <DataTrigger Binding="{Binding Connection}" Value="Limited"><Setter Property="Fill" Value="{DynamicResource WarnInk}"/></DataTrigger>
+              <DataTrigger Binding="{Binding Connection}" Value="Blocked"><Setter Property="Fill" Value="{DynamicResource BadInk}"/></DataTrigger>
+             </Style.Triggers>
+            </Style></Ellipse.Style>
+           </Ellipse>
+           <TextBlock Text="{Binding Connection}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center">
+            <TextBlock.Style><Style TargetType="TextBlock">
+             <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+             <Style.Triggers>
+              <DataTrigger Binding="{Binding Connection}" Value="Online"><Setter Property="Foreground" Value="{DynamicResource Green}"/></DataTrigger>
+              <DataTrigger Binding="{Binding Connection}" Value="Limited"><Setter Property="Foreground" Value="{DynamicResource WarnInk}"/></DataTrigger>
+              <DataTrigger Binding="{Binding Connection}" Value="Blocked"><Setter Property="Foreground" Value="{DynamicResource BadInk}"/></DataTrigger>
+             </Style.Triggers>
+            </Style></TextBlock.Style>
+           </TextBlock>
+          </StackPanel>
+         </Border>
+        </DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="Manufacturer / model" Width="*" MinWidth="158" SortMemberPath="HardwareInfo">
-        <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel VerticalAlignment="Center" ToolTip="{Binding HardwareInfo}">
-         <TextBlock Text="{Binding Maker}" TextTrimming="CharacterEllipsis"/>
-         <TextBlock Text="{Binding ModelLine}" FontSize="12" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
-        </StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate>
+       <DataGridTemplateColumn Header="Model" Width="*" MinWidth="136" SortMemberPath="ModelDisplay">
+        <DataGridTemplateColumn.CellTemplate><DataTemplate>
+         <TextBlock Text="{Binding ModelDisplay}" ToolTip="{Binding Maker}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+        </DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="MAC address" Width="151" MinWidth="148" SortMemberPath="Mac">
-        <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Mac}" ToolTip="{Binding Mac}" TextTrimming="CharacterEllipsis"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
+       <DataGridTemplateColumn Header="IP address" Width="122" MinWidth="116" SortMemberPath="AddressOrder">
+        <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Ip}" VerticalAlignment="Center"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="Network" Width="142" MinWidth="135" SortMemberPath="Network">
+       <DataGridTemplateColumn Header="Last seen" Width="114" MinWidth="106" SortMemberPath="LastConfirmed">
+        <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Last}" ToolTip="{Binding Last}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
+       </DataGridTemplateColumn>
+       <DataGridTemplateColumn Header="MAC address" Width="148" MinWidth="144" SortMemberPath="Mac">
+        <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Mac}" ToolTip="{Binding Mac}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
+       </DataGridTemplateColumn>
+       <DataGridTemplateColumn Header="Network" Width="138" MinWidth="130" SortMemberPath="Network">
         <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel VerticalAlignment="Center" ToolTip="{Binding Network}">
          <TextBlock Text="{Binding Owner.NetworkName}" TextTrimming="CharacterEllipsis"/>
          <TextBlock Text="{Binding NetworkTag}" FontSize="12" Foreground="{DynamicResource Muted}"/>
         </StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="IP address" Width="131" MinWidth="131" SortMemberPath="AddressOrder">
-        <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Ip}"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
-       </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="Trust" Width="93" MinWidth="93" SortMemberPath="Status">
-        <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Status}" ToolTip="{Binding Status}" TextTrimming="CharacterEllipsis"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
-       </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="Last confirmed" Width="150" MinWidth="150" SortMemberPath="LastConfirmed">
-        <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Last}" ToolTip="{Binding Last}" TextTrimming="CharacterEllipsis"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
+       <DataGridTemplateColumn Header="Trust" Width="88" MinWidth="84" SortMemberPath="Status">
+        <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Status}" ToolTip="{Binding Status}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
       </DataGrid.Columns>
      </DataGrid>

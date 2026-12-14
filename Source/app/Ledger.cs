@@ -27,6 +27,9 @@ sealed class Ledger(string directory)
     readonly Dictionary<DateOnly,Dictionary<string,Dictionary<string,Counters>>> pendingAdapters = new();
     readonly Dictionary<DateOnly,Dictionary<string,Dictionary<string,Counters>>> committedAdapters = new();
     readonly HashSet<DateOnly> loadedAdapterDays = new();
+    readonly Dictionary<DateOnly,Dictionary<string,Dictionary<int,Dictionary<string,Counters>>>> pendingAdapterHours = new();
+    readonly Dictionary<DateOnly,Dictionary<string,Dictionary<int,Dictionary<string,Counters>>>> committedAdapterHours = new();
+    readonly HashSet<DateOnly> loadedAdapterHourDays = new();
     Dictionary<string,Counters> interval = NewBucket();
     Dictionary<string,Counters>? rangeTotals;
     (DateOnly From,DateOnly To) range;
@@ -47,17 +50,26 @@ sealed class Ledger(string directory)
             daily[day] = daily.GetValueOrDefault(day).Add(sample);
             if (rangeTotals != null && day >= range.From && day <= range.To)
                 rangeTotals[app] = rangeTotals.GetValueOrDefault(app).Add(sample);
-            if (hour is >= 0 and <= 23)
+            bool hasHour = hour is >= 0 and <= 23;
+            bool hasAdapter = !string.IsNullOrWhiteSpace(adapter);
+            if (hasHour)
             {
                 if (!pendingHours.TryGetValue(day,out var hours)) pendingHours[day] = hours = new();
                 if (!hours.TryGetValue(hour,out var hBucket)) hours[hour] = hBucket = NewBucket();
                 hBucket[app] = hBucket.GetValueOrDefault(app).Add(sample);
             }
-            if (!string.IsNullOrWhiteSpace(adapter))
+            if (hasAdapter)
             {
                 if (!pendingAdapters.TryGetValue(day,out var adapters)) pendingAdapters[day] = adapters = new(StringComparer.OrdinalIgnoreCase);
-                if (!adapters.TryGetValue(adapter,out var aBucket)) adapters[adapter] = aBucket = NewBucket();
+                if (!adapters.TryGetValue(adapter!,out var aBucket)) adapters[adapter!] = aBucket = NewBucket();
                 aBucket[app] = aBucket.GetValueOrDefault(app).Add(sample);
+                if (hasHour)
+                {
+                    if (!pendingAdapterHours.TryGetValue(day,out var ahAdapters)) pendingAdapterHours[day] = ahAdapters = new(StringComparer.OrdinalIgnoreCase);
+                    if (!ahAdapters.TryGetValue(adapter!,out var ahHours)) ahAdapters[adapter!] = ahHours = new();
+                    if (!ahHours.TryGetValue(hour,out var ahBucket)) ahHours[hour] = ahBucket = NewBucket();
+                    ahBucket[app] = ahBucket.GetValueOrDefault(app).Add(sample);
+                }
             }
         }
     }
@@ -66,7 +78,7 @@ sealed class Ledger(string directory)
     {
         lock (gate)
         {
-            if (pending.Count == 0 && pendingHours.Count == 0 && pendingAdapters.Count == 0) return;
+            if (pending.Count == 0 && pendingHours.Count == 0 && pendingAdapters.Count == 0 && pendingAdapterHours.Count == 0) return;
             Load();
             Directory.CreateDirectory(DirectoryPath);
             string? damaged=null;
@@ -87,6 +99,7 @@ sealed class Ledger(string directory)
             }
             SaveHours();
             SaveAdapters();
+            SaveAdapterHours();
             if (damaged!=null) throw new IOException($"Cannot update {damaged}. Back it up and move it out of the history folder.");
         }
     }
@@ -142,6 +155,37 @@ sealed class Ledger(string directory)
         }
     }
 
+    void SaveAdapterHours()
+    {
+        foreach (var day in pendingAdapterHours.Keys.ToArray())
+        {
+            var file = DaySidecar(day,".adapter-hours.json");
+            if (!EnsureAdapterHourDayLoaded(day,file)) continue;
+            var merged = new Dictionary<string,Dictionary<int,Dictionary<string,Counters>>>(StringComparer.OrdinalIgnoreCase);
+            if (committedAdapterHours.TryGetValue(day,out var existing))
+            {
+                foreach (var (adp,hours) in existing)
+                {
+                    var destHours = new Dictionary<int,Dictionary<string,Counters>>();
+                    foreach (var (h,apps) in hours) destHours[h] = new(apps,StringComparer.OrdinalIgnoreCase);
+                    merged[adp] = destHours;
+                }
+            }
+            foreach (var (adp,hours) in pendingAdapterHours[day])
+            {
+                if (!merged.TryGetValue(adp,out var destHours)) merged[adp] = destHours = new();
+                foreach (var (h,apps) in hours)
+                {
+                    if (!destHours.TryGetValue(h,out var dest)) destHours[h] = dest = NewBucket();
+                    foreach (var (app,count) in apps) dest[app] = dest.GetValueOrDefault(app).Add(count);
+                }
+            }
+            WriteAtomic(file,merged);
+            committedAdapterHours[day] = merged;
+            pendingAdapterHours.Remove(day);
+        }
+    }
+
     string DaySidecar(DateOnly day,string suffix) =>
         Path.Combine(DirectoryPath,day.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)+suffix);
 
@@ -189,6 +233,38 @@ sealed class Ledger(string directory)
             }
             committedAdapters[day] = clean;
             loadedAdapterDays.Add(day);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return false;
+        }
+    }
+
+    bool EnsureAdapterHourDayLoaded(DateOnly day,string file)
+    {
+        if (loadedAdapterHourDays.Contains(day)) return true;
+        if (!File.Exists(file)) { loadedAdapterHourDays.Add(day); return true; }
+        try
+        {
+            using var stream = File.OpenRead(file);
+            var raw = JsonSerializer.Deserialize<Dictionary<string,Dictionary<int,Dictionary<string,Counters>>>>(stream) ?? throw new JsonException();
+            var clean = new Dictionary<string,Dictionary<int,Dictionary<string,Counters>>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (adp,hours) in raw)
+            {
+                if (string.IsNullOrWhiteSpace(adp) || hours == null) continue;
+                var cleanHours = new Dictionary<int,Dictionary<string,Counters>>();
+                foreach (var (h,apps) in hours)
+                {
+                    if (h is < 0 or > 23 || apps == null) continue;
+                    var b = NewBucket();
+                    foreach (var (app,count) in apps) b[app] = b.GetValueOrDefault(app).Add(count);
+                    cleanHours[h] = b;
+                }
+                clean[adp] = cleanHours;
+            }
+            committedAdapterHours[day] = clean;
+            loadedAdapterHourDays.Add(day);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
@@ -269,8 +345,29 @@ sealed class Ledger(string directory)
     {
         lock (gate)
         {
-            LoadSidecars(from,to,".hours.json",EnsureHourDayLoaded);
             var result = new SortedDictionary<DateTime,Counters>();
+            if (!string.IsNullOrWhiteSpace(adapter))
+            {
+                LoadSidecars(from,to,".adapter-hours.json",EnsureAdapterHourDayLoaded);
+                foreach (var source in new[] { committedAdapterHours, pendingAdapterHours })
+                foreach (var (day,adapters) in source)
+                {
+                    if (day < from || day > to || !adapters.TryGetValue(adapter,out var hours)) continue;
+                    foreach (var (hour,apps) in hours)
+                    {
+                        Counters sum = default;
+                        if (app == null)
+                            foreach (var count in apps.Values) sum = sum.Add(count);
+                        else
+                            sum = apps.GetValueOrDefault(app);
+                        if (sum == default) continue;
+                        var stamp = day.ToDateTime(new TimeOnly(hour,0));
+                        result[stamp] = result.GetValueOrDefault(stamp).Add(sum);
+                    }
+                }
+                return result;
+            }
+            LoadSidecars(from,to,".hours.json",EnsureHourDayLoaded);
             foreach (var source in new[] { committedHours, pendingHours })
             foreach (var (day,hours) in source)
             {
@@ -361,13 +458,17 @@ sealed class Ledger(string directory)
             foreach (var day in pendingAdapters.Keys.Where(d=>d<cutoff).ToArray()) pendingAdapters.Remove(day);
             foreach (var day in committedAdapters.Keys.Where(d=>d<cutoff).ToArray()) committedAdapters.Remove(day);
             foreach (var day in loadedAdapterDays.Where(d=>d<cutoff).ToArray()) loadedAdapterDays.Remove(day);
+            foreach (var day in pendingAdapterHours.Keys.Where(d=>d<cutoff).ToArray()) pendingAdapterHours.Remove(day);
+            foreach (var day in committedAdapterHours.Keys.Where(d=>d<cutoff).ToArray()) committedAdapterHours.Remove(day);
+            foreach (var day in loadedAdapterHourDays.Where(d=>d<cutoff).ToArray()) loadedAdapterHourDays.Remove(day);
             rangeTotals = null;
             if (Directory.Exists(DirectoryPath))
             {
                 foreach (var file in Directory.EnumerateFiles(DirectoryPath,"*.json"))
                 {
                     var name = Path.GetFileName(file);
-                    string datePart = name.EndsWith(".hours.json",StringComparison.OrdinalIgnoreCase) ? name[..^11] :
+                    string datePart = name.EndsWith(".adapter-hours.json",StringComparison.OrdinalIgnoreCase) ? name[..^19] :
+                        name.EndsWith(".hours.json",StringComparison.OrdinalIgnoreCase) ? name[..^11] :
                         name.EndsWith(".adapters.json",StringComparison.OrdinalIgnoreCase) ? name[..^14] :
                         name.EndsWith(".json",StringComparison.OrdinalIgnoreCase) ? name[..^5] : "";
                     if (!DateOnly.TryParseExact(datePart,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var day)) continue;

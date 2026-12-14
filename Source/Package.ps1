@@ -95,7 +95,9 @@ $wxs=Join-Path $build 'Setup.wxs'
     $xml
     <Component Id="StartMenu" Guid="C6CE8558-AD33-4BE4-9430-1421EC04879F">
      <RegistryValue Root="HKLM" Key="Software\DesignKF\NetworkLedger" Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes"/>
-     <Shortcut Id="StartLink" Directory="ProgramMenuFolder" Name="Network Ledger" Target="[#LedgerExe]" WorkingDirectory="INSTALLFOLDER" Icon="LedgerIcon"/>
+     <Shortcut Id="StartLink" Directory="ProgramMenuFolder" Name="Network Ledger" Target="[#LedgerExe]" WorkingDirectory="INSTALLFOLDER" Icon="LedgerIcon">
+      <ShortcutProperty Key="System.AppUserModel.ID" Value="DesignKF.NetworkLedger"/>
+     </Shortcut>
     </Component>
    </Directory>
   </StandardDirectory>

@@ -33,12 +33,14 @@ partial class DevicesPane : UserControl
     DateTimeOffset nextPrune;
     Action<string>? notify;
     internal Func<List<NetworkView>> Networks=LocalNetwork.Read;
+    internal Func<NetworkView,IEnumerable<string>,CancellationToken,Task<List<Observation>>> VerifyNeighbors=LocalNetwork.VerifyNeighborsAsync;
     internal Action<List<NetworkView>>? CheckGateways;
     internal bool AlertsEnabled {get;set;}=true;
     internal SecretVault? Vault=>vault;
     string Store=>Path.Combine(directory,network!.Key+".json");
     static Visibility VisibleIf(bool active)=>active?Visibility.Visible:Visibility.Collapsed;
     static readonly int[] days=[0,7,30,90,180,365];
+    sealed record TypeFilterOption(string Group,string Label) { public override string ToString()=>Label; }
 
     public DevicesPane()
     {
@@ -47,7 +49,7 @@ partial class DevicesPane : UserControl
         TypeChoice.ItemsSource=Client.TypeChoices;
         ProviderChoice.ItemsSource=new[]{"Home Assistant","OpenWrt (ubus)","UniFi Network","OPNsense","MikroTik RouterOS"};
         ProviderChoice.SelectedIndex=0;
-        Mode.ItemsSource=new[]{"All statuses","Observed","Seen recently","Not seen recently","Cached only","Unknown","Review","Known","History"};
+        Mode.ItemsSource=new[]{"All statuses","Online","Offline","Blocked","Limited","Known","Review"};
         EventKind.ItemsSource=new[]{"All events","First seen","Seen again","IP change","Recording gap","Cached entry","Import","Name or trust","Internet access"};
         Retention.ItemsSource=days.Select(d=>d==0?"All time":d+" days").ToArray();
         Mode.SelectedIndex=EventKind.SelectedIndex=Retention.SelectedIndex=0;
@@ -177,6 +179,28 @@ partial class DevicesPane : UserControl
         remembered=saved.ContainsValue(book);
     }
 
+    void UpdateAccessStates()
+    {
+        foreach(var client in book.Clients)
+        {
+            string state="";
+            if(Verified(client) is { } provider)
+            {
+                if(provider.Rules.TryGetValue(InternetRule.Pause,out var pause) && pause.Value=="paused")
+                    state="Blocked";
+                else if((provider.Rules.TryGetValue(InternetRule.Download,out var dl) && !string.IsNullOrEmpty(dl.Value) && dl.Value!="0") ||
+                        (provider.Rules.TryGetValue(InternetRule.Upload,out var ul) && !string.IsNullOrEmpty(ul.Value) && ul.Value!="0"))
+                    state="Limited";
+            }
+            else if(mappings.TryGetValue(client.Mac,out var binding) &&
+                snapshot?.Switches.FirstOrDefault(s=>s.Id==binding.Id) is {Available:true} sw && !binding.IsAllowed(sw))
+            {
+                state="Blocked";
+            }
+            client.AccessState=state;
+        }
+    }
+
     internal async Task RefreshNetwork()
     {
         if(stopped || busy || confirming || suspended || Integration.Visibility==Visibility.Visible || ImportPanel.Visibility==Visibility.Visible) return;
@@ -251,17 +275,37 @@ partial class DevicesPane : UserControl
                 catch(Exception ex){warning="Router link unavailable. "+ex.Message;}
                 if(stopped || suspended) return;
             }
-            var fresh=book.Update(view,view.Neighbors.Concat(snapshot?.Devices??[]),DateTimeOffset.Now);
+            IEnumerable<Observation> observations=view.Neighbors.Concat(snapshot?.Devices??[]);
+            if(IsVisible && view.Key!="")
+            {
+                var unconfirmedIps=view.Neighbors.Where(n=>!n.Reachable).Select(n=>n.Ip)
+                    .Concat(book.Clients.Where(c=>!string.IsNullOrEmpty(c.Ip) && view.OnLink(c.Ip)).Select(c=>c.Ip))
+                    .Distinct(StringComparer.Ordinal).ToArray();
+                if(unconfirmedIps.Length>0)
+                {
+                    try
+                    {
+                        using var arpCts=new CancellationTokenSource(TimeSpan.FromMilliseconds(1200));
+                        var verified=await VerifyNeighbors(view,unconfirmedIps,arpCts.Token);
+                        if(stopped || suspended) return;
+                        if(verified.Count>0) observations=observations.Concat(verified);
+                    }
+                    catch(Exception) { }
+                }
+            }
+            var fresh=book.Update(view,observations,DateTimeOffset.Now);
+            UpdateAccessStates();
             RefreshHints(view,networks);
-            SourceText.Text=$"This PC  {view.Address}  ·  {(snapshot==null?"Windows":"Windows + router")}  ·  {DateTime.Now:T}  ·  Partial visibility. Cached entries may be offline.";
+            int onlineCount=book.Clients.Count(c=>c.Connection=="Online");
+            SourceText.Text=$"This PC  {view.Address}  ·  {onlineCount} online  ·  {(snapshot==null?"Local network":"Local network + router")}  ·  Updated {DateTime.Now:T}";
             Notice(warning);
             if(remembered && book.Dirty) Persist();
             if(book.Notify && AlertsEnabled && fresh.Count>0)
-                notify?.Invoke(fresh.Count==1?$"New device observed on {view.Adapter}: {fresh[0].Display} ({fresh[0].Ip})":
-                    $"{fresh.Count} new devices observed on {view.Adapter}.");
+                notify?.Invoke(fresh.Count==1?$"New device online on {view.Adapter}: {fresh[0].Display} ({fresh[0].Ip})":
+                    $"{fresh.Count} new devices online on {view.Adapter}.");
             if(book.Notify && AlertsEnabled && book.Returns.Count>0)
-                notify?.Invoke(book.Returns.Count==1?$"Device seen again on {view.Adapter}: {book.Returns[0].Display} ({book.Returns[0].Ip})":
-                    $"{book.Returns.Count} devices seen again on {view.Adapter}.");
+                notify?.Invoke(book.Returns.Count==1?$"Device back online on {view.Adapter}: {book.Returns[0].Display} ({book.Returns[0].Ip})":
+                    $"{book.Returns.Count} devices back online on {view.Adapter}.");
             if(IsVisible) ShowList();
         }
         catch(Exception ex)
@@ -287,6 +331,23 @@ partial class DevicesPane : UserControl
         box.SelectedItem=current!=null && options.Contains(current)?current:all;
     }
 
+    static void TypeChoicesWithCounts(ComboBox box,IEnumerable<Client> clients)
+    {
+        var counts=clients.GroupBy(c=>c.TypeGroup,StringComparer.OrdinalIgnoreCase)
+            .OrderBy(g=>g.Key,StringComparer.CurrentCultureIgnoreCase)
+            .Select(g=>new TypeFilterOption(g.Key,$"{g.Key} ({g.Count()})"));
+        var options=new[]{new TypeFilterOption("","All types")}.Concat(counts).ToArray();
+        string currentGroup=box.SelectedItem switch
+        {
+            TypeFilterOption opt=>opt.Group,
+            string s when s!="All types"=>s,
+            _=>""
+        };
+        if(box.ItemsSource is TypeFilterOption[] prior && prior.SequenceEqual(options)) return;
+        box.ItemsSource=options;
+        box.SelectedItem=options.FirstOrDefault(o=>string.Equals(o.Group,currentGroup,StringComparison.OrdinalIgnoreCase))??options[0];
+    }
+
     static void Rows<T>(DataGrid grid,List<T> rows)
     {
         var sorts=grid.Items.SortDescriptions.ToArray();
@@ -307,12 +368,19 @@ partial class DevicesPane : UserControl
         {
             var books=saved.Values.Append(book).Distinct().Where(b=>b.Initialized).ToList();
             Choices(Scope,"All networks",books.Select(b=>b.Title));
-            Choices(Types,"All types",books.SelectMany(b=>b.Clients).Select(c=>c.TypeGroup));
-            var sources=books.Where(b=>Scope.SelectedIndex==0 || b.Title==(string)Scope.SelectedItem);
+            var sources=books.Where(b=>Scope.SelectedIndex==0 || b.Title==(string)Scope.SelectedItem).ToList();
+            var devices=sources.SelectMany(b=>b.Clients).ToList();
+            TypeChoicesWithCounts(Types,devices);
+            string selectedType=Types.SelectedItem switch
+            {
+                TypeFilterOption opt=>opt.Group,
+                string s when s!="All types"=>s,
+                _=>""
+            };
             string query=Query.Text.Trim();
             Hint.Visibility=VisibleIf(Query.Text.Length==0);
             ClearButton.IsEnabled=query.Length>0 || Scope.SelectedIndex>0 || (inTimeline?
-                EventKind.SelectedIndex>0 || Since.SelectedDate!=null || Until.SelectedDate!=null:Mode.SelectedIndex>0 || Types.SelectedIndex>0);
+                EventKind.SelectedIndex>0 || Since.SelectedDate!=null || Until.SelectedDate!=null:Mode.SelectedIndex>0 || selectedType!="");
             if(inTimeline)
             {
                 events=sources.SelectMany(b=>b.Clients.SelectMany(c=>c.Events.Select(e=>new TimelineRow(b,c,e)))
@@ -327,11 +395,15 @@ partial class DevicesPane : UserControl
                 Blank.Text=events.Count==0?"No matching events.":"";
                 return;
             }
-            var devices=sources.SelectMany(b=>b.Clients).ToList();
-            var matches=devices.Where(c=>c.Matches(query) && (Types.SelectedIndex==0 || c.TypeGroup==(string)Types.SelectedItem) &&
-                (Mode.SelectedIndex==0 || c.Connection==(string)Mode.SelectedItem || c.Status==(string)Mode.SelectedItem ||
-                 (string)Mode.SelectedItem=="History" && c.Evidence=="History"))
-                .OrderByDescending(c=>c.Recent).ThenBy(c=>c.Trusted).ThenBy(c=>c.Display).ToList();
+            string mode=Mode.SelectedItem as string ?? "All statuses";
+            var matches=devices.Where(c=>c.Matches(query) &&
+                (selectedType=="" || string.Equals(c.TypeGroup,selectedType,StringComparison.OrdinalIgnoreCase)) &&
+                (Mode.SelectedIndex==0 || string.Equals(c.Connection,mode,StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(c.Status,mode,StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(c=>c.Connection=="Online")
+                .ThenByDescending(c=>c.Connection is "Limited" or "Blocked")
+                .ThenBy(c=>c.TypeLabel,StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(c=>c.Display,StringComparer.CurrentCultureIgnoreCase).ToList();
             var old=focus??selected;
             if(!shown.SequenceEqual(matches) || GridClients.ItemsSource==null)
             {
@@ -340,8 +412,13 @@ partial class DevicesPane : UserControl
             }
             else GridClients.Items.Refresh();
             GridClients.SelectedItem=old!=null && shown.Contains(old)?old:null;
-            Counts.Text=$"{shown.Count} of {books.Sum(b=>b.Clients.Count)} devices";
-            Blank.Text=shown.Count!=0?"":devices.Count==0?"No devices observed here yet.":"No matching devices.";
+            int totalAll=books.Sum(b=>b.Clients.Count);
+            int onlineShown=shown.Count(c=>c.Connection=="Online");
+            int offlineShown=shown.Count(c=>c.Connection=="Offline");
+            Counts.Text=shown.Count==totalAll
+                ?$"{onlineShown} online · {offlineShown} offline · {totalAll} total"
+                :$"{shown.Count} of {totalAll} devices ({onlineShown} online)";
+            Blank.Text=shown.Count!=0?"":devices.Count==0?"No devices detected on this network yet. Click Scan subnet to discover devices.":"No matching devices.";
             ShowDetail(GridClients.SelectedItem as Client);
         }
         finally{updating=false;}
@@ -354,7 +431,8 @@ partial class DevicesPane : UserControl
         RenameButton.IsEnabled=client!=null;
         if(client!=selected && client!=null)
         {
-            TypeChoice.SelectedItem=client.CustomType==""?"Automatic":client.CustomType;
+            string custom=client.CustomType==""?"Automatic":Client.NormalizeType(client.CustomType);
+            TypeChoice.SelectedItem=Client.TypeChoices.Contains(custom)?custom:"Automatic";
             Alias.Tag=Alias.Text=client.Display;
             Known.IsChecked=client.Trusted;
             Detail.ScrollToTop();
@@ -366,17 +444,19 @@ partial class DevicesPane : UserControl
         LookupButton.IsEnabled=!lookingUp;
         Hardware.Text="MAC  "+client.Mac;
         var first=client.FirstConfirmed?.ToLocalTime().ToString("g")??"Unknown";
-        var last=client.LastConfirmed?.ToLocalTime().ToString("g")??"Unknown";
+        var last=client.Recent?"Online now":client.LastConfirmed?.ToLocalTime().ToString("g")??"Unknown";
         var source=client.NameSource==""?"":$" ({client.NameSource})";
-        Info.Text=$"Detected name   {client.Detected}{source}\nType   {client.DeviceType}\nManufacturer / model   {client.HardwareInfo}\n"+
-            $"Status   {client.Connection} · {client.Evidence}\nIP   {client.Ip}"+
+        var macNote=client.IsPrivateMac?"\nAddress type   Private Wi-Fi address (randomized MAC)":"";
+        Info.Text=$"Detected name   {client.Detected}{source}\nType   {client.DeviceType}\nModel   {client.ModelDisplay}\n"+
+            $"Status   {client.StatusDetail}\nIP   {client.Ip}"+
             (client.Ipv6==""?"":$"\nIPv6   {client.Ipv6}")+
+            macNote+
             $"\nNetwork   {client.Network}\n"+
             $"First seen   {first}\nLast seen   {last}"+(client.FirstConfirmed!=client.First?$"\nFirst recorded   {client.First.ToLocalTime():g}":"");
         Timeline.ItemsSource=client.Owner.History(client).ToArray();
         ShowAccess(client);
     }
-    void Reload(object sender,RoutedEventArgs e)=>_=RefreshNetwork();
+    void Reload(object sender,RoutedEventArgs e){nextHints=default;_=RefreshNetwork();}
     void SwitchNetwork(object sender,SelectionChangedEventArgs e)
     {
         if(updating || busy || Adapters.SelectedItem is not NetworkView view) return;
@@ -390,13 +470,13 @@ partial class DevicesPane : UserControl
     void FitColumns(object sender,SizeChangedEventArgs e)=>FitColumns();
     void FitColumns()
     {
-        // Keep core fields readable beside the details card. IP is also under the name.
+        // Keep core Fing-style columns (Type, Device/Model, Status, Model, IP) scroll-free.
         double available=GridClients.ActualWidth;
-        int count=AllColumns.IsChecked==true?9:available switch
+        int count=AllColumns.IsChecked==true?GridClients.Columns.Count:available switch
         {
-            >=920=>6, >=770=>5, >=620=>4, >=445=>3, _=>2
+            >=920=>6, >=740=>5, >=580=>4, _=>3
         };
-        for(int i=2;i<GridClients.Columns.Count;i++)
+        for(int i=3;i<GridClients.Columns.Count;i++)
             GridClients.Columns[i].Visibility=VisibleIf(i<count);
     }
     void ChangePage(object sender,RoutedEventArgs e)

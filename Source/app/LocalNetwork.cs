@@ -176,6 +176,38 @@ static class LocalNetwork
         return found;
     }
 
+    public static async Task<List<Observation>> VerifyNeighborsAsync(NetworkView view,IEnumerable<string> ips,CancellationToken token)
+    {
+        if(!OperatingSystem.IsWindows()) return [];
+        var list=ips.Where(ip=>view.OnLink(ip) && ip!=view.Address && ip!=view.Gateway).Distinct(StringComparer.Ordinal).Take(128).ToArray();
+        if(list.Length==0) return [];
+        var found=new List<Observation>();
+        using var gate=new SemaphoreSlim(16);
+        await Task.WhenAll(list.Select(async ipStr=>
+        {
+            await gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                if(!IPAddress.TryParse(ipStr,out var ip) || ip.AddressFamily!=AddressFamily.InterNetwork) return;
+                uint dest=BitConverter.ToUInt32(ip.GetAddressBytes(),0);
+                byte[] macBytes=new byte[6];
+                int len=6;
+                int rc=await Task.Run(()=>SendARP(dest,0,macBytes,ref len),token).ConfigureAwait(false);
+                if(rc==0 && len==6)
+                {
+                    string mac=Mac(Convert.ToHexString(macBytes));
+                    if(mac!="" && !view.Protect(mac,ipStr))
+                        lock(found) found.Add(new(mac,ipStr,true));
+                }
+            }
+            catch(OperationCanceledException) { }
+            catch(Exception) { }
+            finally { gate.Release(); }
+        })).ConfigureAwait(false);
+        return found;
+    }
+
     static uint BinaryPrimitivesRead(byte[] b)=>((uint)b[0]<<24)|((uint)b[1]<<16)|((uint)b[2]<<8)|b[3];
 
     public static byte[] BuildWakeOnLanPacket(string mac)

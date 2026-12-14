@@ -28,10 +28,18 @@ sealed class NetworkProfiles : IDisposable
         [return:MarshalAs(UnmanagedType.BStr)] string GetDescription();
         void SetDescription([MarshalAs(UnmanagedType.BStr)] string description);
         Guid GetNetworkId();
+        int GetDomainType();
+        [return:MarshalAs(UnmanagedType.Interface)] object GetNetworkConnections();
+        void GetTimeCreatedAndConnected(out uint lowCreated,out uint highCreated,out uint lowConnected,out uint highConnected);
+        [return:MarshalAs(UnmanagedType.VariantBool)] bool IsConnectedToInternet();
+        [return:MarshalAs(UnmanagedType.VariantBool)] bool IsConnected();
+        int GetConnectivity();
+        int GetCategory();
     }
     [ComImport,Guid("DCB0000A-570F-4A9B-8D69-199FDBA5723B"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface INetworkConnectionCost
     {
+        [PreserveSig]
         int GetCost(out uint cost);
     }
 
@@ -69,7 +77,7 @@ sealed class NetworkProfiles : IDisposable
             int category=0;
             bool metered=false;
             try { name=net.GetName() ?? ""; } catch(Exception) { }
-            try { category=(int)((dynamic)net).GetCategory(); } catch(Exception) { }
+            try { category=net.GetCategory(); } catch(Exception) { }
             try
             {
                 if(connection is INetworkConnectionCost costInfo && costInfo.GetCost(out uint cost)==0)

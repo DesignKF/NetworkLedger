@@ -56,17 +56,17 @@ jobs:
 
       - name: Run Smoke Suite (Dashboard & Limits)
         run: |
-          & "Source/smoke/bin/Release/net10.0-windows/win-x64/Ledger.Smoke.exe"
+          & "Source/smoke/bin/Release/net10.0-windows10.0.19041.0/win-x64/Ledger.Smoke.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Run Smoke Suite (Devices)
         run: |
-          & "Source/smoke/bin/Release/net10.0-windows/win-x64/Ledger.Smoke.exe" --devices
+          & "Source/smoke/bin/Release/net10.0-windows10.0.19041.0/win-x64/Ledger.Smoke.exe" --devices
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Run Smoke Suite (Connections & Feedback)
         run: |
-          & "Source/smoke/bin/Release/net10.0-windows/win-x64/Ledger.Smoke.exe" --feedback
+          & "Source/smoke/bin/Release/net10.0-windows10.0.19041.0/win-x64/Ledger.Smoke.exe" --feedback
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Install WiX 4

@@ -641,7 +641,7 @@
             <TextBlock FontWeight="SemiBold" Text="{Binding Rule.Name}" ToolTip="{Binding Rule.Path}"/>
             <TextBlock Text="{Binding Rates}" Margin="0,3" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
             <TextBlock Text="{Binding Rule.Conditions}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
-            <ProgressBar Value="{Binding QuotaPercent}" Maximum="100" Height="4" Width="220" HorizontalAlignment="Left" Margin="0,4,0,2" Visibility="{Binding QuotaVisibility}"/>
+            <ProgressBar Value="{Binding QuotaPercent, Mode=OneWay}" Maximum="100" Height="4" Width="220" HorizontalAlignment="Left" Margin="0,4,0,2" Visibility="{Binding QuotaVisibility}"/>
             <TextBlock Text="{Binding Status}" Foreground="{DynamicResource Blue}" TextWrapping="Wrap"/>
            </StackPanel>
           </DockPanel>
@@ -951,7 +951,7 @@
      </Border>
      <DockPanel Margin="0,22,0,0">
       <Button Content="Quit Network Ledger" Click="QuitClick" DockPanel.Dock="Right"/>
-      <TextBlock Text="Network Ledger  3.3" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+      <TextBlock x:Name="AppVersionText" Text="Network Ledger" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
      </DockPanel>
     </StackPanel>
    </ScrollViewer>
