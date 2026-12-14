@@ -1,11 +1,10 @@
-## What's new in 3.5.0
+## What's new in 3.5.1
 
-- **Traffic rules crash fix & diagnostics**: Fixed the crash when opening **Traffic rules** with saved rules (`ProgressBar.Value` defaulting to two-way binding against read-only `QuotaPercent`), fixed the `INetworkConnectionCost.GetCost` COM `[PreserveSig]` signature, hardened rule loading/quota refresh guards, and added `%LOCALAPPDATA%\NetworkLedger\crash.log` with graceful UI error recovery.
-- **Native Windows interactive toasts**: Replaced legacy tray balloon tips with native Windows 10/11 WinRT interactive toast notifications (`DesignKF.NetworkLedger` AUMID registered on the Start Menu shortcut and user profile) featuring quick action buttons (**Inspect**, **Mute app**, **Block app**, **View devices**, **View history**, **Open updates**), with automatic fallback to tray balloons when unavailable.
-- **Per-adapter hourly history**: Added lazy per-adapter hourly sidecar storage (`.adapter-hours.json`) with automatic pruning and backup support, keeping the **Adapter filter** active across **Daily**, **Monthly**, and **Hourly** history views.
-- **Overhauled LAN Device discovery & plain-English inventory**:
-  - Automatically identifies device names, brands, models, and categories on-demand when viewing **Devices** using active **UPnP/SSDP XML** descriptors, **mDNS / DNS-SD** service & model browsing (with Apple model mapping such as `iPhone 14 Pro`, `MacBook Pro`, `Apple TV`), **reverse DNS**, **NetBIOS**, **ARP reachability verification**, and lightweight LAN service hints — with zero idle background CPU when closed.
-  - Replaced cryptic labels (`Local MAC`, `Observed`, `Unknown / Set type`) with a clean, user-friendly table featuring **Type** icons and plain categories (`Desktop`, `Laptop`, `Mobile`, `Tablet`, `TV`, `Printer`, `Camera`, `Smart Home`, `Speaker`, `Router`, `Server`), **Device / Model** names, **Type filter counts**, and colored **Online** / **Limited** / **Offline** / **Blocked** status pills.
+- **Live update download & installation progress**:
+  - Replaced the infinite looping update bar with a real determinate progress bar (`0% → 100%`) showing **percentage**, **downloaded bytes / total size**, **live download speed**, **estimated time remaining**, and a **Cancel** button.
+  - Fixed a 35-second `HttpClient.Timeout` bottleneck that could stall or fail large downloads on slower connections — now uses a 256 KiB streaming buffer with per-read stall detection (`45s`) so dropped connections report cleanly instead of hanging forever.
+  - Shows step-by-step progress across **Step 1: Downloading**, **Step 2: Verifying SHA-256 checksum**, and **Step 3: Installing** — including live file-by-file extraction progress (`%` and file count) for Portable builds, and clean file release before launching Windows Installer's visible progress dialog (`/qb`) for MSI installs (saving installers under `%LOCALAPPDATA%\NetworkLedger\Updates` instead of inside `Program Files`).
+- Includes all `3.5.0` improvements: Traffic rules crash fix, native Windows 10/11 WinRT interactive toasts, per-adapter hourly history, and overhauled LAN device discovery & plain-English inventory.
 
 ## Windows x64
 
