@@ -261,7 +261,6 @@ public partial class SetupWindow : Window
             {
                 try{SetupEngine.LaunchInstalled(completedInstallDir,tray:false);}catch{}
             }
-            DialogResult=completedSuccess;
             Close();
             return;
         }

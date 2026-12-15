@@ -554,8 +554,9 @@ static class Smoke
                 if(setupWin.SetupProgressBar.IsIndeterminate || Math.Abs(setupWin.SetupProgressBar.Value-62)>0.5 ||
                    setupWin.ProgressPercentText.Text!="62%" || string.IsNullOrWhiteSpace(setupWin.ProgressDetailText.Text))
                     throw new Exception("SetupWindow progress bar or background detail mismatch");
-                setupWin.ShowCompleteView(true,"Installation complete","Done","Installed",true);
+                setupWin.ShowCompleteView(true,"Installation complete","Done","Installed",false);
                 setupWin.UpdateLayout();
+                setupWin.PrimaryBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }
             finally { setupWin.Close(); }
             var samplePkg=new ReleasePackage(new Version(3,6,0),"NetworkLedger-3.6.0-Setup-win-x64.exe",new string('a',64),66_000_000);

@@ -158,17 +158,26 @@ namespace NetworkLedger.Bootstrap
                 if (payloadEnd < 16)
                     throw new InvalidDataException("Installer payload trailer is missing.");
 
-                fs.Seek(payloadEnd - 16, SeekOrigin.Begin);
-                byte[] trailer = new byte[16];
-                ReadExact(fs, trailer, 0, 16);
+                int scanLen = (int)Math.Min(32L, payloadEnd);
+                fs.Seek(payloadEnd - scanLen, SeekOrigin.Begin);
+                byte[] tail = new byte[scanLen];
+                ReadExact(fs, tail, 0, scanLen);
 
-                long zipLength = BitConverter.ToInt64(trailer, 0);
-                for (int i = 0; i < 8; i++)
+                int magicPos = -1;
+                for (int pos = scanLen - 8; pos >= 8; pos--)
                 {
-                    if (trailer[8 + i] != Magic[i])
-                        throw new InvalidDataException("Installer payload signature mismatch.");
+                    bool match = true;
+                    for (int j = 0; j < 8; j++)
+                    {
+                        if (tail[pos + j] != Magic[j]) { match = false; break; }
+                    }
+                    if (match) { magicPos = pos; break; }
                 }
-                long zipOffset = payloadEnd - 16 - zipLength;
+                if (magicPos < 8)
+                    throw new InvalidDataException("Installer payload signature mismatch.");
+
+                long zipLength = BitConverter.ToInt64(tail, magicPos - 8);
+                long zipOffset = (payloadEnd - scanLen + magicPos - 8) - zipLength;
                 if (zipLength <= 0 || zipOffset <= 0)
                     throw new InvalidDataException("Invalid installer payload length.");
 

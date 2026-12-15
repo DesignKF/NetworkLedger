@@ -534,11 +534,13 @@ public partial class ToolsPane : UserControl
         PingStartBtn.Content="Stop Ping";
         try
         {
-            await NetworkToolsRunner.RunPingLoopAsync(host,count,row=>
+            await NetworkToolsRunner.RunPingLoopAsync(host,count,async row=>
             {
-                pingRows.Add(row);
-                UpdatePingStats();
-                return Task.CompletedTask;
+                await Dispatcher.InvokeAsync(()=>
+                {
+                    pingRows.Add(row);
+                    UpdatePingStats();
+                });
             },cts.Token);
         }
         catch(OperationCanceledException){}
@@ -584,10 +586,9 @@ public partial class ToolsPane : UserControl
         TraceStartBtn.Content="Stop Trace";
         try
         {
-            await NetworkToolsRunner.RunTracerouteAsync(host,hops,hop=>
+            await NetworkToolsRunner.RunTracerouteAsync(host,hops,async hop=>
             {
-                traceRows.Add(hop);
-                return Task.CompletedTask;
+                await Dispatcher.InvokeAsync(()=>traceRows.Add(hop));
             },cts.Token);
         }
         catch(OperationCanceledException){}
