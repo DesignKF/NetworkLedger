@@ -15,6 +15,8 @@ public partial class SetupWindow : Window
     bool allowBackToMaintenance;
     bool completedSuccess;
     string? completedInstallDir;
+    (SetupOptions Options,bool AutoFinish,bool Tray)? retry;
+    internal Func<SetupOptions,IProgress<SetupProgress>,CancellationToken,Task> ExecuteSetup {get;init;}=SetupEngine.ExecuteAsync;
 
     internal SetupWindow(string? sourceDirectory=null,InstalledState? state=null,SetupMode? forcedMode=null)
     {
@@ -29,6 +31,12 @@ public partial class SetupWindow : Window
         OptService.IsChecked=detected.IsInstalled?detected.HasService:true;
         OptDesktop.IsChecked=detected.IsInstalled?detected.HasDesktopShortcut:true;
         UpdateSpaceInfo();
+        Closing+=(_,e)=>
+        {
+            if(runCts==null) return;
+            e.Cancel=true;
+            CancelClick(CancelBtn,new RoutedEventArgs());
+        };
 
         if(forcedMode==SetupMode.Modify)
         {
@@ -121,6 +129,8 @@ public partial class SetupWindow : Window
         BackBtn.Visibility=Visibility.Collapsed;
         PrimaryBtn.Visibility=Visibility.Collapsed;
         CancelBtn.Visibility=Visibility.Visible;
+        CancelBtn.Content="Cancel";
+        FooterHintText.Text="Network Ledger Setup";
         CancelBtn.IsEnabled=runCts!=null;
         UpdateProgressUi(new(percent,stage,detail));
     }
@@ -135,7 +145,15 @@ public partial class SetupWindow : Window
         CancelBtn.Visibility=Visibility.Collapsed;
         PrimaryBtn.Visibility=Visibility.Visible;
         PrimaryBtn.IsEnabled=true;
-        PrimaryBtn.Content="Finish";
+        if(ok) retry=null;
+        PrimaryBtn.Content=retry==null?"Finish":"Retry";
+        FooterHintText.Text=ok?"Network Ledger":retry==null?"Setup stopped":"Retry uses the same installation options.";
+        if(retry!=null)
+        {
+            CancelBtn.Content="Close";
+            CancelBtn.Visibility=Visibility.Visible;
+            CancelBtn.IsEnabled=true;
+        }
         completedSuccess=ok;
         CompleteTitleText.Text=title;
         CompleteSubtitleText.Text=subtitle;
@@ -257,6 +275,11 @@ public partial class SetupWindow : Window
     {
         if(CompleteView.Visibility==Visibility.Visible)
         {
+            if(retry is {} previous)
+            {
+                await RunSetupAsync(previous.Options,previous.AutoFinish,previous.Tray);
+                return;
+            }
             if(completedSuccess && CompleteLaunchCheck.Visibility==Visibility.Visible && CompleteLaunchCheck.IsChecked==true && completedInstallDir!=null)
             {
                 try{SetupEngine.LaunchInstalled(completedInstallDir,tray:false);}catch{}
@@ -306,6 +329,8 @@ public partial class SetupWindow : Window
 
     async Task RunSetupAsync(SetupOptions opts,bool autoFinishLaunch=false,bool launchTray=false)
     {
+        if(runCts!=null) return;
+        retry=null;
         runCts=new CancellationTokenSource();
         var title=opts.Mode switch
         {
@@ -319,7 +344,7 @@ public partial class SetupWindow : Window
         var progress=new Progress<SetupProgress>(p=>UpdateProgressUi(p));
         try
         {
-            await SetupEngine.ExecuteAsync(opts,progress,runCts.Token);
+            await ExecuteSetup(opts,progress,runCts.Token);
             runCts.Dispose();
             runCts=null;
             completedInstallDir=opts.InstallDirectory;
@@ -358,9 +383,17 @@ public partial class SetupWindow : Window
             runCts?.Dispose();
             runCts=null;
             Program.LogCrash("Setup",ex);
-            ShowCompleteView(false,"Setup could not finish",ex.Message,
-                "Check that you approved Administrator permissions and no security software blocked the installation.",showLaunchOption:false);
+            ShowFailure(opts,autoFinishLaunch,launchTray,ex);
         }
+    }
+
+    internal void ShowFailure(SetupOptions options,bool autoFinish,bool tray,Exception ex)
+    {
+        if(!completedSuccess && options.Mode!=SetupMode.Uninstall) retry=(options,autoFinish,tray);
+        ShowCompleteView(false,completedSuccess?"Installed, but could not launch":"Setup could not finish",ex.Message,
+        ex is SetupFileBusyException?"Administrator access cannot override a file lock.":
+        ex is UnauthorizedAccessException?"Check write access to the installation folder.":
+        "Check the error above and try again.",showLaunchOption:false);
     }
 }
 

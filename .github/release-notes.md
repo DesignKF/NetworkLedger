@@ -1,12 +1,9 @@
-## What's new in 3.7.0
+## Network Ledger 3.7.1
 
-- Select an application on Dashboard or Applications to open its rule panel. The Rules column offers quick Allow, Block and Reset actions for All traffic, LAN, Internet and Local (this PC).
-- Choose a connected Wi-Fi or Ethernet network, or a Public, Private or Domain profile. Named connections take priority over profiles, then all networks. Within one target a specific scope overrides All.
-- Traffic rules lists each modified app once, including inactive apps, permanent program blocks and paused transfer rules. Select a row for network exceptions and individual limits.
-- Drag sidebar items or right-click to move them. Dashboard stays first. Drag table headers to reorder and right-click a header to show, hide or reset columns. Layout preferences are saved.
+This patch fixes a Windows Setup failure when the WinDivert driver is already loaded. Setup now compares file contents and skips identical files, including drivers and runtime libraries. It checks changed files for locks before replacing them and rolls back file replacements if the copy fails.
 
-Access rules require administrator privileges and run while Network Ledger is open, including in the tray. They use Windows Filtering Platform. Allow makes an exception within these rules. Independent firewall blocks and transfer limits still apply. LAN uses private, shared, link-local and multicast address ranges. Internet covers external addresses. Local covers loopback. Network changes can take time to detect.
+Setup displays the full error and file path. Select **Retry** to repeat a failed installation or upgrade with the same options.
 
-## Windows x64
+If a previous upgrade stopped midway, run the **3.7.1 Setup EXE** and choose Upgrade with your existing installation folder. If Setup reports that a changed driver is still in use, restart Windows and run Setup again. Existing usage history, rules and preferences stay in place.
 
-Update from **Settings → Updates → Check now**, run the Setup EXE, use the MSI or extract the portable ZIP. These builds include the .NET 10 runtime and are unsigned. Verify downloads against the attached SHA-256 file.
+The Windows x64 downloads are unsigned. Check your download against the attached SHA-256 file.

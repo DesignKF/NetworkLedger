@@ -29,6 +29,7 @@
     <Compile Include="../app/HealthMonitor.cs" Link="HealthMonitor.cs"/>
     <Compile Include="../app/ToastNotifier.cs" Link="ToastNotifier.cs"/>
     <Compile Include="../app/NetworkTools.cs" Link="NetworkTools.cs"/>
+    <Compile Include="../app/SetupPayload.cs" Link="SetupPayload.cs"/>
     <Compile Include="../app/SetupModels.cs" Link="SetupModels.cs"/>
   </ItemGroup>
 </Project>

@@ -10,7 +10,7 @@ Network Ledger shows which Windows apps are using your connection, how much data
 
 The Setup EXE, MSI and portable ZIP include the .NET 10 desktop runtime. Choose the **MSI** for a Start menu shortcut and Windows Installer support. Choose the **portable ZIP** to run without installing. Extract the complete ZIP before launching `NetworkLedger.exe`.
 
-Windows requests administrator access for network events and firewall rules. Version 3.7.0 is unsigned. Compare the SHA-256 of your download with the checksum on the release page. Closing the main window keeps the app in the tray. Use **Settings → Quit Network Ledger** before switching versions.
+Windows requests administrator access for network events and firewall rules. Version 3.7.1 is unsigned. Compare the SHA-256 of your download with the checksum on the release page. Closing the main window keeps the app in the tray. Use **Settings → Quit Network Ledger** before switching versions.
 
 ## Features
 

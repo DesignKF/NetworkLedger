@@ -121,13 +121,28 @@ static class SetupEngine
             throw new PlatformNotSupportedException("Setup only runs on Windows.");
 
         var state=DetectState();
+        bool resumeOnFailure=options.Mode!=SetupMode.Uninstall && state.HasService && ServiceManager.GetState().Running;
+        try { await ExecuteCoreAsync(options,state,progress,ct).ConfigureAwait(false); }
+        catch(Exception error) when(resumeOnFailure)
+        {
+            try { ServiceManager.Start(); }
+            catch(Exception restart)
+            {
+                throw new AggregateException(error.Message+" The background service could not restart.",error,restart);
+            }
+            throw;
+        }
+    }
+
+    static async Task ExecuteCoreAsync(SetupOptions options,InstalledState state,IProgress<SetupProgress> progress,CancellationToken ct)
+    {
         bool isUninstall=options.Mode==SetupMode.Uninstall;
 
-        progress.Report(new(4,"Stopping running instances…","Closing active Network Ledger windows cleanly…"));
-        await StopRunningInstancesAsync(options.InstallDirectory,state.InstallDirectory,ct).ConfigureAwait(false);
+        progress.Report(new(4,"Stopping background service…","Stopping NetworkLedgerCollector service if running…"));
+        await Task.Run(ServiceManager.Stop,ct).ConfigureAwait(false);
 
-        progress.Report(new(10,"Stopping background service…","Stopping NetworkLedgerCollector service if running…"));
-        await Task.Run(()=>{ try{ServiceManager.Stop();}catch{} },ct).ConfigureAwait(false);
+        progress.Report(new(10,"Stopping running instances…","Closing active Network Ledger windows cleanly…"));
+        await StopRunningInstancesAsync(options.InstallDirectory,state.InstallDirectory,ct).ConfigureAwait(false);
 
         if(isUninstall)
         {
@@ -165,24 +180,7 @@ static class SetupEngine
         if(hasDistinctSource)
         {
             var srcDir=Path.GetFullPath(options.SourceDirectory!);
-            var files=Directory.GetFiles(srcDir,"*",SearchOption.AllDirectories);
-            Directory.CreateDirectory(targetDir);
-            int total=Math.Max(1,files.Length);
-            long totalBytes=0;
-            for(int i=0;i<files.Length;i++)
-            {
-                ct.ThrowIfCancellationRequested();
-                var src=files[i];
-                var rel=Path.GetRelativePath(srcDir,src);
-                var dest=Path.Combine(targetDir,rel);
-                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                var fi=new FileInfo(src);
-                totalBytes+=fi.Length;
-                await CopyWithRetryAsync(src,dest,ct).ConfigureAwait(false);
-                double pct=24d+(54d*(i+1)/total);
-                if(i%3==0 || i==files.Length-1)
-                    progress.Report(new(pct,"Copying application files…",$"Copying files ({i+1} of {total}) — {rel}"));
-            }
+            long totalBytes=await Task.Run(()=>SetupPayload.Install(srcDir,targetDir,progress,ct),ct).ConfigureAwait(false);
             totalSizeKb=Math.Max(1024,totalBytes/1024);
         }
         else if((options.Mode!=SetupMode.Modify && options.Mode!=SetupMode.Repair) || !File.Exists(Path.Combine(targetDir,"NetworkLedger.exe")))
@@ -390,23 +388,6 @@ static class SetupEngine
         psi.ArgumentList.Add("/norestart");
         using var proc=Process.Start(psi);
         if(proc!=null) await proc.WaitForExitAsync(ct).ConfigureAwait(false);
-    }
-
-    static async Task CopyWithRetryAsync(string src,string dest,CancellationToken ct)
-    {
-        for(int attempt=0;attempt<6;attempt++)
-        {
-            try
-            {
-                File.Copy(src,dest,overwrite:true);
-                return;
-            }
-            catch(Exception ex) when((ex is IOException or UnauthorizedAccessException) && attempt<5)
-            {
-                await Task.Delay(250*(attempt+1),ct).ConfigureAwait(false);
-            }
-        }
-        File.Copy(src,dest,overwrite:true);
     }
 
     static async Task DeleteDirectoryFilesBestEffortAsync(string dir,CancellationToken ct)

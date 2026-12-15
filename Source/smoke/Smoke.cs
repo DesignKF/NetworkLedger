@@ -552,8 +552,10 @@ static class Smoke
             w.SettingsNav.IsChecked=true;
             if(w.UnitChoice.Items.Count!=3 || w.HealthToggle.IsChecked==true || w.MinimizeToTrayCheck.IsChecked!=true)
                 throw new Exception("Settings controls or MinimizeToTray default mismatch");
+            SetupOptions? retried=null;
             var setupWin=new SetupWindow(AppContext.BaseDirectory,new InstalledState(false,null,null,false,false,false,null),SetupMode.Install)
             {
+                ExecuteSetup=(opts,_,_)=>{retried=opts;return System.Threading.Tasks.Task.CompletedTask;},
                 WindowStartupLocation=WindowStartupLocation.Manual,Left=-16000,Top=-16000,ShowInTaskbar=false,ShowActivated=false
             };
             try
@@ -568,7 +570,18 @@ static class Smoke
                 if(setupWin.SetupProgressBar.IsIndeterminate || Math.Abs(setupWin.SetupProgressBar.Value-62)>0.5 ||
                    setupWin.ProgressPercentText.Text!="62%" || string.IsNullOrWhiteSpace(setupWin.ProgressDetailText.Text))
                     throw new Exception("SetupWindow progress bar or background detail mismatch");
-                setupWin.ShowCompleteView(true,"Installation complete","Done","Installed",false);
+                var original=new SetupOptions(SetupMode.Upgrade,@"C:\Program Files\Network Ledger",AppContext.BaseDirectory,
+                    AutoStartTray:false,DesktopShortcut:false,LaunchAfterInstall:false);
+                var busy=new SetupFileBusyException(Path.Combine(original.InstallDirectory,@"WinDivert\WinDivert64.sys"),new IOException());
+                setupWin.ShowFailure(original,false,false,busy);
+                setupWin.UpdateLayout();
+                if(!setupWin.CancelBtn.IsVisible || !setupWin.PrimaryBtn.IsEnabled || !Equals(setupWin.PrimaryBtn.Content,"Retry") ||
+                   setupWin.CompleteSubtitleText.ActualHeight<30 || setupWin.CompleteSubtitleText.ActualWidth>setupWin.ActualWidth-100)
+                    throw new Exception("Setup retry or error wrapping unavailable");
+                setupWin.PrimaryBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(retried!=original || !Equals(setupWin.PrimaryBtn.Content,"Finish") || setupWin.CancelBtn.IsVisible)
+                    throw new Exception("Setup retry lost options or did not reach Finish");
+                Console.WriteLine("PASS: full file lock error wraps and Retry preserves upgrade options");
                 setupWin.UpdateLayout();
                 setupWin.PrimaryBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }
