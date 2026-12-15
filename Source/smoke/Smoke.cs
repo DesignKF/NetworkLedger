@@ -411,6 +411,8 @@ static class Smoke
                     if(migrated.Limits.Single()!=new Cap(idle,21,23)) throw new Exception("Legacy app rate import");
                 var advanced=new Cap(idle,300,0,StartMinute:1,EndMinute:2,QuotaMiB:40,Address:"203.0.113.0/24",RemotePort:80,Weight:2);
                 bandwidth.Save(advanced);
+                var createdTimes=bandwidth.Limits.Single().Times;
+                if(createdTimes.Created==null || createdTimes.Modified!=createdTimes.Created) throw new Exception("New limit timestamps missing");
                 var quotas=new FilterQuotas(data.DirectoryPath);
                 var count=quotas.Counter([advanced],new(),DateTime.Today)!;
                 count(new(idle,123,System.Net.IPAddress.Parse("203.0.113.7"),80,3456,true),1234);
@@ -420,11 +422,16 @@ static class Smoke
                 if(new FilterQuotas(data.DirectoryPath).Used(advanced,DateTime.Today)!=1234 ||
                     quotas.Used(advanced,DateTime.Today.AddMonths(1))!=0) throw new Exception("Filtered quota storage or rollover");
                 using(var loaded=new Bandwidth(data.DirectoryPath))
-                    if(loaded.Limits.Single()!=advanced || File.ReadAllText(legacy)!=original) throw new Exception("Advanced limits or legacy separation failed");
+                    if(loaded.Limits.Single()!=(advanced with {Times=createdTimes}) || File.ReadAllText(legacy)!=original)
+                        throw new Exception("Advanced limits or legacy separation failed");
                 Console.WriteLine("PASS: existing rule import and isolated advanced rule persistence");
                 bandwidth.Save(new Cap(idle,512,128));
                 using(var loaded=new Bandwidth(data.DirectoryPath))
-                    if(loaded.Limits.Single()!=new Cap(idle,512,128)) throw new Exception("Limit persistence failed");
+                {
+                    var editedTimes=bandwidth.Limits.Single().Times;
+                    if(editedTimes.Created!=createdTimes.Created || editedTimes.Modified==null || editedTimes.Modified<createdTimes.Modified ||
+                        loaded.Limits.Single()!=new Cap(idle,512,128){Times=editedTimes}) throw new Exception("Limit persistence failed");
+                }
                 bandwidth.Save(new Cap(idle,0,0));
                 if(bandwidth.Limits.Count!=0) throw new Exception("Limit removal failed");
                 bandwidth.Save(new Cap(idle,0,0,BlockDownload:true));
