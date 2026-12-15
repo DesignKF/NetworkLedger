@@ -188,7 +188,7 @@ jobs:
             Invoke-Msi @('/x', $msiPath) "msi-test/uninstall-after-b.log"
 
             Write-Host "=== Test C: Setup EXE custom dir Install -> Repair -> Uninstall ==="
-            $customDir = Join-Path $env:SystemDrive 'NetworkLedger-SetupTest'
+            $customDir = Join-Path ($env:SystemDrive + '\') 'NetworkLedger-SetupTest'
             $procC = Start-Process -FilePath $setupPath -ArgumentList @('--silent','--install','--dir',$customDir,'--no-launch','--no-service') -Wait -PassThru
             if ($procC.ExitCode -ne 0) { throw "Setup EXE silent install failed with $($procC.ExitCode)" }
             Assert-InstalledApp $customDir $v

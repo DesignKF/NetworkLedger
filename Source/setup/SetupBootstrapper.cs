@@ -112,7 +112,11 @@ namespace NetworkLedger.Bootstrap
         {
             if (arg.Length == 0) return "\"\"";
             if (arg.IndexOf(' ') < 0 && arg.IndexOf('\t') < 0 && arg.IndexOf('"') < 0) return arg;
-            return "\"" + arg.Replace("\"", "\\\"") + "\"";
+            string escaped = arg.Replace("\"", "\\\"");
+            int trailing = 0;
+            while (trailing < escaped.Length && escaped[escaped.Length - 1 - trailing] == '\\') trailing++;
+            if (trailing > 0) escaped += new string('\\', trailing);
+            return "\"" + escaped + "\"";
         }
 
         private static Form CreateSplash()
