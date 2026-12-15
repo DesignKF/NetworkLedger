@@ -21,6 +21,7 @@ partial class Dashboard
         Frequency.ItemsSource=new[]{"Daily","Weekly","Every two weeks","Every 30 days","Disabled"};
         Frequency.SelectedIndex=Array.IndexOf(intervals,view.CheckDays);
         Edition.Text=Releases.Current+"  ·  "+(installed?"Installed":"Portable");
+        if(SetupMaintenanceButton!=null) SetupMaintenanceButton.Visibility=ShowIf(installed);
         ShowSchedule();
     }
     void ShowSchedule()
@@ -172,7 +173,10 @@ partial class Dashboard
         if(closed || checking) return;
         bool reverting=package.Version<Releases.Current;
         string title=(reverting?"Revert to ":"Update to ")+package.Version;
-        string mode=installed?"After download and SHA-256 verification, Network Ledger will close and open Windows Installer with a live installation progress window.":
+        bool isSetupExe=package.Name.EndsWith(".exe",StringComparison.OrdinalIgnoreCase);
+        string mode=installed?(isSetupExe
+            ?"After download and SHA-256 verification, Network Ledger will close and run Network Ledger Setup with live progress."
+            :"After download and SHA-256 verification, Network Ledger will close and open Windows Installer with a live installation progress window."):
             "Choose a new destination for this portable copy. Your current copy will remain available.";
         if(!Confirm($"Download {package.Name} ({Usage.Size(package.Bytes)}) from DesignKF/NetworkLedger on GitHub?\n\n{mode}\n\nYour data stays on this PC. "+
             (reverting?"Older versions may lack recent fixes or settings. ":"")+"This release may be unsigned. Check the release notes for signing status.",title)) return;
@@ -217,17 +221,28 @@ partial class Dashboard
                 UpdateProgress.IsIndeterminate=false;
                 UpdateProgress.Value=100;
                 UpdatePercentText.Text="100%";
-                UpdateStatusText.Text=$"Step 3 of 3 · Starting Windows Installer for {package.Version}…";
-                UpdateStageText.Text="Closing Network Ledger and launching Windows Installer progress window…";
+                UpdateStatusText.Text=$"Step 3 of 3 · Starting setup for {package.Version}…";
+                UpdateStageText.Text="Closing Network Ledger and launching installer…";
                 await Task.Delay(250);
-                // Release capture and traffic pipes before msiexec starts replacing Program Files.
+                // Release capture and traffic pipes before setup replaces installed binaries.
                 StopCapture();
                 bandwidth.Dispose();
-                var setup=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"msiexec.exe")){UseShellExecute=false};
-                setup.ArgumentList.Add("/i");
-                setup.ArgumentList.Add(file);
-                setup.ArgumentList.Add("/qb");
-                using var process=Process.Start(setup)??throw new IOException("Windows Installer could not start.");
+                ProcessStartInfo setup;
+                if(isSetupExe)
+                {
+                    setup=new ProcessStartInfo(file){UseShellExecute=true};
+                    setup.ArgumentList.Add("--update");
+                    setup.ArgumentList.Add("--dir");
+                    setup.ArgumentList.Add(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
+                }
+                else
+                {
+                    setup=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"msiexec.exe")){UseShellExecute=false};
+                    setup.ArgumentList.Add("/i");
+                    setup.ArgumentList.Add(file);
+                    setup.ArgumentList.Add("/qb");
+                }
+                using var process=Process.Start(setup)??throw new IOException("Installer could not start.");
                 exiting=true;Shutdown();Application.Current.Shutdown();
             }
             else

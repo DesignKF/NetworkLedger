@@ -27,10 +27,20 @@ partial class Dashboard
     {
         if(Keyboard.Modifiers==ModifierKeys.Control && !e.IsRepeat)
         {
+            if(e.Key==Key.B)
+            {
+                ApplySidebarState(!view.SidebarCollapsed);
+                e.Handled=true;return;
+            }
+            RadioButton[] pages=[HomeNav,FlowNav,DevicesNav,ToolsNav,AppsNav,LimitsNav,HistoryNav,RulesNav,AlertNav,SettingsNav];
             if(e.Key>=Key.D1 && e.Key<=Key.D9)
             {
-                RadioButton[] pages=[HomeNav,FlowNav,DevicesNav,AppsNav,LimitsNav,HistoryNav,RulesNav,AlertNav,SettingsNav];
                 pages[e.Key-Key.D1].IsChecked=true;
+                e.Handled=true;return;
+            }
+            if(e.Key==Key.D0)
+            {
+                pages[9].IsChecked=true;
                 e.Handled=true;return;
             }
             if(e.Key==Key.F)

@@ -44,7 +44,7 @@ $version=([xml](Get-Content -Raw $project)).Project.PropertyGroup.Version
 if($version -notmatch '^\d+\.\d+\.\d+$'){throw 'Invalid version.'}
 $build=[IO.Directory]::CreateDirectory((Join-Path $Output ("build-$version-"+[guid]::NewGuid().ToString("N").Substring(0,8)))).FullName
 $target=Join-Path $build 'Network Ledger'
-dotnet publish $project -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -p:ContinuousIntegrationBuild=true -p:NuGetAudit=false -o $target --source https://api.nuget.org/v3/index.json
+dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:DebugType=None -p:DebugSymbols=false -p:ContinuousIntegrationBuild=true -p:NuGetAudit=false -o $target --source https://api.nuget.org/v3/index.json
 if($LASTEXITCODE){throw 'Publish failed'}
 Copy-Item -LiteralPath (Join-Path $Root 'Licenses'),(Join-Path $Root 'THIRD-PARTY.txt'),(Join-Path $Root 'START HERE.txt') -Destination $target -Recurse
 $runtime=(Get-Content (Join-Path $target 'NetworkLedger.runtimeconfig.json') -Raw|ConvertFrom-Json).runtimeOptions.includedFrameworks | Where-Object name -eq 'Microsoft.NETCore.App'
@@ -58,7 +58,8 @@ foreach($name in 'NetworkLedger.exe','NetworkLedger.dll','hostfxr.dll','hostpoli
 }
 $portable=Join-Path $Output "NetworkLedger-$version-portable-win-x64.zip"
 $msi=Join-Path $Output "NetworkLedger-$version-win-x64.msi"
-if((Test-Path $portable) -or (Test-Path $msi)){throw 'Use an empty release output directory.'}
+$setup=Join-Path $Output "NetworkLedger-$version-Setup-win-x64.exe"
+if((Test-Path $portable) -or (Test-Path $msi) -or (Test-Path $setup)){throw 'Use an empty release output directory.'}
 Add-ReleaseSignature (Join-Path $target 'NetworkLedger.dll')
 Add-ReleaseSignature (Join-Path $target 'NetworkLedger.exe')
 [IO.Compression.ZipFile]::CreateFromDirectory($target,$portable,[IO.Compression.CompressionLevel]::Optimal,$true)
@@ -95,6 +96,7 @@ $wxs=Join-Path $build 'Setup.wxs'
     $xml
     <Component Id="StartMenu" Guid="C6CE8558-AD33-4BE4-9430-1421EC04879F">
      <RegistryValue Root="HKLM" Key="Software\DesignKF\NetworkLedger" Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes"/>
+     <ServiceControl Id="CollectorSvcCtrl" Name="NetworkLedgerCollector" Stop="both" Remove="uninstall" Wait="yes"/>
      <Shortcut Id="StartLink" Directory="ProgramMenuFolder" Name="Network Ledger" Target="[#LedgerExe]" WorkingDirectory="INSTALLFOLDER" Icon="LedgerIcon">
       <ShortcutProperty Key="System.AppUserModel.ID" Value="DesignKF.NetworkLedger"/>
      </Shortcut>
@@ -110,4 +112,29 @@ $wxs=Join-Path $build 'Setup.wxs'
 & $Wix build $wxs -arch x64 -intermediateFolder $build -pdbtype none -o $msi
 if($LASTEXITCODE){throw 'Windows Installer build failed'}
 Add-ReleaseSignature $msi
-Get-FileHash -LiteralPath $portable,$msi | ForEach-Object {"$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))"} | Set-Content (Join-Path $Output "NetworkLedger-$version-SHA256.txt") -Encoding ascii
+
+$csc="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+if(!(Test-Path -LiteralPath $csc)){throw "Missing .NET Framework compiler at $csc"}
+$bootRaw=Join-Path $build 'SetupBootRaw.exe'
+& $csc /nologo /target:winexe /platform:x64 /optimize+ `
+    "/win32icon:$(Join-Path $source 'app/Ledger.ico')" `
+    "/win32manifest:$(Join-Path $source 'setup/setup.manifest')" `
+    /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
+    /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
+    "/out:$bootRaw" (Join-Path $source 'setup/SetupBootstrapper.cs')
+if($LASTEXITCODE){throw 'Setup bootstrapper build failed'}
+$stubBytes=[IO.File]::ReadAllBytes($bootRaw)
+$zipBytes=[IO.File]::ReadAllBytes($portable)
+$lenBytes=[BitConverter]::GetBytes([Int64]$zipBytes.Length)
+$magicBytes=[Text.Encoding]::ASCII.GetBytes('NLSTP360')
+$fs=[IO.File]::Create($setup)
+try {
+    $fs.Write($stubBytes,0,$stubBytes.Length)
+    $fs.Write($zipBytes,0,$zipBytes.Length)
+    $fs.Write($lenBytes,0,$lenBytes.Length)
+    $fs.Write($magicBytes,0,$magicBytes.Length)
+} finally {
+    $fs.Dispose()
+}
+Add-ReleaseSignature $setup
+Get-FileHash -LiteralPath $setup,$portable,$msi | ForEach-Object {"$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))"} | Set-Content (Join-Path $Output "NetworkLedger-$version-SHA256.txt") -Encoding ascii

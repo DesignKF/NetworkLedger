@@ -54,10 +54,7 @@ partial class Dashboard : Window
         InitializeFirewallControls();
         InitializeCapControls();
         AppVersionText.Text="Network Ledger  "+Releases.Current;
-        IEnumerable<string> prior=[];
-        try{prior=ledger.Read(DateOnly.MinValue,DateOnly.MaxValue).Keys;}
-        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){historyError=ex.Message;}
-        alerts=new NetworkAlerts(ledger.DirectoryPath,prior);
+        alerts=new NetworkAlerts(ledger.DirectoryPath,[]);
         InitializeNotifications();
         InitializeFlows();
         PreviewKeyDown+=DashboardKeyDown;
@@ -81,7 +78,17 @@ partial class Dashboard : Window
         DateStart.SelectedDate=DateTime.Today.AddDays(-29);
         Programs.ItemsSource=rows;
         SizeChanged+=(_,_)=>Fit();
-        Closing+=(_,e)=>{if(!exiting && !closed){e.Cancel=true;Hide();}};
+        IsVisibleChanged+=(_,_)=>SyncLatencyMonitor();
+        StateChanged+=(_,_)=>SyncLatencyMonitor();
+        Closing+=(_,e)=>
+        {
+            if(!exiting && !closed)
+            {
+                e.Cancel=true;
+                if(view.MinimizeToTray) { Hide(); SyncLatencyMonitor(); }
+                else Quit();
+            }
+        };
         ready=true;
         HomeNav.IsChecked=true;
     }
@@ -118,9 +125,11 @@ partial class Dashboard : Window
     {
         if(!ready) return;
         ready=false;
+        bool toolsOpen=ToolsNav.IsChecked==true;
         PageTitle.Text=(string)((RadioButton)sender).Content;
         AlertPage.Visibility=ShowIf(AlertNav.IsChecked==true);
         FlowPage.Visibility=ShowIf(FlowNav.IsChecked==true);
+        ToolsPaneView.Visibility=ShowIf(toolsOpen);
         if(AlertNav.IsChecked==true) ShowNoticeOptions(false);
         FreezeButton.Visibility=ShowIf(Home);
         OverlayBox.Visibility=ShowIf(Home);
@@ -166,6 +175,7 @@ partial class Dashboard : Window
         if(FlowNav.IsChecked==true && showingPorts) RefreshListeningPorts();
         if(Settings) { UpdateStartup(); UpdateServiceStatus(); }
         if(DevicesNav.IsChecked==true) _=Devices.RefreshNetwork();
+        if(toolsOpen) ToolsPaneView.OnActivated();
         ready=true;
         ArrangeBoard();
         Refresh();
@@ -238,7 +248,7 @@ partial class Dashboard : Window
     void HealthToggleChanged(object sender,RoutedEventArgs e)
     {
         view.HealthEnabled=HealthToggle.IsChecked==true;
-        healthRunner.SetEnabled(view.HealthEnabled,view.HealthTarget);
+        SyncLatencyMonitor();
         SaveView();
         UpdateHealthStrip();
     }

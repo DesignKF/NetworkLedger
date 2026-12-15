@@ -520,9 +520,45 @@ static class Smoke
             w.RulesNav.IsChecked=true;
             if(w.FirewallTabs.Children.Count<3) throw new Exception("Firewall tabs missing");
             Render("firewall");
+            w.ApplySidebarState(true);
+            w.UpdateLayout();
+            if(Math.Abs(w.SidebarColumn.Width.Value-64)>0.5 || w.BrandTitle.Visibility!=Visibility.Collapsed ||
+               w.ToolsNav.HorizontalContentAlignment!=HorizontalAlignment.Center)
+                throw new Exception("Collapsible sidebar did not compact properly");
+            w.ApplySidebarState(false);
+            w.UpdateLayout();
+            if(Math.Abs(w.SidebarColumn.Width.Value-204)>0.5 || w.BrandTitle.Visibility!=Visibility.Visible)
+                throw new Exception("Collapsible sidebar did not expand back properly");
+            w.ToolsNav.IsChecked=true;
+            w.UpdateLayout();
+            if(w.ToolsPaneView.Visibility!=Visibility.Visible || w.TopTelemetryButton.Visibility!=Visibility.Visible)
+                throw new Exception("Network tools pane or persistent telemetry bar not visible");
+            for(int t=0;t<9;t++){ w.ToolsPaneView.SelectTab(t); w.UpdateLayout(); }
+            Render("network-tools");
             w.SettingsNav.IsChecked=true;
-            if(w.UnitChoice.Items.Count!=3 || w.HealthToggle.IsChecked==true) throw new Exception("Settings new controls mismatch");
-            var samplePkg=new ReleasePackage(new Version(3,5,1),"NetworkLedger-3.5.1-win-x64.msi",new string('a',64),66_000_000);
+            if(w.UnitChoice.Items.Count!=3 || w.HealthToggle.IsChecked==true || w.MinimizeToTrayCheck.IsChecked!=true)
+                throw new Exception("Settings controls or MinimizeToTray default mismatch");
+            var setupWin=new SetupWindow(AppContext.BaseDirectory,new InstalledState(false,null,null,false,false,false,null),SetupMode.Install)
+            {
+                WindowStartupLocation=WindowStartupLocation.Manual,Left=-16000,Top=-16000,ShowInTaskbar=false,ShowActivated=false
+            };
+            try
+            {
+                setupWin.Show();
+                setupWin.ShowConfigureView(SetupMode.Install);
+                setupWin.UpdateLayout();
+                setupWin.ShowMaintenanceView();
+                setupWin.UpdateLayout();
+                setupWin.ShowProgressView("Installing Network Ledger 3.6.0…",62,"Copying application files…");
+                setupWin.UpdateLayout();
+                if(setupWin.SetupProgressBar.IsIndeterminate || Math.Abs(setupWin.SetupProgressBar.Value-62)>0.5 ||
+                   setupWin.ProgressPercentText.Text!="62%" || string.IsNullOrWhiteSpace(setupWin.ProgressDetailText.Text))
+                    throw new Exception("SetupWindow progress bar or background detail mismatch");
+                setupWin.ShowCompleteView(true,"Installation complete","Done","Installed",true);
+                setupWin.UpdateLayout();
+            }
+            finally { setupWin.Close(); }
+            var samplePkg=new ReleasePackage(new Version(3,6,0),"NetworkLedger-3.6.0-Setup-win-x64.exe",new string('a',64),66_000_000);
             typeof(Dashboard).GetMethod("BusyUpdate",flags)!.Invoke(w,[true,true]);
             typeof(Dashboard).GetMethod("RenderUpdateProgress",flags)!.Invoke(w,[samplePkg,new UpdateProgressReport(UpdateStage.Downloading,33_000_000,66_000_000,2_500_000)]);
             w.UpdateLayout();
@@ -536,13 +572,14 @@ static class Smoke
             if(DwmGetWindowAttribute(hwnd,38,out var material,4)==0 && backdrop==2 && material!=4) throw new Exception("Mica Alt did not apply");
             w.BackdropChoice.SelectedIndex=0;
             w.Background=Appearance.Brush("BaseFill");
-            Console.WriteLine("PASS: Space, rate catch-up, grouped alerts, directional blocks, Mica and Mica Alt");
+            Console.WriteLine("PASS: Space, rate catch-up, grouped alerts, directional blocks, sidebar collapse, top telemetry, Network Tools, SetupWindow, Mica and Mica Alt");
             w.Limit.Text="200";
             typeof(Dashboard).GetMethod("SaveLimit",flags)!.Invoke(w,[w.Limit,new RoutedEventArgs()]);
             if(!File.Exists(Path.Combine(tmp.FullName,"budget.json")) || w.BudgetBar.Value<=0) throw new Exception("Budget failed");
             Render("settings");
             w.Width=980;w.Height=630;
             w.HomeNav.IsChecked=true;
+            if(w.TopTelemetryButton.Visibility!=Visibility.Visible) throw new Exception("Top telemetry bar hidden in compact layout");
             Render("compact");
             w.Devices.Networks=()=>[view];w.DevicesNav.IsChecked=true;WaitDevices();
             Render("compact-devices");

@@ -270,6 +270,28 @@ sealed class Firewall
 static class Startup
 {
     public static string Name => "Network Ledger ("+WindowsIdentity.GetCurrent().User!.Value+")";
+    public static string InstalledDirectory
+    {
+        get
+        {
+            try
+            {
+                if(Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\Software\DesignKF\NetworkLedger","InstallLocation",null) is string loc && !string.IsNullOrWhiteSpace(loc))
+                    return Path.GetFullPath(loc);
+            }
+            catch { }
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Network Ledger");
+        }
+    }
+    public static bool IsTrustedLocation()
+    {
+        var current=Environment.ProcessPath;
+        if(string.IsNullOrWhiteSpace(current)) return false;
+        return string.Equals(
+            Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(current))!),
+            Path.TrimEndingDirectorySeparator(InstalledDirectory),
+            StringComparison.OrdinalIgnoreCase);
+    }
     static dynamic Folder()
     {
         dynamic service=Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service",true)!)!;
@@ -281,28 +303,49 @@ static class Startup
         foreach(dynamic job in Folder().GetTasks(0)) if ((string)job.Name==Name) return true;
         return false;
     }
-    public static void Change(bool enabled)
+    public static void DeleteAllForApp()
+    {
+        try
+        {
+            dynamic folder=Folder();
+            var names=new List<string>();
+            foreach(dynamic job in folder.GetTasks(0))
+            {
+                string n=(string)job.Name;
+                if(n.StartsWith("Network Ledger (",StringComparison.OrdinalIgnoreCase) || n=="Network Ledger Launch")
+                    names.Add(n);
+            }
+            foreach(var n in names) folder.DeleteTask(n,0);
+        }
+        catch { }
+    }
+    public static void Change(bool enabled,string? explicitExePath=null)
     {
         dynamic folder=Folder();
         if (!enabled) { if(Present()) folder.DeleteTask(Name,0); return; }
+        var targetExe=explicitExePath??Environment.ProcessPath;
+        if(string.IsNullOrWhiteSpace(targetExe)) throw new InvalidOperationException("Application path unavailable.");
+        targetExe=Path.GetFullPath(targetExe);
         using var identity=WindowsIdentity.GetCurrent();
         dynamic service=Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service",true)!)!;
         service.Connect();
         dynamic task=service.NewTask(0);
-        task.RegistrationInfo.Description="Start local Network Ledger monitoring at sign-in (tray icon).";
+        task.RegistrationInfo.Description="Start Network Ledger automatically at sign-in in system tray.";
         task.Principal.UserId=identity.Name;
         task.Principal.LogonType=3;
         task.Principal.RunLevel=1;
         task.Settings.Enabled=true;
         task.Settings.ExecutionTimeLimit="PT0S";
+        task.Settings.MultipleInstances=2;
+        task.Settings.StartWhenAvailable=true;
         task.Settings.DisallowStartIfOnBatteries=false;
         task.Settings.StopIfGoingOnBatteries=false;
         dynamic trigger=task.Triggers.Create(9);
         trigger.UserId=identity.Name;
         dynamic action=task.Actions.Create(0);
-        action.Path=Environment.ProcessPath;
+        action.Path=targetExe;
         action.Arguments="--tray";
-        action.WorkingDirectory=AppContext.BaseDirectory;
+        action.WorkingDirectory=Path.GetDirectoryName(targetExe)!;
         folder.RegisterTaskDefinition(Name,task,6,identity.Name,null,3,null);
     }
 }

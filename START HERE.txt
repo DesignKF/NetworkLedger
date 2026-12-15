@@ -1,55 +1,45 @@
-NETWORK LEDGER 3.5  |  Windows x64
+NETWORK LEDGER 3.6  |  Windows x64
 
-Quit older versions from Settings > Quit Network Ledger. Closing the window
-keeps the old version running. Run the Windows x64 MSI for a Start menu
-shortcut or extract the portable ZIP and open Network Ledger\NetworkLedger.exe.
+Quit older versions from Settings > Quit Network Ledger or let the
+installer close and upgrade them automatically. Run
+NetworkLedger-3.6.0-Setup-win-x64.exe (recommended) or the MSI for a sleek
+per-machine installation with custom install location, Repair / Modify /
+Uninstall support, automatic Windows logon tray startup, and the background
+collector service — or extract the portable ZIP and open
+Network Ledger\NetworkLedger.exe.
 Keep the DLLs, amd64 and WinDivert folders next to the program.
-Windows requests administrator access for network events and firewall rules.
 Both packages include .NET 10. Check the release notes for signing status.
-Both use the same per-user Windows settings and history. The portable
-edition runs without installation and does not put history in the ZIP.
+Both use the same per-user Windows settings and history.
 
-Theme and updates
+Theme, navigation and updates
+- Top speed & latency header stays visible across every page, showing live
+  total download speed, upload speed, and gateway/internet latency (click it
+  to jump directly to Ping & Latency). Latency polling pauses automatically
+  when minimized to the tray unless enabled in Settings.
+- Collapse or expand the left navigation rail using the hamburger button
+  or Ctrl+B. Ctrl+1 through Ctrl+9 and Ctrl+0 switch pages.
 - Settings > Theme colors offers accent presets, a color spectrum, hex
   entry, separate download and upload colors and a surface tint slider.
-  Reset colors restores the blue from the icon and default graph colors.
 - Settings > Updates checks DesignKF/NetworkLedger on GitHub weekly by
-  default while running. Choose daily, weekly, every two weeks, every
-  30 days or disabled. Check now works even with scheduled checks off.
-- Update and Revert require confirmation. The app checks the size and
-  SHA-256 digest from GitHub before opening the installer. The installed
-  edition uses Windows Installer for both upgrades and downgrades.
-  Portable downloads extract into a new folder. Quit the current app
-  before running the other copy. Older versions may lack newer settings.
-  Back up %LOCALAPPDATA%\NetworkLedger before switching if needed.
-- If a version will not launch, quit it and use a previous MSI or extract
-  the older portable ZIP from https://github.com/DesignKF/NetworkLedger/releases
+  default while running, with live download percentage, speed, ETA, and
+  themed installer handoff. Installed editions can also click "Repair or
+  uninstall..." at the bottom of Settings.
 
-Monitoring
-- Pick Light or Dark at the top, or check Follow system. The choice is
-  saved between launches. Settings > Window backdrop
-  offers Mica, Mica Alt and Solid. Windows can fall back to solid color
-  when transparency is off or the desktop does not support Mica.
-- Check for Recording in the sidebar. Use the pause or resume button there.
-  Closing the window leaves the app in the notification area. Double-click
-  its icon to reopen it. Use Settings > Quit Network Ledger to stop it.
-- To record after reboots, install the full app folder under the exact name
-  C:\Program Files\Network Ledger, run that copy, then turn on
-  Settings > Start when I sign in. This creates a Windows sign-in task.
-  Recording starts after sign-in. It cannot recover earlier traffic.
+Monitoring & startup
+- Closing the window (X) minimizes to the system tray by default (toggle in
+  Settings > Monitoring). Single-clicking or double-clicking the tray icon
+  reopens Network Ledger immediately without another UAC prompt.
+- Installed copies start elevated at Windows sign-in into the system tray
+  alongside the NetworkLedgerCollector Windows Service (which pauses its
+  capture buffer while the desktop tray app is actively recording).
 
-Dashboard and history
-- Drag the handles between panels. Layout switches between stacking the
-  chart and table or resizing them side by side. Each pop-out icon opens
-  a separate resizable widget. Check On top to pin it. Close it to dock
-  again. Widgets continue updating while the main window is hidden.
-  Docked panel proportions and theme are stored in view.json. Widgets
-  start docked on each launch. Layout > Reset dashboard restores defaults.
-- All traffic, Internet and Local switch the chart, totals, app list,
-  history and connections together. The choice persists. Internet is an
-  estimate based on addresses, not a measurement from the ISP.
-- Ctrl+1 through Ctrl+9 open pages in sidebar order, including Settings.
-  Ctrl+F focuses search. Space freezes the live dashboard chart.
+Network tools (built-in)
+- Dedicated Network tools page with zero Command Prompt required: Custom DNS
+  switcher & live latency benchmark across major resolvers, IPConfig &
+  one-click Connectivity Auto-Fixer, Local Network File Sharing Troubleshooter
+  & Fixer, Network Printer Helper & queue cleaner, live Ping & Latency monitor,
+  visual Traceroute, WHOIS / RDAP domain & IP info, TCP Port tester, DNS
+  record lookup, and Wi-Fi signal / Path MTU diagnostics.
 - The cards show the selected dates and network scope. Hover over the live
   graph to inspect a point. Press Space on Dashboard or use the chart's
   pause button to freeze the chart and its two rate labels. Press again to
