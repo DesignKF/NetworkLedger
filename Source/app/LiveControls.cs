@@ -25,6 +25,7 @@ partial class Dashboard
     }
     void DashboardKeyDown(object sender,KeyEventArgs e)
     {
+        if(arranging && e.Key==Key.Escape){arranging=false;ArrangeBoard();e.Handled=true;return;}
         if(Keyboard.Modifiers==ModifierKeys.Control && !e.IsRepeat)
         {
             if(e.Key==Key.B)
@@ -54,7 +55,7 @@ partial class Dashboard
                 field.Focus();field.SelectAll();e.Handled=true;return;
             }
         }
-        if(e.Key==Key.Space) e.Handled=HandleSpace(e.IsRepeat,Keyboard.Modifiers,Keyboard.FocusedElement);
+        if(!arranging && e.Key==Key.Space) e.Handled=HandleSpace(e.IsRepeat,Keyboard.Modifiers,Keyboard.FocusedElement);
     }
     void FreezeClick(object sender,RoutedEventArgs e)=>ToggleChart();
     void ToggleChart()

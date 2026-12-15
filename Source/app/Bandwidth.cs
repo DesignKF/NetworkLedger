@@ -6,6 +6,12 @@ sealed partial record Cap(string Path,int Download,int Upload,bool BlockDownload
     int StartMinute=0,int EndMinute=0,int QuotaMiB=0,string Address="",int RemotePort=0,int LocalPort=0,string Protocol="Any",int Weight=0,
     string Id="",bool Enabled=true,int DaysMask=127,string QuotaPeriod="Month",string NetworkId="")
 {
+    public RuleTimes Times {get;init;}
+    public Cap Stamp(Cap? previous,DateTimeOffset now)
+    {
+        if(previous==null) return this with {Times=RuleTimes.New(now)};
+        return (this with {Times=previous.Times})==previous?previous:this with {Times=previous.Times.Edited(now)};
+    }
     public bool HasRule=>Download!=0 || Upload!=0 || BlockDownload || BlockUpload || Weight>0;
     public bool Blocks(bool up)=>up?BlockUpload:BlockDownload;
     public int Rate(bool up)=>up?Upload:Download;
@@ -86,7 +92,8 @@ sealed class Bandwidth : IDisposable
         if(change.HasRule)
         {
             if(!change.Valid || !change.Group && !File.Exists(change.Path)) throw new ArgumentException("Check the target, address, ports and transfer rates.");
-            next.Add(change);
+            var previous=limits.FirstOrDefault(x=>string.Equals(x.RuleKey,change.RuleKey,StringComparison.OrdinalIgnoreCase));
+            next.Add(change.Stamp(previous,DateTimeOffset.UtcNow));
         }
         Persist(next);
     }

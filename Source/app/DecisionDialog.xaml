@@ -15,7 +15,7 @@
  </Window.Resources>
  <StackPanel Margin="22">
   <TextBlock Text="{Binding Title,RelativeSource={RelativeSource AncestorType=Window}}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap"/>
-  <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="260" Margin="0,12,0,20" Focusable="False">
+  <ScrollViewer Style="{DynamicResource PageScroll}" VerticalScrollBarVisibility="Auto" MaxHeight="260" Margin="0,12,0,20" Focusable="False">
    <TextBlock x:Name="Question" TextWrapping="Wrap"/>
   </ScrollViewer>
   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">

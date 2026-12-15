@@ -75,7 +75,7 @@
    <DockPanel Margin="0,0,0,18">
     <Border DockPanel.Dock="Right" Background="{DynamicResource NavSelected}" BorderBrush="{DynamicResource Accent}"
             BorderThickness="1" CornerRadius="8" Padding="10,4" VerticalAlignment="Center">
-     <TextBlock x:Name="SetupVersionBadge" Text="v3.7.1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
+     <TextBlock x:Name="SetupVersionBadge" Text="v3.8.0" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
     </Border>
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
      <Image Source="Ledger.ico" Width="40" Height="40" RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,12,0"/>
@@ -126,7 +126,7 @@
      <DockPanel>
       <Button DockPanel.Dock="Right" x:Name="UpgradeActionBtn" Content="Upgrade now" Click="UpgradeNowClick" Style="{StaticResource PrimaryButton}"/>
       <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-       <TextBlock x:Name="UpgradeCardTitle" Text="Upgrade to 3.7.1" FontWeight="SemiBold"/>
+       <TextBlock x:Name="UpgradeCardTitle" Text="Upgrade to 3.8.0" FontWeight="SemiBold"/>
        <TextBlock Text="Replaces binaries smoothly while keeping all traffic history, rules, and settings." FontSize="12.5" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
       </StackPanel>
      </DockPanel>
@@ -181,7 +181,7 @@
    <!-- 4: Completion / Error Summary -->
    <Grid x:Name="CompleteView" Grid.Row="1" Visibility="Collapsed">
     <Border Style="{StaticResource Card}" Padding="28" VerticalAlignment="Center">
-     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <ScrollViewer Style="{DynamicResource PageScroll}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
      <StackPanel>
       <DockPanel Margin="0,0,0,12">
        <Border DockPanel.Dock="Left" VerticalAlignment="Top" x:Name="CompleteBadge" Width="40" Height="40" CornerRadius="20" Background="{DynamicResource OnlineFill}" Margin="0,0,14,0">

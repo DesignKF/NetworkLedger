@@ -42,6 +42,15 @@ static class LedgerAdvancedTests
             ethHours.Count==1 && ethHours[d2.ToDateTime(new TimeOnly(14,0))].ExternalDown==4000,
             "per-adapter hourly history isolates Wi-Fi and Ethernet hourly buckets across restarts");
 
+        var snapshot=reloaded.WidgetUsage(DateOnly.MinValue,d2,true);
+        check(snapshot.Start==d1 && snapshot.Adapters["Wi-Fi"]==new Counters(2000,1000,500,0) &&
+            snapshot.Adapters["Ethernet"].ExternalDown==4000,"widget aggregates external and local bytes by adapter");
+        reloaded.Add(d2,app2,400,true,true,adapter:"wi-fi");
+        reloaded.Add(d2,app2,36,false,false);
+        reloaded.Save();
+        snapshot=reloaded.WidgetUsage(DateOnly.MinValue,d2,true);
+        check(snapshot.Adapters["Wi-Fi"].LocalUp==900 && snapshot.Apps[app2].ExternalDown==36 &&
+            snapshot.Adapters.Count==2,"widget cache includes new traffic exactly once and keeps unknown adapter separate");
         int removed=reloaded.Prune(10,d2);
         check(removed>=1 && !File.Exists(Path.Combine(dir,"2026-11-01.json")) &&
             !File.Exists(Path.Combine(dir,"2026-11-01.hours.json")) &&
@@ -49,6 +58,8 @@ static class LedgerAdvancedTests
             !File.Exists(Path.Combine(dir,"2026-11-01.adapter-hours.json")) &&
             File.Exists(Path.Combine(dir,"2026-11-20.adapter-hours.json")) &&
             File.Exists(Path.Combine(dir,"2026-11-20.json")),"ledger Prune removes old days and sidecars while keeping recent day");
+
+        check(reloaded.WidgetUsage(DateOnly.MinValue,d2,true).Adapters["Wi-Fi"].LocalUp==400,"widget invalidates totals after pruning");
 
         // 24h meter rollup and app overlay
         var meter=new Meter();

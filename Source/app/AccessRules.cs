@@ -9,6 +9,9 @@ enum AccessScope { All, Lan, Internet, Local }
 
 sealed record AccessRule(string Path,AccessScope Scope,bool Block,string Network="",string Label="")
 {
+    public RuleTimes Times {get;init;}
+    public AccessRule Change(bool block,AccessRule? previous,DateTimeOffset now)=>
+        previous?.Block==block?previous:this with {Block=block,Times=previous?.Times.Edited(now)??RuleTimes.New(now)};
     public string ScopeName=>Scope==AccessScope.Lan?"LAN":Scope.ToString();
     public string Target=>Network==""?"All networks":Label==""?Network:Label;
     public string Action=>Block?"Block":"Allow";

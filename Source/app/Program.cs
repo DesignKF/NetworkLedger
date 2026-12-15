@@ -177,6 +177,7 @@ static class Program
         var app=new Application{ThemeMode=ThemeMode.System,ShutdownMode=ShutdownMode.OnExplicitShutdown};
         // Dashboard starts asynchronous reads before Show/Run installs the dispatcher context.
         SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(app.Dispatcher));
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/NetworkLedger;component/LayoutResources.xaml",UriKind.Relative)});
         Appearance.Apply(app,Appearance.SystemDark);
         return app;
     }

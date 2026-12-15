@@ -218,7 +218,7 @@ partial class Dashboard
         bool Editable(string path)
         {
             var old=caps.GetValueOrDefault(path);
-            return !Firewall.IsProtected(path) && (old==null || old==new Cap(old.Path,old.Download,old.Upload)) && File.Exists(path);
+            return !Firewall.IsProtected(path) && (old==null || (old with {Times=default})==new Cap(old.Path,old.Download,old.Upload)) && File.Exists(path);
         }
         if(request.Action=="rates")
         {

@@ -22,6 +22,7 @@
     <Compile Include="../app/DnsCache.cs" Link="DnsCache.cs"/>
     <Compile Include="../app/SecretVault.cs" Link="SecretVault.cs"/>
     <Compile Include="../app/BackupArchive.cs" Link="BackupArchive.cs"/>
+    <Compile Include="../app/RuleTimes.cs" Link="RuleTimes.cs"/>
     <Compile Include="../app/AccessRules.cs" Link="AccessRules.cs"/>
     <Compile Include="../app/RuleConditions.cs" Link="RuleConditions.cs"/>
     <Compile Include="../app/FilterQuotas.cs" Link="FilterQuotas.cs"/>

@@ -21,7 +21,7 @@ partial class Dashboard
         };
         public Brush QuickInk=>Blocked || Saved?.Any(r=>r.Block)==true?Appearance.Brush("BadInk"):
             Saved!=null?Appearance.Brush("Green"):StateInk;
-        public string QuickTip=>string.Join("\n",Saved?.Select(r=>$"{r.Target} · {r.ScopeName} · {r.Action}")??[])
+        public string QuickTip=>string.Join("\n",Saved?.Select(r=>$"{r.Target} · {r.ScopeName} · {r.Action}\n{r.Times.Display}")??[])
             +(Saved!=null?"\n":"")+StateTip+"\nChoose access rules";
         public string LimitLabel=>LimitCount>1?LimitCount+" rules":Limit==null?"Add…":
             (!Limit.Enabled?"Paused · ":"")+"↓ "+Limit.Describe(false)+" ↑ "+Limit.Describe(true);
@@ -136,7 +136,7 @@ partial class Dashboard
         if(applying){Feedback.Show("Please wait for the current rule change.",false);return;}
         if(limitedMode || invalidAccess){ShowError(accessError??"Restart as administrator to change access rules.");return;}
         var next=access.Where(r=>!r.SameSlot(slot)).ToList();
-        if(block.HasValue) next.Add(slot with {Block=block.Value});
+        if(block.HasValue) next.Add(slot.Change(block.Value,access.FirstOrDefault(slot.SameSlot),DateTimeOffset.UtcNow));
         ApplyAccess(next.ToArray(),true);
     }
     void QuickAccess(object sender,RoutedEventArgs e)
@@ -181,6 +181,12 @@ partial class Dashboard
         button.Click+=(_,_)=>action();
         return button;
     }
+    static TextBlock DateLabel(RuleTimes times)
+    {
+        var text=new TextBlock{Text=times.Display,FontSize=12,Margin=new Thickness(3,2,0,6),TextWrapping=TextWrapping.Wrap};
+        text.SetResourceReference(ForegroundProperty,"Muted");
+        return text;
+    }
     void RefreshInspector()
     {
         if(inspecting is not {} path) return;
@@ -189,6 +195,8 @@ partial class Dashboard
         bool editable=!Firewall.IsProtected(path);
         bool permanent=blocked.ContainsKey(path);
         InspectFirewall.Content=permanent?"Remove permanent block":"Block permanently";
+        InspectFirewallDates.Visibility=ShowIf(permanent);
+        InspectFirewallDates.Text=blocked.Times.GetValueOrDefault(path).Display;
         InspectFirewall.IsEnabled=Available && (permanent || editable);
         InspectAddCap.IsEnabled=editable;
         AccessButtons.Children.Clear();
@@ -222,13 +230,16 @@ partial class Dashboard
             bool active=applied.Any(p=>!p.Rule.FromAll && p.Rule.SameSlot(rule));
             var label=$"{rule.Target} · {rule.ScopeName} · {rule.Action}"+(active?"":" (inactive)");
             var button=SmallAction(label,()=>AccessNetwork.SelectedItem=AccessNetwork.Items.Cast<NetworkChoice>().FirstOrDefault(n=>n.Id==rule.Network));
+            button.Content=new TextBlock{Text=label,TextWrapping=TextWrapping.Wrap};
             button.ToolTip=label;
             SavedAccess.Children.Add(button);
+            SavedAccess.Children.Add(DateLabel(rule.Times));
         }
         InspectCaps.Children.Clear();
         foreach(var cap in bandwidth.Limits.Where(c=>Same(c.Path,path)))
         {
             InspectCaps.Children.Add(new TextBlock{Text=$"↓ {cap.Describe(false)}  ↑ {cap.Describe(true)}\n{cap.Conditions}",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,0)});
+            InspectCaps.Children.Add(DateLabel(cap.Times));
             var line=new StackPanel{Orientation=Orientation.Horizontal};
             line.Children.Add(SmallAction(cap.Enabled?"Pause":"Resume",()=>Try(()=>{bandwidth.SetEnabled(cap.RuleKey,!cap.Enabled);Refresh();RefreshInspector();})));
             line.Children.Add(SmallAction("Edit",()=>ShowCapEditor(path,cap.RuleKey)));

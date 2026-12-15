@@ -20,8 +20,8 @@ partial class Dashboard : Window
     readonly Dictionary<string,Task<ImageSource?>> icons=new(StringComparer.OrdinalIgnoreCase);
     readonly SemaphoreSlim iconWorkers=new(2);
     (Ranking Sort,bool Descending)? shownSort;
-    (bool Narrow,bool Small,bool Rules)? fitted;
-    Dictionary<string,int> blocked = new(StringComparer.OrdinalIgnoreCase);
+    (bool Narrow,bool Small,bool Compact,bool Rules)? fitted;
+    FirewallBlocks blocked = new();
     List<Entry> displayed = new();
     static readonly int[] countryIntervals=[0,7,30],retentionDays=[0,30,90,180,365];
     SortedDictionary<DateOnly,Traffic> history = new();
@@ -104,14 +104,16 @@ partial class Dashboard : Window
 
     void Fit()
     {
-        bool narrow=Home && SideSplit.Visibility==Visibility.Visible;
-        bool small=ActualWidth<1110 || narrow;
+        bool narrow=Home && (SideSplit.Visibility==Visibility.Visible || TablePanel.ActualWidth is >0 and <740);
+        bool small=ActualWidth<1110 || narrow || TablePanel.ActualWidth<880;
         Graph.Height=Home?double.NaN:Math.Clamp(ActualHeight-700-(CustomDates.IsVisible?48:0)-(Warning.IsVisible?44:0)-(HealthStrip.IsVisible?38:0),80,206);
-        if(fitted==(narrow,small,Rules)) return;
-        fitted=(narrow,small,Rules);
+        bool compact=Home && TablePanel.ActualWidth<465;
+        if(fitted==(narrow,small,compact,Rules)) return;
+        fitted=(narrow,small,compact,Rules);
         Programs.Columns[3].Visibility=ShowIf(!Rules);
-        Programs.Columns[4].Visibility=ShowIf(!Rules);
+        Programs.Columns[4].Visibility=ShowIf(!Rules && !compact);
         Programs.Columns[6].Visibility=ShowIf(!narrow);
+        Programs.Columns[7].Visibility=ShowIf(Rules);
         Programs.Columns[1].Visibility=Programs.Columns[2].Visibility=ShowIf(!Rules && !narrow);
         ApplyVisibility(Programs);
         Programs.FontSize=small?12:14;
@@ -380,7 +382,11 @@ partial class Dashboard : Window
                     AppCountValue.Text=totals.Count.ToString("N0");
                     if(History) ShowHistory(range.From,range.To,sum,adapter);
                     else ShowPrograms(entries);
-                    if(Home) ShowLive();
+                    if(Home)
+                    {
+                        ShowLive();
+                        ShowCardDetails(totals,sum);
+                    }
                     if(!Rules) historyError=null;
                 }
             }
@@ -558,8 +564,10 @@ partial class Dashboard : Window
         {
             var old=Item;
             var saved=owner.accessIndex.GetValueOrDefault(item.Key);
-            bool state=Saved!=saved || old.Rules!=item.Rules || Available!=available || ShowPath!=showPath || Limit!=limit;
+            var dates=owner.blocked.Times.GetValueOrDefault(item.Key);
+            bool state=dates!=firewallTimes || Saved!=saved || old.Rules!=item.Rules || Available!=available || ShowPath!=showPath || Limit!=limit;
             bool share=Fraction!=fraction;
+            firewallTimes=dates;
             Saved=saved;Item=item;Fraction=fraction;Available=available;ShowPath=showPath;Limit=limit;
             if(state){Changed("");return;}
             if(old.Bytes.Down!=item.Bytes.Down) Changed(nameof(Down));
@@ -579,20 +587,23 @@ partial class Dashboard : Window
         public double Bar=>86d*Fraction;
         public string Share=>Fraction.ToString("P1")+" of displayed usage";
         bool Blocked=>Item.Rules!=0;
+        RuleTimes firewallTimes;
+        public string FirewallDates=>Blocked?firewallTimes.Display:"";
+        string BlockDates=>Blocked?"\n"+FirewallDates:"";
         bool Directional=>Limit is {BlockDownload:true} or {BlockUpload:true};
         public string State=>!Available?"Unknown":Blocked || !Directional?Item.State:
             Limit!.BlockDownload && Limit.BlockUpload?"↓ ↑ rule":Limit.BlockDownload?"↓ rule":"↑ rule";
         public string StateTip=>!Available?"Firewall status unavailable":!Blocked && Directional?CapTip+" · See Traffic rules for current status":Item.Rules switch {
-            3=>"Network Ledger inbound and outbound rules are set",1=>"Inbound rule only",2=>"Outbound rule only",_=>"No Network Ledger block rules"};
+            3=>"Network Ledger inbound and outbound rules are set"+BlockDates,1=>"Inbound rule only"+BlockDates,2=>"Outbound rule only"+BlockDates,_=>"No Network Ledger block rules"};
         public Brush StateInk=>Appearance.Brush(Blocked || Directional?"BadInk":"Muted");
         public Brush StateBrush=>Appearance.Brush(Blocked || Directional?"BadFill":"TableHead");
         public Brush ActionInk=>Appearance.Brush(Blocked?"Green":"BadInk");
         public string ActionIcon=>Blocked?"\uE785":"\uE72E";
         public bool CanLimit=>Usage.LooksLikeExe(Key) && !Firewall.IsProtected(Key);
         public Brush CapInk=>Appearance.Brush(Limit==null?"Muted":Limit.BlockDownload || Limit.BlockUpload?"BadInk":"Green");
-        public string CapTip=>!CanLimit?"Protected or unknown executable":Limit==null?"Block or limit uploads and downloads":$"Download {Limit.Describe(false)} · Upload {Limit.Describe(true)}";
+        public string CapTip=>!CanLimit?"Protected or unknown executable":Limit==null?"Block or limit uploads and downloads":$"Download {Limit.Describe(false)} · Upload {Limit.Describe(true)}\n{Limit.Times.Display}";
         public bool CanChange=>Available && Usage.LooksLikeExe(Key) && (Blocked || !Firewall.IsProtected(Key));
-        public string ActionTip=>!Available?"Firewall unavailable":Blocked?"Remove managed block":CanChange?"Block network access":"Protected or unknown executable";
+        public string ActionTip=>!Available?"Firewall unavailable":Blocked?"Remove managed block"+BlockDates:CanChange?"Block network access":"Protected or unknown executable";
     }
 }
 

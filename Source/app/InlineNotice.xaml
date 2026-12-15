@@ -3,7 +3,7 @@
  <Border x:Name="Surface" Background="{DynamicResource WarnFill}" CornerRadius="7" Padding="12,6">
   <DockPanel>
    <Button DockPanel.Dock="Right" x:Name="Dismiss" Click="DismissClick" Content="Dismiss" Margin="8,0,0,0" VerticalAlignment="Center"/>
-   <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="90" VerticalAlignment="Center" Focusable="False">
+   <ScrollViewer Style="{DynamicResource PageScroll}" VerticalScrollBarVisibility="Auto" MaxHeight="90" VerticalAlignment="Center" Focusable="False">
     <TextBlock x:Name="Message" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Foreground="{DynamicResource WarnInk}"/>
    </ScrollViewer>
   </DockPanel>

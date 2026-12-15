@@ -31,7 +31,8 @@ sealed class Ledger(string directory)
     readonly Dictionary<DateOnly,Dictionary<string,Dictionary<int,Dictionary<string,Counters>>>> committedAdapterHours = new();
     readonly HashSet<DateOnly> loadedAdapterHourDays = new();
     Dictionary<string,Counters> interval = NewBucket();
-    Dictionary<string,Counters>? rangeTotals;
+    Dictionary<string,Counters>? rangeTotals,adapterTotals;
+    (DateOnly From,DateOnly To) adapterRange;
     (DateOnly From,DateOnly To) range;
     readonly SortedDictionary<DateOnly,Counters> daily = new();
     bool loaded;
@@ -60,6 +61,8 @@ sealed class Ledger(string directory)
             }
             if (hasAdapter)
             {
+                if (adapterTotals!=null && day>=adapterRange.From && day<=adapterRange.To)
+                    adapterTotals[adapter!]=adapterTotals.GetValueOrDefault(adapter!).Add(sample);
                 if (!pendingAdapters.TryGetValue(day,out var adapters)) pendingAdapters[day] = adapters = new(StringComparer.OrdinalIgnoreCase);
                 if (!adapters.TryGetValue(adapter!,out var aBucket)) adapters[adapter!] = aBucket = NewBucket();
                 aBucket[app] = aBucket.GetValueOrDefault(app).Add(sample);
@@ -388,6 +391,33 @@ sealed class Ledger(string directory)
         }
     }
 
+    // Take both views under one lock so new packets cannot skew the unassigned balance.
+    public (DateOnly Start,Dictionary<string,Counters> Apps,Dictionary<string,Counters> Adapters)
+        WidgetUsage(DateOnly from,DateOnly to,bool includeAdapters)
+    {
+        lock(gate)
+        {
+            var apps=Read(from,to);
+            var start=from==DateOnly.MinValue?daily.Keys.FirstOrDefault(d=>d<=to):from;
+            if(!includeAdapters) return (start,apps,NewBucket());
+            if(adapterTotals==null || adapterRange!=(from,to))
+            {
+                LoadSidecars(from,to,".adapters.json",EnsureAdapterDayLoaded);
+                var totals=NewBucket();
+                foreach(var source in new[]{committedAdapters,pendingAdapters})
+                foreach(var (day,adapters) in source)
+                {
+                    if(day<from || day>to) continue;
+                    foreach(var (adapter,bucket) in adapters)
+                        totals[adapter]=bucket.Values.Aggregate(totals.GetValueOrDefault(adapter),(sum,c)=>sum.Add(c));
+                }
+                adapterRange=(from,to);
+                adapterTotals=totals;
+            }
+            return (start,apps,new(adapterTotals,StringComparer.OrdinalIgnoreCase));
+        }
+    }
+
     public string[] Adapters(DateOnly from, DateOnly to)
     {
         lock (gate)
@@ -461,7 +491,7 @@ sealed class Ledger(string directory)
             foreach (var day in pendingAdapterHours.Keys.Where(d=>d<cutoff).ToArray()) pendingAdapterHours.Remove(day);
             foreach (var day in committedAdapterHours.Keys.Where(d=>d<cutoff).ToArray()) committedAdapterHours.Remove(day);
             foreach (var day in loadedAdapterHourDays.Where(d=>d<cutoff).ToArray()) loadedAdapterHourDays.Remove(day);
-            rangeTotals = null;
+            rangeTotals = adapterTotals = null;
             if (Directory.Exists(DirectoryPath))
             {
                 foreach (var file in Directory.EnumerateFiles(DirectoryPath,"*.json"))

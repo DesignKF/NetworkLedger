@@ -133,7 +133,7 @@ partial class Dashboard
             }
             catch(Exception ex)
             {
-                return (Fw:(Firewall?)null,Rules:new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase),Disabled:false,Error:(string?)ex.Message);
+                return (Fw:(Firewall?)null,Rules:new FirewallBlocks(),Disabled:false,Error:(string?)ex.Message);
             }
         });
 
@@ -431,7 +431,7 @@ partial class Dashboard
             firewallError=ex.Message;
         }
         finally{readingRules=false;}
-        if(Rules || Apps || Home || SpeedPageOpen) Refresh();
+        if(Rules || Apps || Home || SpeedPageOpen){Refresh();RefreshInspector();}
     }
     void ReadFirewall()
     {
@@ -440,6 +440,7 @@ partial class Dashboard
         {
             firewall??=new Firewall();
             blocked=firewall.Read();
+            RefreshInspector();
             firewallError=null;
             profileWarning=firewall.SomeActiveProfileDisabled()?"A firewall profile is off. Block rules may not apply.":null;
         }

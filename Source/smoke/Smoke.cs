@@ -33,6 +33,11 @@ static class Smoke
         
         if(Environment.GetCommandLineArgs().Contains("--inspection-child")){Console.ReadLine();return;}
         var app=Program.CreateApplication();
+        if(Environment.GetCommandLineArgs().Contains("--layout"))
+        {
+            LayoutWorkflow.Run(app);
+            return;
+        }
         if(Environment.GetCommandLineArgs().Contains("--feedback"))
         {
             FeedbackWorkflow.Run(app);

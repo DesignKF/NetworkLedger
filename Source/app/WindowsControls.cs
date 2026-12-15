@@ -8,6 +8,7 @@ namespace NetworkLedger;
 
 sealed record EndpointRule(string Id,string RemoteAddress,string RemotePort,string Protocol,int Direction,int Profiles,string Note="")
 {
+    public RuleTimes Times {get;init;}
     public string DirectionText=>Direction switch { 1=>"Inbound", 2=>"Outbound", _=>"In & Out" };
     public string ProfileText=>Profiles switch { 7=>"All", 4=>"Public", 3=>"Domain & Private", 2=>"Private", 1=>"Domain", _=>$"Mask {Profiles}" };
     public string TargetSummary=>string.IsNullOrWhiteSpace(RemotePort)
@@ -17,14 +18,28 @@ sealed record EndpointRule(string Id,string RemoteAddress,string RemotePort,stri
 
 sealed record SystemFirewallRule(string Name,string Group,string Application,string Direction,string Action,string Profiles,bool Enabled);
 
+sealed class FirewallBlocks : Dictionary<string,int>
+{
+    public FirewallBlocks():base(StringComparer.OrdinalIgnoreCase){}
+    public readonly Dictionary<string,RuleTimes> Times=new(StringComparer.OrdinalIgnoreCase);
+}
+
 sealed class Firewall
 {
     public const string Group = "Network Ledger (managed)";
     public const string EndpointGroup = "Network Ledger (endpoints)";
-    readonly dynamic policy = Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FwPolicy2",true)!)!;
-    public Dictionary<string,int> Read()
+    readonly dynamic policy;
+    readonly Func<object> createRule;
+    public Firewall():this(Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FwPolicy2",true)!)!,
+        ()=>Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FWRule",true)!)!){}
+    internal Firewall(object policy,Func<object> createRule)
     {
-        var result = new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+        this.policy=policy;
+        this.createRule=createRule;
+    }
+    public FirewallBlocks Read()
+    {
+        var result = new FirewallBlocks();
         foreach (dynamic rule in policy.Rules)
         {
             if ((string?)rule.Grouping != Group || !(bool)rule.Enabled || (int)rule.Action != 0) continue;
@@ -33,6 +48,9 @@ sealed class Firewall
             int direction = (int)rule.Direction;
             if (direction is not (1 or 2) || (string)rule.Name != Usage.RuleName(path,direction==2)) continue;
             result[path] = result.GetValueOrDefault(path) | direction;
+            var times=RuleTimes.Parse((string?)rule.Description,out _);
+            if(!result.Times.TryGetValue(path,out var prior) || prior.Modified==null || times.Modified>prior.Modified)
+                result.Times[path]=times;
         }
         return result;
     }
@@ -75,6 +93,8 @@ sealed class Firewall
             throw new InvalidOperationException("Choose an existing, non-system desktop executable.");
         if (directionMask is < 1 or > 3 || profileMask is < 1 or > 7)
             throw new ArgumentException("Invalid firewall direction or profile selection.");
+        string RuleName(bool outbound)=>Usage.RuleName(path,outbound);
+        var times=BlockTimes(RuleName,Group,directionMask,profileMask,null);
         var added = new List<string>();
         try
         {
@@ -94,11 +114,13 @@ sealed class Firewall
                     if (!(bool)old.Enabled || (int)old.Action!=0 || (int)old.Direction!=(outbound?2:1))
                         throw new InvalidOperationException("An existing rule was edited. Unblock this app before blocking it again.");
                     if ((int)old.Profiles != profileMask) old.Profiles = profileMask;
+                    var saved=RuleTimes.Parse((string?)old.Description,out var note);
+                    if(saved!=times) old.Description=times.Attach(note);
                     continue;
                 }
-                dynamic rule = Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FWRule",true)!)!;
+                dynamic rule = createRule();
                 rule.Name=name;
-                rule.Description="Network Ledger block for "+path;
+                rule.Description=times.Attach("Network Ledger block for "+path);
                 rule.Grouping=Group;
                 rule.ApplicationName=path;
                 rule.Protocol=256; // all protocols
@@ -119,6 +141,24 @@ sealed class Firewall
             }
             throw;
         }
+    }
+    RuleTimes BlockTimes(Func<bool,string> name,string group,int directions,int profiles,string? note)
+    {
+        // Both directions form one logical block. Read before removing either direction.
+        int existing=0;
+        bool changed=false;
+        RuleTimes previous=default;
+        foreach(bool outbound in new[]{true,false})
+        {
+            dynamic? rule=Find(name(outbound));
+            if(rule is null || (string?)rule.Grouping!=group) continue;
+            existing|=outbound?2:1;
+            var saved=RuleTimes.Parse((string?)rule.Description,out var text);
+            if(previous.Modified==null || saved.Modified>previous.Modified) previous=saved;
+            changed|=(int)rule.Profiles!=profiles || note!=null && note!=text;
+        }
+        var now=DateTimeOffset.UtcNow;
+        return existing==0?RuleTimes.New(now):changed || directions!=existing?previous.Edited(now):previous;
     }
     public void Unblock(string path)
     {
@@ -154,7 +194,7 @@ sealed class Firewall
 
     public List<EndpointRule> ReadEndpointRules()
     {
-        var byId = new Dictionary<string,(string Addr,string Port,string Proto,int Dir,int Prof,string Note)>(StringComparer.OrdinalIgnoreCase);
+        var byId = new Dictionary<string,(string Addr,string Port,string Proto,int Dir,int Prof,string Note,RuleTimes Times)>(StringComparer.OrdinalIgnoreCase);
         foreach (dynamic rule in policy.Rules)
         {
             if ((string?)rule.Grouping != EndpointGroup || !(bool)rule.Enabled || (int)rule.Action != 0) continue;
@@ -171,11 +211,11 @@ sealed class Firewall
             if (port == "*") port = "";
             string proto = (int)rule.Protocol switch { 6 => "TCP", 17 => "UDP", _ => "Any" };
             int prof = (int)rule.Profiles;
-            string note = (string?)rule.Description ?? "";
+            var times=RuleTimes.Parse((string?)rule.Description,out var note);
             var cur = byId.GetValueOrDefault(id);
-            byId[id] = (addr,port,proto,cur.Dir | dir,cur.Prof | prof,note);
+            byId[id] = (addr,port,proto,cur.Dir | dir,cur.Prof | prof,note,times);
         }
-        return byId.Select(p=>new EndpointRule(p.Key,p.Value.Addr,p.Value.Port,p.Value.Proto,p.Value.Dir,p.Value.Prof,p.Value.Note))
+        return byId.Select(p=>new EndpointRule(p.Key,p.Value.Addr,p.Value.Port,p.Value.Proto,p.Value.Dir,p.Value.Prof,p.Value.Note){Times=p.Value.Times})
             .OrderBy(r=>r.RemoteAddress,StringComparer.OrdinalIgnoreCase).ToList();
     }
 
@@ -192,6 +232,9 @@ sealed class Firewall
         string proto = spec.Protocol is "TCP" or "UDP" ? spec.Protocol : "Any";
         if (port != "" && proto == "Any") proto = "TCP";
         string id = string.IsNullOrEmpty(spec.Id) ? EndpointId(addr,port,proto) : spec.Id;
+        string RuleName(bool outbound)=>$"NetworkLedger.Endpoint.{id}.{(outbound?"Out":"In")}";
+        var note=string.IsNullOrWhiteSpace(spec.Note)?"Network Ledger endpoint block for "+addr:spec.Note;
+        var times=BlockTimes(RuleName,EndpointGroup,spec.Direction,spec.Profiles,note);
         int protoNum = proto switch { "TCP" => 6, "UDP" => 17, _ => 256 };
 
         foreach (bool outbound in new[]{true,false})
@@ -210,9 +253,9 @@ sealed class Firewall
                     throw new InvalidOperationException("Refusing to modify an endpoint rule not owned by Network Ledger.");
                 policy.Rules.Remove(name);
             }
-            dynamic rule = Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FWRule",true)!)!;
+            dynamic rule = createRule();
             rule.Name = name;
-            rule.Description = string.IsNullOrWhiteSpace(spec.Note) ? "Network Ledger endpoint block for " + addr : spec.Note;
+            rule.Description = times==default?note:times.Attach(note);
             rule.Grouping = EndpointGroup;
             rule.RemoteAddresses = addr;
             rule.Protocol = protoNum;

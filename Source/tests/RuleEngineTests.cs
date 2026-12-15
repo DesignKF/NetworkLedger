@@ -8,6 +8,18 @@ static class RuleEngineTests
         // Multi-rule keys & validation
         const string exe=@"C:\Apps\worker.exe";
         var all=new AccessRule(exe,AccessScope.All,true);
+        var created=DateTimeOffset.Parse("2026-11-02T10:05:01Z");
+        var edited=created.AddMinutes(15);
+        var first=all.Change(true,null,created);
+        var changed=all.Change(false,first,edited);
+        check(first.Times==RuleTimes.New(created) && changed.Times==new RuleTimes(created,edited) &&
+            all.Change(false,changed,edited.AddMinutes(1))==changed &&
+            all.Change(false,all,edited).Times==new RuleTimes(null,edited),"access creation, edit, no-op and legacy dates");
+        var description=changed.Times.Attach("Original [note]");
+        check(RuleTimes.Parse(description,out var note)==changed.Times && note=="Original [note]" &&
+            RuleTimes.Parse("old note",out var oldNote)==default && oldNote=="old note" &&
+            RuleTimes.Parse("x [NetworkLedger UTC 1/999999999999999999]",out _).Modified!=null &&
+            RuleTimes.Parse("x [NetworkLedger UTC 1/9223372036854775807]",out _)==default,"managed firewall metadata and notes round-trip safely");
         var exception=new AccessRule(exe,AccessScope.Lan,false);
         var network=Guid.NewGuid();
         var wifi=new AccessRule(exe,AccessScope.Internet,true,network.ToString("N"),"Office");
@@ -77,7 +89,16 @@ static class RuleEngineTests
         bw.Save(new Cap(Cap.Computer,1000,500,Id:"one"));
         bw.Save(new Cap(Cap.Computer,200,100,Id:"two",RemotePort:443,Protocol:"TCP"));
         check(bw.Limits.Count==2,"multiple machine rules saved concurrently");
+        var saved=bw.Limits.Single(x=>x.Id=="one");
+        var legacy=saved with {Times=default};
+        check(saved.Times.Created!=null && saved.Times.Created==saved.Times.Modified &&
+            saved.Stamp(saved,edited)==saved && (legacy with {Download=42}).Stamp(legacy,edited).Times==new RuleTimes(null,edited),
+            "limit creation and legacy edit keep unknown dates distinct");
         bw.SetEnabled(Cap.Computer+"#one",false);
+        var paused=bw.Limits.Single(x=>x.Id=="one");
+        var persisted=System.Text.Json.JsonSerializer.Deserialize<Cap[]>(File.ReadAllText(Path.Combine(root,"limits-v3.json")))!;
+        check(paused.Times.Created==saved.Times.Created && paused.Times.Modified>=saved.Times.Modified &&
+            persisted.Single(x=>x.Id=="one").Times==paused.Times,"paused limit persists original creation and latest modification");
         check(bw.Limits.Single(x=>x.Id=="one").Enabled==false,"rule pause state persists");
         bw.Remove(Cap.Computer+"#one");
         check(bw.Limits.Count==1 && bw.Limits[0].Id=="two","single multi-rule deletion preserves sibling rules");
