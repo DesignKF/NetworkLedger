@@ -29,7 +29,7 @@ partial class Dashboard
         {
             if(e.Key==Key.B)
             {
-                ApplySidebarState(!view.SidebarCollapsed);
+                ApplySidebarState(!view.SidebarCollapsed,save:true,animate:true);
                 e.Handled=true;return;
             }
             RadioButton[] pages=[HomeNav,FlowNav,DevicesNav,ToolsNav,AppsNav,LimitsNav,HistoryNav,RulesNav,AlertNav,SettingsNav];

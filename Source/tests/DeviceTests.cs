@@ -109,6 +109,38 @@ static class DeviceTests
         catch(InvalidOperationException){check(fake.Writes==4,"unavailable state never confirms access");}
         try{using var bad=new RouterLink("http://home.test","dummy");throw new Exception("Unsecured address accepted");}
         catch(ArgumentException){check(true,"reject cleartext remote token transport");}
+
+        // NetworkView.WifiName / LastSeenWifi / LastSeenNetwork tests
+        var home5g=new NetworkView("Wi-Fi","wifi-1","192.168.10.2",24,"192.168.10.1","02:aa:bb:cc:dd:01","02:aa:bb:cc:dd:02",[],"Home_5G");
+        check(home5g.DisplayName=="Home_5G" && home5g.Label=="Home_5G   ·   192.168.10.1","NetworkView DisplayName and Label prefer WifiName");
+        var wifiBook=new DeviceBook();
+        var cachedObs=new Observation("02:44:55:66:77:01","192.168.10.20",false);
+        var liveObs=new Observation("02:44:55:66:77:02","192.168.10.21",true,"Desk PC",true);
+        wifiBook.Update(home5g,[cachedObs,liveObs],now);
+        var cachedClient=wifiBook.Clients.Single(c=>c.Mac==cachedObs.Mac);
+        var liveClient=wifiBook.Clients.Single(c=>c.Mac==liveObs.Mac);
+        check(cachedClient.LastSeenNetwork=="" && liveClient.LastSeenWifi=="Home_5G" && liveClient.LastSeenNetwork=="Home_5G" &&
+            liveClient.Matches("Home_5G"),"LastSeenWifi tracks confirmed sightings only and supports search");
+        var home24g=home5g with {WifiName="Home_2.4G"};
+        var liveObs2=new Observation("02:44:55:66:77:03","192.168.10.22",true,"Phone",true);
+        wifiBook.Update(home24g,[liveObs2],now.AddMinutes(1));
+        var phoneClient=wifiBook.Clients.Single(c=>c.Mac==liveObs2.Mac);
+        check(liveClient.LastSeenNetwork=="Home_5G" && phoneClient.LastSeenNetwork=="Home_2.4G","devices remember their individual last seen Wi-Fi");
+        string wifiFile=Path.Combine(temp,"devices-wifi.json");
+        wifiBook.Save(wifiFile);
+        var reloadedWifi=DeviceBook.Load(wifiFile);
+        check(reloadedWifi.WifiName=="Home_2.4G" &&
+            reloadedWifi.Clients.Single(c=>c.Mac==liveObs.Mac).LastSeenNetwork=="Home_5G" &&
+            reloadedWifi.Clients.Single(c=>c.Mac==cachedObs.Mac).LastSeenNetwork=="",
+            "WifiName and LastSeenWifi survive Save and Load");
+        reloadedWifi.Import(home24g,"Printer 192.168.10.30 02:44:55:66:77:04",now);
+        check(reloadedWifi.Clients.Last().LastSeenNetwork=="","unconfirmed imported device reports empty LastSeenNetwork");
+        File.WriteAllText(wifiFile,"""
+            {"Initialized":true,"NetworkName":"LegacyWiFi   ·   192.168.1.1","Clients":[{"Mac":"02:00:00:00:00:04","Ip":"192.168.1.4","Label":"OldDevice",
+            "First":"2025-01-01T01:00:00Z","LastConfirmed":"2025-01-02T01:00:00Z","Events":[]}]}
+            """);
+        var oldBook=DeviceBook.Load(wifiFile);
+        check(oldBook.Clients.Single().LastSeenNetwork=="LegacyWiFi","legacy DeviceBook JSON without LastSeenWifi falls back gracefully");
     }
 
     sealed class FakeRouter:HttpMessageHandler

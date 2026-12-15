@@ -76,5 +76,48 @@ static class AlertTests
         check(engine.Evaluate(now,new(),both,ip=>ip.Equals(local)?wifi:ethernet).Count==1 &&
             engine.Evaluate(now,new(),both,ip=>ip.Equals(local)?ethernet:wifi).Count==0,
             "same filename in another directory has its own history and simultaneous networks coalesce");
+
+        // WifiSwitchTracker tests
+        var tracker=new WifiSwitchTracker();
+        var wlan1=Guid.NewGuid();
+        var wlan2=Guid.NewGuid();
+        check(tracker.Update([new(wlan1,"Wi-Fi","Home_5G")],now).Count==0,"initial Wi-Fi connection seeds baseline without alerting");
+        check(tracker.Update([new(wlan1,"Wi-Fi","Home_5G")],now.AddSeconds(5)).Count==0,"steady-state same SSID does not alert");
+        check(tracker.Update([],now.AddSeconds(10)).Count==0 &&
+            tracker.Update([new(wlan1,"Wi-Fi","Home_5G")],now.AddSeconds(15)).Count==0,
+            "transient disconnect and reconnect to same SSID stays quiet");
+        check(tracker.Update([],now.AddSeconds(20)).Count==0,"disconnect keeps prior SSID baseline");
+        var sw1=tracker.Update([new(wlan1,"Wi-Fi","CoffeeShop")],now.AddSeconds(25));
+        check(sw1.Count==1 && sw1[0].Kind==AlertKind.Network && sw1[0].Title=="Wi-Fi switched" &&
+            sw1[0].Detail.Contains("Home_5G") && sw1[0].Detail.Contains("CoffeeShop"),
+            "disconnect then connect to different SSID triggers Wi-Fi switch alert");
+        var sw2=tracker.Update([new(wlan1,"Wi-Fi","OfficeNet")],now.AddSeconds(30));
+        check(sw2.Count==1 && sw2[0].Detail.Contains("CoffeeShop") && sw2[0].Detail.Contains("OfficeNet"),
+            "direct Wi-Fi switch triggers alert");
+        check(tracker.Update([new(wlan1,"Wi-Fi","Identifying..."),new(wlan1,"Wi-Fi","Unidentified network"),new(wlan1,"Wi-Fi","")],now.AddSeconds(35)).Count==0 &&
+            tracker.Update([new(wlan1,"Wi-Fi","OfficeNet")],now.AddSeconds(40)).Count==0,
+            "transient profile names do not overwrite baseline or trigger false switch");
+        check(tracker.Update([new(wlan1,"Wi-Fi","OfficeNet"),new(wlan2,"Wi-Fi 2","LabNet")],now.AddSeconds(45)).Count==0,
+            "second Wi-Fi adapter seeds its own baseline");
+        var sw3=tracker.Update([new(wlan1,"Wi-Fi","OfficeNet"),new(wlan2,"Wi-Fi 2","GuestNet")],now.AddSeconds(50));
+        check(sw3.Count==1 && sw3[0].Detail.Contains("LabNet") && sw3[0].Detail.Contains("GuestNet") && sw3[0].Detail.Contains("Wi-Fi 2"),
+            "non-default adapter tracks independently and includes adapter name");
+
+        // Legacy AlertOptions compatibility & WifiSwitch persistence
+        string legacyOptDir=Path.Combine(temp,"alerts-legacy");
+        Directory.CreateDirectory(legacyOptDir);
+        File.WriteAllText(Path.Combine(legacyOptDir,"alert-options.json"),"""{"Devices":true,"First":true,"Connections":true,"Review":true,"UploadMiB":50,"Destinations":10}""");
+        var legacyEngine=new NetworkAlerts(Path.Combine(legacyOptDir,"History"),[]);
+        check(legacyEngine.Options.WifiSwitch,"legacy AlertOptions JSON defaults WifiSwitch to true");
+        legacyEngine.SaveOptions(legacyEngine.Options with {WifiSwitch=false});
+        check(!new NetworkAlerts(Path.Combine(legacyOptDir,"History"),[]).Options.WifiSwitch,"WifiSwitch=false persists across reload");
+
+        // AlertKind.Network toast XML
+        var netAlert=new Alert(now,AlertKind.Network,"Wi-Fi switched","Switched from Home_5G to CoffeeShop.");
+        string netXml=ToastNotifier.BuildToastXml(netAlert);
+        var netDoc=System.Xml.Linq.XDocument.Parse(netXml);
+        check(netDoc.Root?.Name=="toast" && netXml.Contains("View devices") && netXml.Contains("Dismiss") &&
+            (netDoc.Root.Attribute("launch")?.Value.Contains("a=devices")??false),
+            "AlertKind.Network toast XML routes to devices with expected actions");
     }
 }

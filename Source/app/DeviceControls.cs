@@ -195,10 +195,10 @@ partial class DevicesPane
                 row.Event.Time.ToString("O",CultureInfo.InvariantCulture),row.Event.Kind,row.Name,row.Mac,row.Network,row.Event.Text}.Select(Usage.Csv)));
             return;
         }
-        writer.WriteLine("Name,IPv4,MAC,Evidence,Trust,First recorded,Last confirmed,Network,Detected name,Type,Manufacturer / model,Status,First seen");
+        writer.WriteLine("Name,IPv4,MAC,Evidence,Trust,First recorded,Last confirmed,Network,Detected name,Type,Manufacturer / model,Status,First seen,Last seen network");
         foreach(var c in GridClients.Items.Cast<Client>()) writer.WriteLine(string.Join(",",new[]{c.Display,c.Ip,c.Mac,c.Evidence,c.Status,
             c.First.ToString("O",CultureInfo.InvariantCulture),c.LastConfirmed?.ToString("O",CultureInfo.InvariantCulture)??"",
-            c.Network,c.Detected,c.DeviceType,c.HardwareInfo,c.Connection,c.FirstConfirmed?.ToString("O",CultureInfo.InvariantCulture)??""}.Select(Usage.Csv)));
+            c.Network,c.Detected,c.DeviceType,c.HardwareInfo,c.Connection,c.FirstConfirmed?.ToString("O",CultureInfo.InvariantCulture)??"",c.LastSeenNetwork}.Select(Usage.Csv)));
     }
 
     void StartImport(object sender,RoutedEventArgs e)

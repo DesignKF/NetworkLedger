@@ -523,11 +523,13 @@ static class Smoke
             w.ApplySidebarState(true);
             w.UpdateLayout();
             if(Math.Abs(w.SidebarColumn.Width.Value-64)>0.5 || w.BrandTitle.Visibility!=Visibility.Collapsed ||
-               w.ToolsNav.HorizontalContentAlignment!=HorizontalAlignment.Center)
+               w.ToolsNav.HorizontalContentAlignment!=HorizontalAlignment.Center ||
+               Math.Abs(w.SidebarToggleRotate.Angle-180)>0.5 || Math.Abs(w.SidebarTextOpacity-0)>0.01)
                 throw new Exception("Collapsible sidebar did not compact properly");
             w.ApplySidebarState(false);
             w.UpdateLayout();
-            if(Math.Abs(w.SidebarColumn.Width.Value-204)>0.5 || w.BrandTitle.Visibility!=Visibility.Visible)
+            if(Math.Abs(w.SidebarColumn.Width.Value-204)>0.5 || w.BrandTitle.Visibility!=Visibility.Visible ||
+               Math.Abs(w.SidebarToggleRotate.Angle-0)>0.5 || Math.Abs(w.SidebarTextOpacity-1)>0.01)
                 throw new Exception("Collapsible sidebar did not expand back properly");
             w.ToolsNav.IsChecked=true;
             w.UpdateLayout();

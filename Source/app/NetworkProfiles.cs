@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Windows.Networking.Connectivity;
 
 namespace NetworkLedger;
 
@@ -10,6 +12,9 @@ sealed record NetworkProfileInfo(Guid Id,string Name,int Category,bool Metered);
 // Wi-Fi and Ethernet up together. Never use a DHCP address as a persistent ID.
 sealed class NetworkProfiles : IDisposable
 {
+    [ModuleInitializer]
+    internal static void RegisterAdapterResolver()=>LocalNetwork.ReadAdapterInfo=ReadAdapterInfo;
+
     [ComImport,Guid("DCB00005-570F-4A9B-8D69-199FDBA5723B"),InterfaceType(ComInterfaceType.InterfaceIsDual)]
     interface INetworkConnection
     {
@@ -41,6 +46,80 @@ sealed class NetworkProfiles : IDisposable
     {
         [PreserveSig]
         int GetCost(out uint cost);
+    }
+
+    internal static Dictionary<Guid,(string Name,bool IsWifi)> ReadAdapterInfo()
+    {
+        var result=new Dictionary<Guid,(string Name,bool IsWifi)>();
+        if(!OperatingSystem.IsWindows()) return result;
+        try
+        {
+            foreach(var profile in NetworkInformation.GetConnectionProfiles())
+            {
+                if(profile.GetNetworkConnectivityLevel()==NetworkConnectivityLevel.None) continue;
+                Guid? adapterGuid=profile.NetworkAdapter?.NetworkAdapterId;
+                if(adapterGuid is not { } adapterId || adapterId==Guid.Empty) continue;
+                if(profile.IsWlanConnectionProfile)
+                {
+                    string ssid="";
+                    try { ssid=profile.WlanConnectionProfileDetails?.GetConnectedSsid()?.Trim()??""; } catch(Exception) { }
+                    if(WifiSwitchTracker.IsTransientName(ssid))
+                        try { ssid=profile.ProfileName?.Trim()??""; } catch(Exception) { }
+                    if(!WifiSwitchTracker.IsTransientName(ssid)) result[adapterId]=(ssid,true);
+                }
+                else
+                {
+                    string name="";
+                    try { name=profile.ProfileName?.Trim()??""; } catch(Exception) { }
+                    if(!WifiSwitchTracker.IsTransientName(name)) result.TryAdd(adapterId,(name,false));
+                }
+            }
+        }
+        catch(Exception) { }
+        try
+        {
+            var wirelessGuids=new HashSet<Guid>();
+            foreach(var nic in NetworkInterface.GetAllNetworkInterfaces())
+                if(nic.OperationalStatus==OperationalStatus.Up && nic.NetworkInterfaceType==NetworkInterfaceType.Wireless80211 &&
+                    Guid.TryParse(nic.Id,out var nicGuid))
+                    wirelessGuids.Add(nicGuid);
+            dynamic manager=Activator.CreateInstance(Type.GetTypeFromCLSID(new("DCB00C01-570F-4A9B-8D69-199FDBA5723B"),true)!)!;
+            foreach(INetworkConnection connection in manager.GetNetworkConnections())
+            {
+                if(!connection.IsConnected()) continue;
+                Guid adapterId=connection.GetAdapterId();
+                if(adapterId==Guid.Empty || result.ContainsKey(adapterId)) continue;
+                string name="";
+                try { name=connection.GetNetwork().GetName()?.Trim()??""; } catch(Exception) { }
+                if(!WifiSwitchTracker.IsTransientName(name))
+                    result[adapterId]=(name,wirelessGuids.Contains(adapterId));
+            }
+        }
+        catch(Exception) { }
+        return result;
+    }
+
+    internal static List<WifiConnection> ReadWifiConnections()
+    {
+        var list=new List<WifiConnection>();
+        if(!OperatingSystem.IsWindows()) return list;
+        var adapterInfo=ReadAdapterInfo();
+        var wirelessNics=new Dictionary<Guid,string>();
+        try
+        {
+            foreach(var nic in NetworkInterface.GetAllNetworkInterfaces())
+                if(nic.OperationalStatus==OperationalStatus.Up && nic.NetworkInterfaceType==NetworkInterfaceType.Wireless80211 &&
+                    Guid.TryParse(nic.Id,out var nicGuid))
+                    wirelessNics[nicGuid]=nic.Name;
+        }
+        catch(Exception) { }
+        foreach(var (adapterId,(name,isWifi)) in adapterInfo)
+        {
+            if(!isWifi) continue;
+            if(wirelessNics.Count>0 && !wirelessNics.ContainsKey(adapterId)) continue;
+            list.Add(new(adapterId,wirelessNics.GetValueOrDefault(adapterId,"Wi-Fi"),name));
+        }
+        return list;
     }
 
     internal static Dictionary<IPAddress,Guid> Read()
@@ -93,9 +172,21 @@ sealed class NetworkProfiles : IDisposable
     List<NetworkProfileInfo> detailed=[];
     long refresh;
     public string? Error {get;private set;}
-    public NetworkProfiles()=>NetworkChange.NetworkAddressChanged+=Invalidate;
-    void Invalidate(object? sender,EventArgs e)=>Interlocked.Exchange(ref refresh,0);
-    public void Dispose()=>NetworkChange.NetworkAddressChanged-=Invalidate;
+    public event Action? NetworkChanged;
+    public NetworkProfiles()
+    {
+        NetworkChange.NetworkAddressChanged+=Invalidate;
+        if(OperatingSystem.IsWindows())
+            try { NetworkInformation.NetworkStatusChanged+=OnNetworkStatusChanged; } catch(Exception) { }
+    }
+    void Invalidate(object? sender,EventArgs e){Interlocked.Exchange(ref refresh,0);NetworkChanged?.Invoke();}
+    void OnNetworkStatusChanged(object sender){Interlocked.Exchange(ref refresh,0);NetworkChanged?.Invoke();}
+    public void Dispose()
+    {
+        NetworkChange.NetworkAddressChanged-=Invalidate;
+        if(OperatingSystem.IsWindows())
+            try { NetworkInformation.NetworkStatusChanged-=OnNetworkStatusChanged; } catch(Exception) { }
+    }
 
     void EnsureFresh()
     {

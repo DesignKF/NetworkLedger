@@ -65,27 +65,59 @@ sealed partial class Client
     [JsonIgnore] public string NetworkTag=>Owner.Key==""?"Session":Owner.Key[..8];
     [JsonIgnore] public string AccessState {get;set;}="";
     [JsonIgnore] public string Connection=>AccessState!=""?AccessState:Recent?"Online":"Offline";
-    [JsonIgnore] public string StatusDetail=>AccessState=="Blocked"?"Blocked by router":
-        AccessState=="Limited"?"Speed-limited by router":
-        Recent?(Evidence=="Router"?"Online · confirmed by router":"Online · reachable on network"):
-        LastConfirmed is {} last?$"Offline · last seen {last.ToLocalTime():MMM d, HH:mm}":
-        Evidence=="Cached"?"Offline · cached address only":"Offline";
+    [JsonIgnore] public string StatusDetail
+    {
+        get
+        {
+            string on=LastSeenNetwork!=""?$" on {LastSeenNetwork}":"";
+            return AccessState=="Blocked"?"Blocked by router":
+                AccessState=="Limited"?"Speed-limited by router":
+                Recent?(Evidence=="Router"?$"Online · confirmed by router{on}":$"Online · reachable on network{on}"):
+                LastConfirmed is {} last?$"Offline · last seen {last.ToLocalTime():MMM d, HH:mm}{on}":
+                Evidence=="Cached"?"Offline · cached address only":"Offline";
+        }
+    }
     [JsonIgnore] public uint AddressOrder=>System.Net.IPAddress.TryParse(Ip,out var ip) && ip.GetAddressBytes() is {Length:4} bytes?
         System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes):0;
     public bool Matches(string query)=>query=="" ||
-        $"{Display} {Detected} {ModelDisplay} {Vendor} {Ip} {Ipv6} {Mac} {TypeLabel} {DeviceType} {Connection}".Contains(query,StringComparison.OrdinalIgnoreCase) ||
+        $"{Display} {Detected} {ModelDisplay} {Vendor} {Ip} {Ipv6} {Mac} {TypeLabel} {DeviceType} {Connection} {LastSeenNetwork}".Contains(query,StringComparison.OrdinalIgnoreCase) ||
         (query.Any(char.IsAsciiHexDigit) &&
             Mac.Replace(":","").Contains(query.Replace("-","").Replace(":",""),StringComparison.OrdinalIgnoreCase));
     public bool Trusted {get;set;}
     public DateTimeOffset First {get;set;}
     public DateTimeOffset? FirstConfirmed {get;set;}
     public DateTimeOffset? LastConfirmed {get;set;}
+    public string LastSeenWifi {get;set;}="";
     public List<Activity> Events {get;set;}=[];
     [JsonIgnore] public string Evidence {get;set;}="History";
     [JsonIgnore] public bool Recent=>Evidence is "Reachable" or "Router";
     [JsonIgnore] public string Vendor=>Vendors.Lookup(Mac);
     [JsonIgnore] public string Status=>Trusted?"Known":"Review";
     [JsonIgnore] public string Last=>Recent?"Now":LastConfirmed?.ToLocalTime().ToString("MMM d, HH:mm")??"—";
+    [JsonIgnore] public string LastSeenNetwork
+    {
+        get
+        {
+            if(!Recent && !LastConfirmed.HasValue) return "";
+            if(LastSeenWifi!="") return LastSeenWifi;
+            if(Owner!=null)
+            {
+                if(Owner.WifiName!="") return Owner.WifiName;
+                if(Owner.NetworkName!="")
+                {
+                    int sep=Owner.NetworkName.IndexOf("   ·   ",StringComparison.Ordinal);
+                    return sep>0?Owner.NetworkName[..sep]:Owner.NetworkName;
+                }
+            }
+            return "";
+        }
+    }
+    [JsonIgnore] public string LastSeenIcon=>LastSeenNetwork.StartsWith("Ethernet",StringComparison.OrdinalIgnoreCase)?"\uE839":"\uE701";
+    [JsonIgnore] public string LastSeenTip=>Recent
+        ?(LastSeenNetwork!=""?$"Online now on {LastSeenNetwork}":"Online now")
+        :LastConfirmed is {} last
+            ?(LastSeenNetwork!=""?$"{last.ToLocalTime():MMM d, HH:mm} on {LastSeenNetwork}":last.ToLocalTime().ToString("MMM d, HH:mm"))
+            :"Never confirmed";
     public void Log(DateTimeOffset now,string text)
     {
         Events.Insert(0,new(now,text));
@@ -97,6 +129,7 @@ sealed class DeviceBook
 {
     public List<Client> Clients {get;set;}=[];
     public string NetworkName {get;set;}="";
+    public string WifiName {get;set;}="";
     [JsonIgnore] public string Key {get;private set;}="";
     [JsonIgnore] public string Title=>(NetworkName==""?"Unknown network":NetworkName)+" · "+(Key==""?"Session":Key[..8]);
     public List<Activity> Gaps {get;set;}=[];
@@ -172,6 +205,7 @@ sealed class DeviceBook
         if(Key!="" && Key!=view.Key) throw new InvalidOperationException("Network identity changed.");
         Key=view.Key;
         if(NetworkName!=view.Label){NetworkName=view.Label;Dirty=true;}
+        if(view.WifiName!="" && WifiName!=view.WifiName){WifiName=view.WifiName;Dirty=true;}
         if(LastSample is {} last && now-last>TimeSpan.FromMinutes(1))
             Gap(last,"Observation interrupted");
         if(Interrupted)
@@ -230,6 +264,12 @@ sealed class DeviceBook
                     Returns.Add(client);
                 }
                 client.LastConfirmed=now;
+                string seenOn=view.DisplayName;
+                if(seenOn!="" && client.LastSeenWifi!=seenOn)
+                {
+                    client.LastSeenWifi=seenOn;
+                    Dirty=true;
+                }
             }
             client.Evidence=entry.Reachable?(entry.FromRouter?"Router":"Reachable"):"Cached";
         }
@@ -247,9 +287,9 @@ sealed class DeviceBook
     {
         if(!File.Exists(path)) return new();
         var book=JsonSerializer.Deserialize<DeviceBook>(File.ReadAllText(path))??throw new InvalidDataException();
-        if(book.NetworkName==null || book.RetentionDays is <0 or >3650 || book.Gaps==null || book.Gaps.Any(g=>g?.Text==null) ||
+        if(book.NetworkName==null || book.WifiName==null || book.RetentionDays is <0 or >3650 || book.Gaps==null || book.Gaps.Any(g=>g?.Text==null) ||
             book.Clients==null || book.Clients.Any(c=>c==null || string.IsNullOrEmpty(c.Mac) || LocalNetwork.Mac(c.Mac)!=c.Mac ||
-            c.CustomType==null || c.ImportedName==null || c.ResolvedName==null || c.Ipv6==null ||
+            c.CustomType==null || c.ImportedName==null || c.ResolvedName==null || c.Ipv6==null || c.LastSeenWifi==null ||
             c.Model==null || c.Manufacturer==null || c.ReportedType==null || c.Ip==null || c.Label==null || c.RouterName==null || c.Events==null || c.Events.Any(e=>e?.Text==null)) ||
             book.Clients.Select(c=>c.Mac).Distinct().Count()!=book.Clients.Count)
             throw new InvalidDataException("Invalid network history. The original file has been preserved.");

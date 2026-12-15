@@ -236,8 +236,22 @@
        <DataGridTemplateColumn Header="IP address" Width="122" MinWidth="116" SortMemberPath="AddressOrder">
         <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Ip}" VerticalAlignment="Center"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="Last seen" Width="114" MinWidth="106" SortMemberPath="LastConfirmed">
-        <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Last}" ToolTip="{Binding Last}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
+       <DataGridTemplateColumn Header="Last seen" Width="148" MinWidth="132" SortMemberPath="LastConfirmed">
+        <DataGridTemplateColumn.CellTemplate><DataTemplate>
+         <StackPanel VerticalAlignment="Center" ToolTip="{Binding LastSeenTip}">
+          <TextBlock Text="{Binding Last}" TextTrimming="CharacterEllipsis"/>
+          <DockPanel Margin="0,1,0,0">
+           <DockPanel.Style><Style TargetType="DockPanel">
+            <Setter Property="Visibility" Value="Visible"/>
+            <Style.Triggers>
+             <DataTrigger Binding="{Binding LastSeenNetwork}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+            </Style.Triggers>
+           </Style></DockPanel.Style>
+           <TextBlock DockPanel.Dock="Left" Style="{DynamicResource Glyph}" Text="{Binding LastSeenIcon}" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,0,4,0"/>
+           <TextBlock Text="{Binding LastSeenNetwork}" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+          </DockPanel>
+         </StackPanel>
+        </DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
        <DataGridTemplateColumn Header="MAC address" Width="148" MinWidth="144" SortMemberPath="Mac">
         <DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Mac}" ToolTip="{Binding Mac}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DataTemplate></DataGridTemplateColumn.CellTemplate>

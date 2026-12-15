@@ -65,6 +65,7 @@ partial class Dashboard
         RestoreFloatingTools();
         timer.Tick+=(_,_)=>Tick();
         timer.Start();
+        CheckWifiSwitchAsync();
         if(limitedMode)
         {
             captureError="Running in standard user mode — restart as Administrator to record live traffic. Network Tools remain available.";
@@ -314,6 +315,7 @@ partial class Dashboard
         if(interval.Count>0) budgetDirty=true;
         if(ticks%30==0) Save();
         if(ticks%5==0 && (budgetDirty || DateOnly.FromDateTime(DateTime.Today)!=lastBudgetDay)) UpdateBudget();
+        if(wifiCheckPending || ticks%5==0) CheckWifiSwitchAsync();
         if(ticks%10==0) Devices.Pulse();
         var allRate=meter.Latest?.Rate(Scope.All)??default;
         var scopeRate=meter.Latest?.Rate(Scope)??default;

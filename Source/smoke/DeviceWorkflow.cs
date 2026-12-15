@@ -91,8 +91,8 @@ static class DeviceWorkflow
         {
             var phone=new Observation("02:10:20:30:40:50","192.168.1.34",true,"Kitchen phone",true,"Phone","Example","Model Z");
             var home=new NetworkView("Wi-Fi","wifi","192.168.1.10",24,"192.168.1.1","02:00:00:00:00:01","02:00:00:00:00:02",
-                [phone,new("00:15:AF:30:40:51","192.168.1.48",true),new("02:10:20:30:40:52","192.168.1.56",false)]);
-            var office=home with {GatewayMac="02:00:00:00:00:03",Neighbors=[phone]};
+                [phone,new("00:15:AF:30:40:51","192.168.1.48",true),new("02:10:20:30:40:52","192.168.1.56",false)],"HomeWiFi");
+            var office=home with {GatewayMac="02:00:00:00:00:03",Neighbors=[phone],WifiName="OfficeWiFi"};
             var folder=Path.Combine(temp.FullName,"Networks");
             string file=Path.Combine(folder,home.Key+".json");
             foreach(var view in new[]{home,office})
@@ -149,6 +149,9 @@ static class DeviceWorkflow
                     var unlabelled=grid.Items.Cast<Client>().Single(c=>c.Mac.EndsWith("52"));
                     Check(unlabelled.Display.Contains("304052") && !unlabelled.Display.Contains("Local MAC") && unlabelled.TypeLabel=="Device" && unlabelled.Connection=="Offline",
                         "anonymous private-MAC device uses friendly label, Device type, and Offline status");
+                    var confirmedLaptop=grid.Items.Cast<Client>().Single(c=>c.Mac.EndsWith("51"));
+                    Check(confirmedLaptop.LastSeenNetwork=="HomeWiFi" && unlabelled.LastSeenNetwork=="",
+                        "Last seen column shows Wi-Fi name for confirmed devices only");
                     grid.SelectedItem=unlabelled;
                     Pump(()=>d.DetailCard.IsVisible);
                     d.TypeChoice.SelectedItem="Camera";

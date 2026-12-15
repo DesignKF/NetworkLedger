@@ -12,9 +12,10 @@ sealed record Observation(string Mac,string Ip,bool Reachable,string Name="",boo
     string Type="",string Manufacturer="",string Model="",string Ipv6="");
 
 sealed record NetworkView(string Adapter,string AdapterId,string Address,int Prefix,string Gateway,
-    string GatewayMac,string LocalMac,List<Observation> Neighbors)
+    string GatewayMac,string LocalMac,List<Observation> Neighbors,string WifiName="")
 {
-    public string Label=>$"{Adapter}   ·   {Gateway}";
+    public string DisplayName=>WifiName!=""?WifiName:Adapter;
+    public string Label=>$"{DisplayName}   ·   {Gateway}";
     // Never silently transfer trust between two routers with the same default IP.
     public string Key=>GatewayMac==""?"":Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         $"{AdapterId}|{Gateway}|{GatewayMac}")));
@@ -32,6 +33,8 @@ sealed record NetworkView(string Adapter,string AdapterId,string Address,int Pre
 
 static class LocalNetwork
 {
+    internal static Func<Dictionary<Guid,(string Name,bool IsWifi)>>? ReadAdapterInfo {get;set;}
+
     [DllImport("iphlpapi.dll")] static extern int GetIpNetTable2(ushort family,out nint table);
     [DllImport("iphlpapi.dll")] static extern void FreeMibTable(nint table);
     [DllImport("iphlpapi.dll")] static extern int SendARP(uint destIp,uint srcIp,byte[] macAddr,ref int phyAddrLen);
@@ -98,6 +101,8 @@ static class LocalNetwork
     public static List<NetworkView> Read()
     {
         var tables=ReadNeighbors();
+        Dictionary<Guid,(string Name,bool IsWifi)>? adapterInfo=null;
+        try { adapterInfo=ReadAdapterInfo?.Invoke(); } catch(Exception) { }
         var result=new List<NetworkView>();
         foreach(var nic in NetworkInterface.GetAllNetworkInterfaces()
             .Where(n=>n.OperationalStatus==OperationalStatus.Up &&
@@ -113,6 +118,11 @@ static class LocalNetwork
                 index=config.GetIPv4Properties()?.Index??0;
             }
             catch(NetworkInformationException){continue;} // disconnected or IPv4 disabled during refresh
+            string wifiName="";
+            if(nic.NetworkInterfaceType==NetworkInterfaceType.Wireless80211 &&
+                Guid.TryParse(nic.Id,out var nicGuid) && adapterInfo!=null &&
+                adapterInfo.TryGetValue(nicGuid,out var info) && !string.IsNullOrWhiteSpace(info.Name))
+                wifiName=info.Name;
             var neighbors=tables.GetValueOrDefault(index)??[];
             foreach(var gateway in config.GatewayAddresses.Select(g=>g.Address).Where(g=>g.AddressFamily==AddressFamily.InterNetwork))
             {
@@ -123,7 +133,7 @@ static class LocalNetwork
                 foreach(var ip in config.UnicastAddresses.Where(a=>a.Address.AddressFamily==AddressFamily.InterNetwork && a.PrefixLength>0))
                 {
                     var view=new NetworkView(nic.Name,nic.Id,ip.Address.ToString(),ip.PrefixLength,router,routerMac,
-                        Mac(nic.GetPhysicalAddress().ToString()),[]);
+                        Mac(nic.GetPhysicalAddress().ToString()),[],wifiName);
                     if(!view.OnLink(router)) continue;
                     view.Neighbors.AddRange(neighbors.Where(n=>view.OnLink(n.Ip) && !view.Protect(n.Mac,n.Ip)));
                     result.Add(view);

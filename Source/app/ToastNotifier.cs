@@ -125,7 +125,7 @@ sealed class ToastNotifier
         string attribution=TrimText(extra.Trim().TrimStart('+').Trim(),80);
         string launchAction=notice.Kind switch
         {
-            AlertKind.Device=>"devices",
+            AlertKind.Device or AlertKind.Network=>"devices",
             AlertKind.Usage=>"history",
             AlertKind.Update=>"updates",
             AlertKind.Test=>"alerts",
@@ -163,6 +163,7 @@ sealed class ToastNotifier
                     Button("Mute","mute");
                 break;
             case AlertKind.Device:
+            case AlertKind.Network:
                 Button("View devices","devices");
                 Button("Dismiss","dismiss");
                 break;

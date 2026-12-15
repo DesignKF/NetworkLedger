@@ -5,21 +5,60 @@ using System.Text.Json;
 
 namespace NetworkLedger;
 
-enum AlertKind { Device, First, Connection, Review, Test, Usage, Update }
+enum AlertKind { Device, First, Connection, Review, Test, Usage, Update, Network }
 sealed record Alert(DateTimeOffset Time,AlertKind Kind,string Title,string Detail,string Path="",string Ip="",string Mac="",string Host="")
 {
     public string When=>Time.ToLocalTime().ToString("MMM d, HH:mm:ss");
-    public string Icon=>Kind switch { AlertKind.Device=>"\uE701",AlertKind.First=>"\uE710",
+    public string Icon=>Kind switch { AlertKind.Device=>"\uE701",AlertKind.Network=>"\uE701",AlertKind.First=>"\uE710",
         AlertKind.Usage=>"\uE9D9",AlertKind.Update=>"\uE895",
         AlertKind.Review=>"\uE7BA",AlertKind.Connection=>"\uE774",_=>"\uEA8F" };
 }
 
 sealed record AlertOptions(bool Devices=true,bool First=true,bool Connections=true,bool Review=true,
     int UploadMiB=100,int Destinations=60,int Material=0,bool Ask=false,
-    bool PersistAlerts=false,bool QuietEnabled=false,int QuietStartMinute=1380,int QuietEndMinute=420,bool LockdownPublic=false)
+    bool PersistAlerts=false,bool QuietEnabled=false,int QuietStartMinute=1380,int QuietEndMinute=420,bool LockdownPublic=false,bool WifiSwitch=true)
 {
     public bool Valid=>UploadMiB is >=1 and <=1000000 && Destinations is >=2 and <=1000 && Material is >=0 and <=2 &&
         QuietStartMinute is >=0 and <1440 && QuietEndMinute is >=0 and <1440;
+}
+
+sealed record WifiConnection(Guid AdapterId,string AdapterName,string Ssid);
+
+sealed class WifiSwitchTracker
+{
+    readonly Dictionary<Guid,string> lastSsid=new();
+
+    public static bool IsTransientName(string? name)=>
+        string.IsNullOrWhiteSpace(name) ||
+        name.Trim().Equals("Identifying...",StringComparison.OrdinalIgnoreCase) ||
+        name.Trim().Equals("Unidentified network",StringComparison.OrdinalIgnoreCase);
+
+    public List<Alert> Update(IEnumerable<WifiConnection> active,DateTimeOffset now)
+    {
+        var alerts=new List<Alert>();
+        foreach(var conn in active)
+        {
+            var ssid=(conn.Ssid??"").Trim();
+            if(conn.AdapterId==Guid.Empty || IsTransientName(ssid)) continue;
+            if(lastSsid.TryGetValue(conn.AdapterId,out var prev))
+            {
+                if(!string.Equals(prev,ssid,StringComparison.Ordinal))
+                {
+                    string detail=string.IsNullOrWhiteSpace(conn.AdapterName) ||
+                        string.Equals(conn.AdapterName,"Wi-Fi",StringComparison.OrdinalIgnoreCase)
+                        ?$"Switched from {prev} to {ssid}."
+                        :$"Switched from {prev} to {ssid} ({conn.AdapterName}).";
+                    alerts.Add(new(now,AlertKind.Network,"Wi-Fi switched",detail));
+                    lastSsid[conn.AdapterId]=ssid;
+                }
+            }
+            else
+            {
+                lastSsid[conn.AdapterId]=ssid;
+            }
+        }
+        return alerts;
+    }
 }
 
 sealed class ConnectionBatch

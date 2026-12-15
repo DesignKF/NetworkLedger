@@ -14,20 +14,23 @@ partial class Dashboard
     static readonly int[] threatIntervals=[0,1,7,30];
     readonly NetworkAlerts alerts;
     readonly ToastNotifier notifier=new();
+    readonly WifiSwitchTracker wifiTracker=new();
     readonly List<Alert> recent=new();
     readonly ObservableCollection<Alert> visibleAlerts=new();
     Alert? pendingAlert;
     int pendingCount,unread;
     long nextPush;
-    bool promptingConnection,loadingAlerts,alertLogDirty,alertFilterDirty;
+    volatile bool wifiCheckPending;
+    bool promptingConnection,loadingAlerts,alertLogDirty,alertFilterDirty,checkingWifi;
 
     void InitializeNotifications()
     {
         AlertList.ItemsSource=visibleAlerts;
-        AlertFilter.ItemsSource=new[]{"All alerts","Security & Review","Devices","Connections","Usage","Updates"};
+        AlertFilter.ItemsSource=new[]{"All alerts","Security & Review","Devices","Connections","Usage","Updates","Wi-Fi"};
         AlertFilter.SelectedIndex=0;
         ThreatFrequency.ItemsSource=new[]{"Disabled","Daily","Weekly","Every 30 days"};
         ThreatFrequency.SelectedIndex=Math.Max(0,Array.IndexOf(threatIntervals,view.ThreatUpdateDays));
+        profiles.NetworkChanged+=()=>wifiCheckPending=true;
         Devices.Initialize(ledger.DirectoryPath,body=>
         {
             if(!closed && alerts.Options.Devices)
@@ -50,6 +53,7 @@ partial class Dashboard
     {
         var saved=alerts.Options;
         NotifyDevices.IsChecked=Devices.AlertsEnabled=saved.Devices;
+        NotifyWifiSwitch.IsChecked=saved.WifiSwitch;
         NotifyFirst.IsChecked=saved.First;
         NotifyConnections.IsChecked=saved.Connections;
         NotifyReview.IsChecked=saved.Review;
@@ -88,9 +92,9 @@ partial class Dashboard
     }
     void CategoriesChanged(object sender,RoutedEventArgs e)
     {
-        ChangeOptions(alerts.Options with {Devices=NotifyDevices.IsChecked==true,First=NotifyFirst.IsChecked==true,
-            Connections=NotifyConnections.IsChecked==true,Review=NotifyReview.IsChecked==true,Ask=AskBlock.IsChecked==true,
-            PersistAlerts=PersistAlertsCheck.IsChecked==true,QuietEnabled=QuietHoursCheck.IsChecked==true,
+        ChangeOptions(alerts.Options with {Devices=NotifyDevices.IsChecked==true,WifiSwitch=NotifyWifiSwitch.IsChecked==true,
+            First=NotifyFirst.IsChecked==true,Connections=NotifyConnections.IsChecked==true,Review=NotifyReview.IsChecked==true,
+            Ask=AskBlock.IsChecked==true,PersistAlerts=PersistAlertsCheck.IsChecked==true,QuietEnabled=QuietHoursCheck.IsChecked==true,
             LockdownPublic=LockdownPublicCheck.IsChecked==true});
     }
     void SaveQuietHours(object sender,RoutedEventArgs e)
@@ -249,7 +253,7 @@ partial class Dashboard
     void InspectAlertClick(object sender,RoutedEventArgs e)
     {
         if((sender as FrameworkElement)?.DataContext is not Alert alert) return;
-        if(alert.Kind==AlertKind.Device)
+        if(alert.Kind is AlertKind.Device or AlertKind.Network)
         {
             DevicesNav.IsChecked=true;
             if(!string.IsNullOrWhiteSpace(alert.Ip)) Devices.Query.Text=alert.Ip;
@@ -293,6 +297,7 @@ partial class Dashboard
                 3=>a.Kind is AlertKind.Connection or AlertKind.First,
                 4=>a.Kind==AlertKind.Usage,
                 5=>a.Kind==AlertKind.Update,
+                6=>a.Kind==AlertKind.Network,
                 _=>true
             };
             if(!kindOk) continue;
@@ -334,7 +339,7 @@ partial class Dashboard
     }
     static int Priority(AlertKind kind)=>kind switch
     {
-        AlertKind.Review=>4,AlertKind.Device=>3,AlertKind.First=>2,_=>1
+        AlertKind.Review=>4,AlertKind.Device or AlertKind.Network=>3,AlertKind.First=>2,_=>1
     };
     void ReadAlerts()
     {
@@ -365,6 +370,30 @@ partial class Dashboard
             return;
         }
         if(!notifier.IsSuppressed(alerts.Options,DateTimeOffset.Now)) Notify(notice,extra);
+    }
+    async void CheckWifiSwitchAsync()
+    {
+        if(closed || checkingWifi) return;
+        checkingWifi=true;
+        wifiCheckPending=false;
+        try
+        {
+            var conns=await Task.Run(NetworkProfiles.ReadWifiConnections);
+            if(closed) return;
+            var switched=wifiTracker.Update(conns,DateTimeOffset.Now);
+            if(switched.Count==0) return;
+            if(alerts.Options.WifiSwitch)
+            {
+                foreach(var notice in switched)
+                {
+                    RecordNotice(notice);
+                    if(!notifier.IsSuppressed(alerts.Options,DateTimeOffset.Now)) Notify(notice,"");
+                }
+            }
+            Devices.Pulse();
+        }
+        catch { }
+        finally { checkingWifi=false; }
     }
     async Task PromptConnectionAsync(Alert notice)
     {
@@ -450,7 +479,7 @@ partial class Dashboard
                 return;
             default:
                 Reveal();
-                if(act.Kind==AlertKind.Device)
+                if(act.Kind is AlertKind.Device or AlertKind.Network)
                 {
                     DevicesNav.IsChecked=true;
                     if(!string.IsNullOrWhiteSpace(act.Ip)) Devices.Query.Text=act.Ip;

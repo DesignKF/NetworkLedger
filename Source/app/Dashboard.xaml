@@ -51,13 +51,14 @@
    <Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="Height" Value="38"/>
    <Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,2"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-    <Grid Background="Transparent">
+    <Grid Background="Transparent" ClipToBounds="True">
       <Border x:Name="Item" CornerRadius="8" Background="Transparent"/>
       <local:SelectionSurface Active="{Binding IsChecked,RelativeSource={RelativeSource TemplatedParent}}" CornerRadius="8" BorderThickness="1" Background="{DynamicResource NavSelected}" BorderBrush="{DynamicResource Accent}"/>
-      <StackPanel x:Name="NavRow" Orientation="Horizontal" VerticalAlignment="Center" Margin="1">
-       <TextBlock x:Name="NavGlyph" Text="{TemplateBinding Tag}" Style="{StaticResource Glyph}" Margin="14,0,12,0" FontSize="18"/>
-       <ContentPresenter x:Name="NavLabel" VerticalAlignment="Center"/>
-      </StackPanel>
+      <Grid x:Name="NavRow">
+       <Grid.ColumnDefinitions><ColumnDefinition Width="43"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+       <TextBlock x:Name="NavGlyph" Grid.Column="0" Text="{TemplateBinding Tag}" Style="{StaticResource Glyph}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="18"/>
+       <ContentPresenter x:Name="NavLabel" Grid.Column="1" VerticalAlignment="Center" Margin="2,0,8,0" Opacity="{Binding SidebarTextOpacity,RelativeSource={RelativeSource AncestorType=Window}}"/>
+      </Grid>
     </Grid>
     <ControlTemplate.Triggers>
      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Item" Property="Background" Value="{DynamicResource HoverFill}"/></Trigger>
@@ -65,9 +66,7 @@
       <Setter Property="Foreground" Value="{DynamicResource Accent}"/><Setter Property="FontWeight" Value="SemiBold"/>
      </Trigger>
      <Trigger Property="HorizontalContentAlignment" Value="Center">
-      <Setter TargetName="NavLabel" Property="Visibility" Value="Collapsed"/>
-      <Setter TargetName="NavRow" Property="HorizontalAlignment" Value="Center"/>
-      <Setter TargetName="NavGlyph" Property="Margin" Value="0"/>
+      <Setter TargetName="NavLabel" Property="IsHitTestVisible" Value="False"/>
      </Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
@@ -159,17 +158,22 @@
  </Window.Resources>
  <Grid>
   <Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarColumn" Width="204"/><ColumnDefinition/></Grid.ColumnDefinitions>
-  <Border BorderThickness="0,0,1,0" BorderBrush="{DynamicResource CardEdge}">
-   <DockPanel x:Name="SidebarDock" Margin="12,0">
-    <DockPanel x:Name="SidebarHeader" DockPanel.Dock="Top" Margin="4,18,0,20">
-     <Button x:Name="SidebarToggle" DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="ToggleSidebarClick" Padding="6" VerticalAlignment="Center" ToolTip="Collapse menu (Ctrl+B)" AutomationProperties.Name="Toggle side menu">
-      <TextBlock Style="{StaticResource Glyph}" Text="&#xE700;" FontSize="16"/>
+  <Border BorderThickness="0,0,1,0" BorderBrush="{DynamicResource CardEdge}" ClipToBounds="True">
+   <DockPanel x:Name="SidebarDock" Margin="10,0">
+    <Grid x:Name="SidebarHeader" DockPanel.Dock="Top" Margin="0,16,0,18" Height="34">
+     <TextBlock x:Name="BrandTitle" FontWeight="SemiBold" FontSize="15.5" VerticalAlignment="Center" HorizontalAlignment="Left" Text="Network Ledger" Margin="12,0,40,0" TextTrimming="CharacterEllipsis" Opacity="{Binding SidebarTextOpacity,RelativeSource={RelativeSource AncestorType=Window}}"/>
+     <Button x:Name="SidebarToggle" Style="{StaticResource Flat}" Click="ToggleSidebarClick" Width="34" Height="34" Padding="0" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4.5,0" ToolTip="Collapse menu (Ctrl+B)" AutomationProperties.Name="Toggle side menu">
+      <Canvas Width="16" Height="16" IsHitTestVisible="False">
+       <Rectangle Canvas.Left="0.8" Canvas.Top="1.8" Width="14.4" Height="12.4" RadiusX="2.4" RadiusY="2.4" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4"/>
+       <Line X1="5.6" Y1="2.2" X2="5.6" Y2="13.8" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4"/>
+       <Path x:Name="SidebarToggleChevron" Data="M 11.6,5.5 L 9.1,8 L 11.6,10.5" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
+        <Path.RenderTransform>
+         <RotateTransform x:Name="SidebarToggleRotate" CenterX="10.35" CenterY="8" Angle="0"/>
+        </Path.RenderTransform>
+       </Path>
+      </Canvas>
      </Button>
-     <StackPanel x:Name="BrandPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="3,0,0,0">
-      <Image x:Name="BrandLogo" Source="Ledger.ico" Width="28" Height="28" RenderOptions.BitmapScalingMode="HighQuality"/>
-      <TextBlock x:Name="BrandTitle" FontWeight="SemiBold" FontSize="15.5" VerticalAlignment="Center" Text="Network Ledger" Margin="8,0,0,0"/>
-     </StackPanel>
-    </DockPanel>
+    </Grid>
     <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,14">
      <StackPanel x:Name="BudgetCard" Margin="10,0,10,22" Visibility="Collapsed">
       <TextBlock Text="Monthly usage" FontWeight="SemiBold"/>
@@ -185,9 +189,9 @@
        <StackPanel>
         <StackPanel x:Name="StatusDotPanel" Orientation="Horizontal">
          <Ellipse Width="8" Height="8" Fill="#149769" x:Name="Dot" Margin="0,1,8,0"/>
-         <TextBlock x:Name="Status" Text="Recording" FontWeight="SemiBold"/>
+         <TextBlock x:Name="Status" Text="Recording" FontWeight="SemiBold" Opacity="{Binding SidebarTextOpacity,RelativeSource={RelativeSource AncestorType=Window}}"/>
         </StackPanel>
-        <TextBlock x:Name="EventCount" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
+        <TextBlock x:Name="EventCount" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,3,0,0" Opacity="{Binding SidebarTextOpacity,RelativeSource={RelativeSource AncestorType=Window}}"/>
        </StackPanel>
       </DockPanel>
      </Border>
@@ -708,6 +712,7 @@
        </DockPanel>
        <UniformGrid Columns="2" Margin="0,7,0,5">
         <CheckBox x:Name="NotifyDevices" Content="New and returning devices" Click="CategoriesChanged"/>
+        <CheckBox x:Name="NotifyWifiSwitch" Content="Wi-Fi network changes" Click="CategoriesChanged"/>
         <CheckBox x:Name="NotifyFirst" Content="First internet use by a new app" Click="CategoriesChanged"/>
         <CheckBox x:Name="NotifyConnections" Content="First app connection on each network" Click="CategoriesChanged"/>
         <CheckBox x:Name="NotifyReview" Content="Unusual traffic" Click="CategoriesChanged"/>

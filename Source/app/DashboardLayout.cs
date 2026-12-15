@@ -3,8 +3,28 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace NetworkLedger;
+
+sealed class GridLengthAnimation : AnimationTimeline
+{
+    public static readonly DependencyProperty FromProperty=DependencyProperty.Register(nameof(From),typeof(GridLength),typeof(GridLengthAnimation));
+    public static readonly DependencyProperty ToProperty=DependencyProperty.Register(nameof(To),typeof(GridLength),typeof(GridLengthAnimation));
+    public static readonly DependencyProperty EasingFunctionProperty=DependencyProperty.Register(nameof(EasingFunction),typeof(IEasingFunction),typeof(GridLengthAnimation));
+    public GridLength From {get=>(GridLength)GetValue(FromProperty);set=>SetValue(FromProperty,value);}
+    public GridLength To {get=>(GridLength)GetValue(ToProperty);set=>SetValue(ToProperty,value);}
+    public IEasingFunction? EasingFunction {get=>(IEasingFunction?)GetValue(EasingFunctionProperty);set=>SetValue(EasingFunctionProperty,value);}
+    public override Type TargetPropertyType=>typeof(GridLength);
+    protected override Freezable CreateInstanceCore()=>new GridLengthAnimation();
+    public override object GetCurrentValue(object defaultOriginValue,object defaultDestinationValue,AnimationClock animationClock)
+    {
+        double progress=animationClock.CurrentProgress??0d;
+        if(EasingFunction is {} ease) progress=ease.Ease(progress);
+        double from=From.Value,to=To.Value;
+        return new GridLength(Math.Max(0d,from+(to-from)*progress),GridUnitType.Pixel);
+    }
+}
 
 sealed class ViewPreferences
 {
@@ -197,57 +217,119 @@ partial class Dashboard
     {
         for(int i=0;i<3;i++) StylePill((Button)Scopes.Children[i],i==view.Scope);
     }
-    void ToggleSidebarClick(object sender,RoutedEventArgs e)=>ApplySidebarState(!view.SidebarCollapsed);
-    internal void ApplySidebarState(bool collapsed,bool save=true)
+    public static readonly DependencyProperty SidebarTextOpacityProperty=DependencyProperty.Register(
+        nameof(SidebarTextOpacity),typeof(double),typeof(Dashboard),new PropertyMetadata(1d));
+    public double SidebarTextOpacity
     {
+        get=>(double)GetValue(SidebarTextOpacityProperty);
+        set=>SetValue(SidebarTextOpacityProperty,value);
+    }
+    int sidebarAnimVersion;
+    void ToggleSidebarClick(object sender,RoutedEventArgs e)=>ApplySidebarState(!view.SidebarCollapsed,save:true,animate:true);
+    internal void ApplySidebarState(bool collapsed,bool save=true,bool animate=false)
+    {
+        const double CollapsedWidth=64,ExpandedWidth=204;
         view.SidebarCollapsed=collapsed;
-        SidebarColumn.Width=new GridLength(collapsed?64:204);
-        SidebarDock.Margin=collapsed?new Thickness(8,0,8,0):new Thickness(12,0,12,0);
+        SidebarDock.Margin=new Thickness(10,0,10,0);
         SidebarDock.Tag=collapsed?"Collapsed":"Expanded";
-        BrandTitle.Visibility=ShowIf(!collapsed);
-        Status.Visibility=EventCount.Visibility=ShowIf(!collapsed);
-        if(collapsed)
-        {
-            DockPanel.SetDock(SidebarToggle,Dock.Top);
-            SidebarToggle.HorizontalAlignment=HorizontalAlignment.Center;
-            SidebarToggle.Margin=new Thickness(0,0,0,10);
-            BrandPanel.HorizontalAlignment=HorizontalAlignment.Center;
-            BrandPanel.Margin=new Thickness(0);
-            SidebarHeader.Margin=new Thickness(0,14,0,16);
-            DockPanel.SetDock(PauseButton,Dock.Bottom);
-            PauseButton.HorizontalAlignment=HorizontalAlignment.Center;
-            StatusDotPanel.HorizontalAlignment=HorizontalAlignment.Center;
-            StatusDotPanel.Margin=new Thickness(0,0,0,6);
-            Dot.Margin=new Thickness(0);
-            StatusFooter.Padding=new Thickness(0,10,0,0);
-            StatusFooter.Margin=new Thickness(2,8,2,0);
-        }
-        else
-        {
-            DockPanel.SetDock(SidebarToggle,Dock.Right);
-            SidebarToggle.HorizontalAlignment=HorizontalAlignment.Right;
-            SidebarToggle.Margin=new Thickness(0);
-            BrandPanel.HorizontalAlignment=HorizontalAlignment.Left;
-            BrandPanel.Margin=new Thickness(3,0,0,0);
-            SidebarHeader.Margin=new Thickness(4,18,0,20);
-            DockPanel.SetDock(PauseButton,Dock.Right);
-            PauseButton.HorizontalAlignment=HorizontalAlignment.Right;
-            StatusDotPanel.HorizontalAlignment=HorizontalAlignment.Left;
-            StatusDotPanel.Margin=new Thickness(0);
-            Dot.Margin=new Thickness(0,1,8,0);
-            StatusFooter.Padding=new Thickness(7,13,0,0);
-            StatusFooter.Margin=new Thickness(5,10,5,0);
-        }
         SidebarToggle.ToolTip=collapsed?"Expand menu (Ctrl+B)":"Collapse menu (Ctrl+B)";
         foreach(var nav in new[]{HomeNav,FlowNav,DevicesNav,ToolsNav,AppsNav,LimitsNav,HistoryNav,RulesNav,AlertNav,SettingsNav})
         {
             nav.HorizontalContentAlignment=collapsed?HorizontalAlignment.Center:HorizontalAlignment.Left;
             nav.ToolTip=collapsed?nav.Content:null;
         }
+        void ApplyFooterLayout(bool isCollapsed)
+        {
+            BrandTitle.Visibility=Status.Visibility=EventCount.Visibility=ShowIf(!isCollapsed);
+            if(isCollapsed)
+            {
+                DockPanel.SetDock(PauseButton,Dock.Bottom);
+                PauseButton.HorizontalAlignment=HorizontalAlignment.Center;
+                StatusDotPanel.HorizontalAlignment=HorizontalAlignment.Center;
+                StatusDotPanel.Margin=new Thickness(0,0,0,6);
+                Dot.Margin=new Thickness(0);
+                StatusFooter.Padding=new Thickness(0,10,0,0);
+                StatusFooter.Margin=new Thickness(2,8,2,0);
+            }
+            else
+            {
+                DockPanel.SetDock(PauseButton,Dock.Right);
+                PauseButton.HorizontalAlignment=HorizontalAlignment.Right;
+                StatusDotPanel.HorizontalAlignment=HorizontalAlignment.Left;
+                StatusDotPanel.Margin=new Thickness(0);
+                Dot.Margin=new Thickness(0,1,8,0);
+                StatusFooter.Padding=new Thickness(7,13,0,0);
+                StatusFooter.Margin=new Thickness(5,10,5,0);
+            }
+        }
+        int version=++sidebarAnimVersion;
+        bool shouldAnimate=animate && IsLoaded && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+        double targetW=collapsed?CollapsedWidth:ExpandedWidth;
+        double targetOpacity=collapsed?0d:1d;
+        double targetAngle=collapsed?180d:0d;
+        if(!shouldAnimate)
+        {
+            SidebarColumn.BeginAnimation(ColumnDefinition.WidthProperty,null);
+            BeginAnimation(SidebarTextOpacityProperty,null);
+            SidebarToggleRotate.BeginAnimation(RotateTransform.AngleProperty,null);
+            SidebarColumn.Width=new GridLength(targetW);
+            SidebarTextOpacity=targetOpacity;
+            SidebarToggleRotate.Angle=targetAngle;
+            ApplyFooterLayout(collapsed);
+        }
+        else
+        {
+            double fromW=SidebarColumn.ActualWidth>0?SidebarColumn.ActualWidth:SidebarColumn.Width.Value;
+            double fromOpacity=SidebarTextOpacity;
+            double fromAngle=SidebarToggleRotate.Angle;
+            if(!collapsed) ApplyFooterLayout(false);
+            SidebarColumn.Width=new GridLength(targetW);
+            SidebarTextOpacity=targetOpacity;
+            SidebarToggleRotate.Angle=targetAngle;
+            var ease=new CubicEase{EasingMode=EasingMode.EaseOut};
+            var widthAnim=new GridLengthAnimation
+            {
+                From=new GridLength(fromW),
+                To=new GridLength(targetW),
+                Duration=TimeSpan.FromMilliseconds(220),
+                EasingFunction=ease,
+                FillBehavior=FillBehavior.Stop
+            };
+            widthAnim.Completed+=(_,_)=>
+            {
+                if(sidebarAnimVersion!=version) return;
+                if(collapsed) ApplyFooterLayout(true);
+                if(ready) Fit();
+            };
+            SidebarColumn.BeginAnimation(ColumnDefinition.WidthProperty,widthAnim);
+            var angleAnim=new DoubleAnimation(fromAngle,targetAngle,TimeSpan.FromMilliseconds(220))
+            {
+                EasingFunction=ease,
+                FillBehavior=FillBehavior.Stop
+            };
+            SidebarToggleRotate.BeginAnimation(RotateTransform.AngleProperty,angleAnim);
+            if(collapsed)
+            {
+                var fadeOut=new DoubleAnimation(fromOpacity,0d,TimeSpan.FromMilliseconds(110))
+                {
+                    EasingFunction=ease,
+                    FillBehavior=FillBehavior.Stop
+                };
+                BeginAnimation(SidebarTextOpacityProperty,fadeOut);
+            }
+            else
+            {
+                var fadeIn=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
+                fadeIn.KeyFrames.Add(new LinearDoubleKeyFrame(fromOpacity,KeyTime.FromTimeSpan(TimeSpan.Zero)));
+                fadeIn.KeyFrames.Add(new LinearDoubleKeyFrame(fromOpacity,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(50))));
+                fadeIn.KeyFrames.Add(new EasingDoubleKeyFrame(1d,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(220)),ease));
+                BeginAnimation(SidebarTextOpacityProperty,fadeIn);
+            }
+        }
         UpdateBudget();
         if(StatusFooter!=null) StatusFooter.ToolTip=collapsed?$"{Status.Text} · {EventCount.Text}":null;
         if(save && ready) SaveView();
-        if(ready) Fit();
+        if(!shouldAnimate && ready) Fit();
     }
     void SelectTheme(object sender,SelectionChangedEventArgs e)
     {

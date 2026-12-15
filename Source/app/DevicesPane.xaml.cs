@@ -221,7 +221,7 @@ partial class DevicesPane : UserControl
             updating=true;
             Adapters.ItemsSource=networks;
             Adapters.SelectedItem=view;
-            if(network?.Key!=view?.Key || network?.Label!=view?.Label || network?.Address!=view?.Address)
+            if(network?.Key!=view?.Key || network?.AdapterId!=view?.AdapterId || network?.Address!=view?.Address || (view?.Key=="" && network?.Label!=view?.Label))
                 ChangeNetwork(view);
             network=view;
             Remember.IsChecked=remembered;
@@ -301,11 +301,11 @@ partial class DevicesPane : UserControl
             Notice(warning);
             if(remembered && book.Dirty) Persist();
             if(book.Notify && AlertsEnabled && fresh.Count>0)
-                notify?.Invoke(fresh.Count==1?$"New device online on {view.Adapter}: {fresh[0].Display} ({fresh[0].Ip})":
-                    $"{fresh.Count} new devices online on {view.Adapter}.");
+                notify?.Invoke(fresh.Count==1?$"New device online on {view.DisplayName}: {fresh[0].Display} ({fresh[0].Ip})":
+                    $"{fresh.Count} new devices online on {view.DisplayName}.");
             if(book.Notify && AlertsEnabled && book.Returns.Count>0)
-                notify?.Invoke(book.Returns.Count==1?$"Device back online on {view.Adapter}: {book.Returns[0].Display} ({book.Returns[0].Ip})":
-                    $"{book.Returns.Count} devices back online on {view.Adapter}.");
+                notify?.Invoke(book.Returns.Count==1?$"Device back online on {view.DisplayName}: {book.Returns[0].Display} ({book.Returns[0].Ip})":
+                    $"{book.Returns.Count} devices back online on {view.DisplayName}.");
             if(IsVisible) ShowList();
         }
         catch(Exception ex)
@@ -444,7 +444,8 @@ partial class DevicesPane : UserControl
         LookupButton.IsEnabled=!lookingUp;
         Hardware.Text="MAC  "+client.Mac;
         var first=client.FirstConfirmed?.ToLocalTime().ToString("g")??"Unknown";
-        var last=client.Recent?"Online now":client.LastConfirmed?.ToLocalTime().ToString("g")??"Unknown";
+        var lastBase=client.Recent?"Online now":client.LastConfirmed?.ToLocalTime().ToString("g")??"Unknown";
+        var last=client.LastSeenNetwork!=""?$"{lastBase} on {client.LastSeenNetwork}":lastBase;
         var source=client.NameSource==""?"":$" ({client.NameSource})";
         var macNote=client.IsPrivateMac?"\nAddress type   Private Wi-Fi address (randomized MAC)":"";
         Info.Text=$"Detected name   {client.Detected}{source}\nType   {client.DeviceType}\nModel   {client.ModelDisplay}\n"+
