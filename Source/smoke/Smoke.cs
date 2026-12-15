@@ -58,6 +58,7 @@ static class Smoke
         if(CallAt("EnableKernelProvider")>=CallAt("get_Source")) throw new Exception("ETW start order");
         Console.WriteLine("PASS: compiled capture enables kernel provider before reading Source");
         var myPath=Environment.ProcessPath!;
+        AccessWorkflow.Run(myPath);
         System.Threading.Tasks.Task.Run(async ()=>
         {
             using var user=System.Security.Principal.WindowsIdentity.GetCurrent();
@@ -222,7 +223,15 @@ static class Smoke
             data.Add(today,files[0],550,true,false);
             typeof(Dashboard).GetMethod("Refresh",flags)!.Invoke(w,null);
             if(!ReferenceEquals(selectedItem,w.Programs.SelectedItem)) throw new Exception("Live update replaced selected row");
+            if(!w.Inspector.IsVisible || w.AccessButtons.Children.Count!=4) throw new Exception("Rule panel unavailable");
             Render("selection");
+            w.MoveNavigation(w.SettingsNav,1);
+            w.MoveNavigation(w.HomeNav,2);
+            if(w.NavItems.Children[0]!=w.HomeNav || w.NavItems.Children[1]!=w.SettingsNav) throw new Exception("Navigation order");
+            var stored=System.Text.Json.JsonSerializer.Deserialize<ViewPreferences>(File.ReadAllText(Path.Combine(tmp.FullName,"view.json")));
+            if(stored?.Navigation.FirstOrDefault()!="SettingsNav") throw new Exception("Menu order was not saved");
+            w.MoveNavigation(w.SettingsNav,w.NavItems.Children.Count-1);
+            if(!w.Programs.CanUserReorderColumns || !w.RuleApps.CanUserReorderColumns) throw new Exception("Column reorder disabled");
             var highlight=(SelectionSurface)selectedRow.Template.FindName("Selection",selectedRow);
             if(highlight.Opacity!=1) throw new Exception("Selection transition did not settle");
             typeof(Dashboard).GetMethod("ResetColors",flags)!.Invoke(w,[w,new RoutedEventArgs()]);
@@ -509,6 +518,9 @@ static class Smoke
                 w.LimitsNav.IsChecked=true;
                 w.UpdateLayout();
                 if(w.CapList.Items.Count!=2 || w.NoCaps.IsVisible) throw new Exception("Traffic rules list did not render saved rules");
+                if(w.RuleApps.Items.Count<1) throw new Exception("Missing inactive application with transfer rules");
+                w.RuleApps.SelectedIndex=0;
+                if(!w.Inspector.IsVisible) throw new Exception("Missing rule inspector");
                 Render("limits-populated");
                 bw.Remove(ruleApp+"#smk1");
                 bw.Remove(Cap.Computer);

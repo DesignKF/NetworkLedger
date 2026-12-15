@@ -7,6 +7,31 @@ static class RuleEngineTests
     {
         // Multi-rule keys & validation
         const string exe=@"C:\Apps\worker.exe";
+        var all=new AccessRule(exe,AccessScope.All,true);
+        var exception=new AccessRule(exe,AccessScope.Lan,false);
+        var network=Guid.NewGuid();
+        var wifi=new AccessRule(exe,AccessScope.Internet,true,network.ToString("N"),"Office");
+        var profile=all with {Network="Public"};
+        check(AccessRule.Validate([all,exception,profile,wifi]).Length==4 &&
+            all.Priority<exception.Priority && exception.Priority<profile.Priority && profile.Priority<wifi.Priority,
+            "specific scopes and network targets take precedence");
+        check(wifi.Matches(network,1) && !wifi.Matches(Guid.NewGuid(),1) && profile.Matches(network,0) &&
+            !profile.Matches(network,1) && !profile.Matches(network,-1),"profile categories and IDs stay distinct");
+        bool duplicate=false;
+        try{AccessRule.Validate([all,all with {Path=exe.ToUpperInvariant(),Block=false}]);}
+        catch(InvalidDataException){duplicate=true;}
+        check(duplicate,"conflicting actions cannot occupy one access slot");
+        foreach(bool v6 in new[]{false,true})
+        {
+            var lan=AccessRanges.For(AccessScope.Lan,v6);
+            var internet=AccessRanges.For(AccessScope.Internet,v6);
+            var combined=lan.Concat(internet).OrderBy(r=>Convert.ToHexString(r.First.GetAddressBytes()),StringComparer.Ordinal).ToArray();
+            static System.Numerics.BigInteger Number(IPAddress ip)=>new(ip.GetAddressBytes(),true,true);
+            check(Number(combined[0].First)==0 && Number(combined[^1].Last)==(System.Numerics.BigInteger.One<<(v6?128:32))-1 &&
+                combined.Zip(combined.Skip(1)).All(p=>Number(p.First.Last)+1==Number(p.Second.First)) &&
+                combined.All(p=>Number(p.Last)>=Number(p.First) && Usage.IsLocal(p.First)==lan.Contains(p) && Usage.IsLocal(p.Last)==lan.Contains(p)),
+                $"LAN and Internet partition IPv{(v6?6:4)} without overlap or gaps");
+        }
         var r1=new Cap(exe,500,200,Id:"day");
         var r2=new Cap(exe,0,50,Id:"night",StartMinute:23*60,EndMinute:6*60,DaysMask:Cap.DayBit(DayOfWeek.Monday)|Cap.DayBit(DayOfWeek.Wednesday));
         check(r1.RuleKey!=r2.RuleKey && r1.RuleKey.EndsWith("#day") && r1.ConditionsValid && r2.ConditionsValid,"multi-rule keys isolate rules for the same app");

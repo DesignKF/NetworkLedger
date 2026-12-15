@@ -73,7 +73,7 @@
   </Style>
   <Style TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}">
    <Setter Property="IsReadOnly" Value="True"/><Setter Property="AutoGenerateColumns" Value="False"/>
-   <Setter Property="CanUserAddRows" Value="False"/><Setter Property="CanUserReorderColumns" Value="False"/>
+   <Setter Property="CanUserAddRows" Value="False"/><Setter Property="CanUserReorderColumns" Value="True"/>
    <Setter Property="CanUserResizeRows" Value="False"/><Setter Property="CanUserResizeColumns" Value="False"/>
    <Setter Property="SelectionMode" Value="Single"/><Setter Property="HeadersVisibility" Value="Column"/>
    <Setter Property="EnableRowVirtualization" Value="True"/>
@@ -180,7 +180,7 @@
       <ProgressBar x:Name="BudgetBar" Height="5" Margin="0,10"/>
       <TextBlock x:Name="BudgetText" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Muted}"/>
      </StackPanel>
-     <RadioButton Style="{StaticResource Nav}" x:Name="SettingsNav" Tag="&#xE713;" Content="Settings" GroupName="Pages" Checked="Navigate"/>
+
      <Border x:Name="StatusFooter" BorderBrush="{DynamicResource CardEdge}" BorderThickness="0,1,0,0" Margin="5,10,5,0" Padding="7,13,0,0">
       <DockPanel x:Name="StatusFooterDock">
        <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="Toggle" x:Name="PauseButton" Padding="7" ToolTip="Pause monitoring">
@@ -196,7 +196,7 @@
       </DockPanel>
      </Border>
     </StackPanel>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="NavItems">
      <RadioButton Style="{StaticResource Nav}" x:Name="HomeNav" Tag="&#xE80F;" Content="Dashboard" GroupName="Pages" Checked="Navigate"/>
      <RadioButton Style="{StaticResource Nav}" x:Name="FlowNav" Tag="&#xE774;" Content="Connections" GroupName="Pages" Checked="Navigate"/>
      <RadioButton Style="{StaticResource Nav}" x:Name="DevicesNav" Tag="&#xE701;" Content="Devices" GroupName="Pages" Checked="Navigate"/>
@@ -206,16 +206,18 @@
      <RadioButton Style="{StaticResource Nav}" x:Name="HistoryNav" Tag="&#xE81C;" Content="History" GroupName="Pages" Checked="Navigate"/>
      <RadioButton Style="{StaticResource Nav}" x:Name="RulesNav" Tag="&#xEA18;" Content="Firewall" GroupName="Pages" Checked="Navigate"/>
      <RadioButton Style="{StaticResource Nav}" x:Name="AlertNav" Tag="&#xEA8F;" Content="Notifications" GroupName="Pages" Checked="Navigate"/>
+     <RadioButton Style="{StaticResource Nav}" x:Name="SettingsNav" Tag="&#xE713;" Content="Settings" GroupName="Pages" Checked="Navigate"/>
     </StackPanel></ScrollViewer>
    </DockPanel>
   </Border>
   <Border Grid.Column="1" Background="{DynamicResource MainFill}"/>
   <Grid Grid.Column="1" Margin="26,20,26,22">
+   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <Grid.RowDefinitions>
     <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
     <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/>
    </Grid.RowDefinitions>
-   <StackPanel Margin="0,0,0,12">
+   <StackPanel Grid.ColumnSpan="2" Margin="0,0,0,12">
     <DockPanel>
      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
       <Button x:Name="TopTelemetryButton" Click="OpenLatencyToolClick" Margin="0,0,12,0" Cursor="Hand"
@@ -268,7 +270,7 @@
       ToolTip="External estimates internet traffic. Local covers private, loopback and link-local addresses."/>
     </DockPanel>
    </StackPanel>
-   <StackPanel Grid.Row="1">
+   <StackPanel Grid.Row="1" Grid.ColumnSpan="2">
     <local:InlineNotice x:Name="Feedback" Margin="0,0,0,10"/>
     <StackPanel x:Name="CustomDates" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,12">
      <TextBlock Text="From" VerticalAlignment="Center"/><DatePicker x:Name="DateStart" Margin="9,0,18,0" SelectedDateChanged="CustomChanged"/>
@@ -393,6 +395,7 @@
     <Grid>
      <Grid.RowDefinitions><RowDefinition Height="52"/><RowDefinition/></Grid.RowDefinitions>
      <DockPanel Margin="12,0,4,0">
+      <Button DockPanel.Dock="Right" Content="Columns" Style="{StaticResource Flat}" Click="ChooseColumns" ToolTip="Drag headers to reorder. Right-click any column header to customize."/>
       <Button x:Name="DetachTable" DockPanel.Dock="Right" Tag="5" Click="DetachClick" Style="{StaticResource Flat}" ToolTip="Detach top applications"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8A7;"/></Button>
       <Button DockPanel.Dock="Right" x:Name="ViewAll" Click="OpenApps" Style="{StaticResource Flat}" VerticalAlignment="Center">
        <StackPanel Orientation="Horizontal"><TextBlock Text="View all apps"/><TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE72A;" Margin="9,0,0,0"/></StackPanel>
@@ -405,7 +408,7 @@
       </StackPanel>
       <TextBlock x:Name="TableTitle" Style="{StaticResource Heading}" TextTrimming="CharacterEllipsis"/>
      </DockPanel>
-     <DataGrid x:Name="Programs" Grid.Row="1" Sorting="Sort">
+     <DataGrid x:Name="Programs" Grid.Row="1" CanUserResizeColumns="True" Sorting="Sort" SelectionChanged="InspectSelection">
       <DataGrid.RowStyle>
        <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
         <Setter Property="ContextMenu" Value="{StaticResource AppContext}"/>
@@ -440,14 +443,14 @@
         </DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
        <DataGridTextColumn Header="Live rate" Binding="{Binding Speed}" SortMemberPath="Speed" Width="116"/>
-       <DataGridTemplateColumn Header="Firewall" SortMemberPath="Rules" Width="112">
+       <DataGridTemplateColumn Header="Rules" SortMemberPath="Rules" Width="112" MinWidth="109">
         <DataGridTemplateColumn.CellTemplate><DataTemplate>
-         <Border Background="{Binding StateBrush}" Padding="9,3" CornerRadius="12" HorizontalAlignment="Left" ToolTip="{Binding StateTip}">
-          <TextBlock FontSize="12" Text="{Binding State}" Foreground="{Binding StateInk}"/>
-         </Border>
+         <Button Style="{StaticResource Flat}" Click="QuickAccess" Padding="6,3" HorizontalAlignment="Left" ToolTip="{Binding QuickTip}">
+          <StackPanel Orientation="Horizontal"><TextBlock Text="{Binding QuickLabel}" Foreground="{Binding QuickInk}" FontWeight="SemiBold" FontSize="12"/><TextBlock Text=" ▾" Foreground="{DynamicResource Muted}"/></StackPanel>
+         </Button>
         </DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="" Width="94" CanUserSort="False">
+       <DataGridTemplateColumn Header="" Width="110" MinWidth="108" CanUserSort="False">
         <DataGridTemplateColumn.CellTemplate><DataTemplate>
          <StackPanel Orientation="Horizontal">
           <Button Style="{StaticResource Flat}" Padding="5,8" ToolTip="View app history" AutomationProperties.Name="View app history" Click="AppHistory">
@@ -515,6 +518,31 @@
     </Grid>
    </Border>
    </Grid>
+   <Border x:Name="Inspector" Grid.Row="2" Grid.RowSpan="4" Grid.Column="1" Style="{StaticResource Panel}" Width="292" Margin="12,0,0,0" Padding="14" Visibility="Collapsed">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+     <StackPanel>
+      <DockPanel>
+       <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Padding="7,3" Content="✕" ToolTip="Close rule panel" Click="CloseInspector"/>
+       <TextBlock Style="{StaticResource Heading}" x:Name="InspectName" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+      <TextBlock x:Name="InspectPath" Margin="0,4,0,14" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12"/>
+      <TextBlock Text="Network access" FontWeight="SemiBold" Margin="0,0,0,6"/>
+      <ComboBox x:Name="AccessNetwork" AutomationProperties.Name="Network connection or profile" DropDownOpened="LoadTargets" SelectionChanged="TargetChanged"/>
+      <StackPanel x:Name="AccessButtons" Margin="0,10,0,4"/>
+      <TextBlock Text="LAN covers private and link-local addresses. Local is this PC (loopback)." TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Muted}"/>
+      <StackPanel x:Name="SavedAccess" Margin="0,10"/>
+      <TextBlock Text="Access rules run while Network Ledger is open. Named connections take priority, then profiles, then all networks. Specific scopes override All within each target." TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Muted}"/>
+      <Separator Margin="0,12"/>
+      <TextBlock Text="Windows Firewall" FontWeight="SemiBold"/>
+      <TextBlock Margin="0,4,0,8" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Text="Permanent blocks and transfer limits still apply when you select Allow."/>
+      <Button x:Name="InspectFirewall" Click="InspectBlock"/>
+      <Separator Margin="0,12"/>
+      <TextBlock Text="Speed and transfer limits" FontWeight="SemiBold"/>
+      <StackPanel x:Name="InspectCaps"/>
+      <Button x:Name="InspectAddCap" Content="Add transfer rule" Margin="0,8,0,0" Click="InspectCap"/>
+     </StackPanel>
+    </ScrollViewer>
+   </Border>
    <local:DevicesPane x:Name="Devices" Grid.Row="2" Grid.RowSpan="4" Visibility="Collapsed"/>
    <local:ToolsPane x:Name="ToolsPaneView" Grid.Row="2" Grid.RowSpan="4" Visibility="Collapsed"/>
    <Grid Grid.Row="2" Grid.RowSpan="4" x:Name="FlowPage" Visibility="Collapsed">
@@ -607,7 +635,7 @@
        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE710;" Margin="0,0,8,0"/><TextBlock Text="Add program rule"/></StackPanel>
       </Button>
       <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"
-        Text="Create one or more speed, schedule, quota or endpoint rules per app, Windows user or PC."/>
+        Text="Select an app to manage access and transfer limits."/>
      </DockPanel>
      <Border x:Name="CapEditor" Style="{StaticResource Panel}" Padding="20,17" Visibility="Collapsed" Margin="0,0,0,18">
       <StackPanel>
@@ -662,7 +690,58 @@
        </StackPanel>
       </StackPanel>
      </Border>
-     <TextBlock Style="{StaticResource Heading}" Text="Saved rules" Margin="0,0,0,10"/>
+     <DockPanel Margin="0,0,0,10">
+      <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Content="Columns" Click="ChooseColumns"/>
+      <Button DockPanel.Dock="Right" Content="Add access rule" Click="PickAccess"/>
+      <TextBlock Style="{StaticResource Heading}" x:Name="RuleCount" Text="Application rules"/>
+     </DockPanel>
+     <Border Style="{StaticResource Panel}" Padding="5" Margin="0,0,0,16">
+      <Grid>
+       <DataGrid x:Name="RuleApps" MinHeight="106" MaxHeight="325" SelectionChanged="InspectSelection" CanUserResizeColumns="True">
+        <DataGrid.Columns>
+         <DataGridTemplateColumn Header="Application" Width="*" MinWidth="150" SortMemberPath="Name">
+          <DataGridTemplateColumn.CellTemplate><DataTemplate>
+           <StackPanel ToolTip="{Binding Key}"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Text="{Binding Key}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}" FontSize="11"/></StackPanel>
+          </DataTemplate></DataGridTemplateColumn.CellTemplate>
+         </DataGridTemplateColumn>
+         <DataGridTemplateColumn Header="All" Width="76" MinWidth="72" SortMemberPath="All">
+          <DataGridTemplateColumn.CellTemplate><DataTemplate>
+           <Button Style="{StaticResource Flat}" Click="QuickAccess" Tag="All" Padding="5,3" ToolTip="{Binding QuickTip}" Content="{Binding All}" Foreground="{Binding AllInk}"/>
+          </DataTemplate></DataGridTemplateColumn.CellTemplate>
+         </DataGridTemplateColumn>
+         <DataGridTemplateColumn Header="LAN" Width="76" MinWidth="72" SortMemberPath="Lan">
+          <DataGridTemplateColumn.CellTemplate><DataTemplate>
+           <Button Style="{StaticResource Flat}" Click="QuickAccess" Tag="Lan" Padding="5,3" ToolTip="{Binding QuickTip}" Content="{Binding Lan}" Foreground="{Binding LanInk}"/>
+          </DataTemplate></DataGridTemplateColumn.CellTemplate>
+         </DataGridTemplateColumn>
+         <DataGridTemplateColumn Header="Internet" Width="88" MinWidth="81" SortMemberPath="Internet">
+          <DataGridTemplateColumn.CellTemplate><DataTemplate>
+           <Button Style="{StaticResource Flat}" Click="QuickAccess" Tag="Internet" Padding="5,3" ToolTip="{Binding QuickTip}" Content="{Binding Internet}" Foreground="{Binding InternetInk}"/>
+          </DataTemplate></DataGridTemplateColumn.CellTemplate>
+         </DataGridTemplateColumn>
+         <DataGridTemplateColumn Header="Local" Width="76" MinWidth="72" SortMemberPath="Local">
+          <DataGridTemplateColumn.CellTemplate><DataTemplate>
+           <Button Style="{StaticResource Flat}" Click="QuickAccess" Tag="Local" Padding="5,3" ToolTip="{Binding QuickTip}" Content="{Binding Local}" Foreground="{Binding LocalInk}"/>
+          </DataTemplate></DataGridTemplateColumn.CellTemplate>
+         </DataGridTemplateColumn>
+         <DataGridTextColumn Header="Networks" Binding="{Binding Networks}" Width="126" MinWidth="96"/>
+         <DataGridTemplateColumn Header="Firewall" Width="102" MinWidth="98" SortMemberPath="State">
+          <DataGridTemplateColumn.CellTemplate><DataTemplate>
+           <Button Style="{StaticResource Flat}" Padding="5,3" Content="{Binding FirewallLabel}" Foreground="{Binding StateInk}" IsEnabled="{Binding CanChange}" Click="ChangeRule" ToolTip="{Binding ActionTip}"/>
+          </DataTemplate></DataGridTemplateColumn.CellTemplate>
+         </DataGridTemplateColumn>
+         <DataGridTemplateColumn Header="Limits" Width="180" MinWidth="154" SortMemberPath="LimitLabel">
+          <DataGridTemplateColumn.CellTemplate><DataTemplate>
+           <Button Style="{StaticResource Flat}" Padding="5,3" Content="{Binding LimitLabel}" ToolTip="{Binding CapTip}" IsEnabled="{Binding CanLimit}" Click="CapFromRow"/>
+          </DataTemplate></DataGridTemplateColumn.CellTemplate>
+         </DataGridTemplateColumn>
+        </DataGrid.Columns>
+       </DataGrid>
+       <TextBlock x:Name="NoRuleApps" Margin="8,44,8,6" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource Muted}" Text="No application rules saved."/>
+      </Grid>
+     </Border>
+     <TextBlock Style="{StaticResource Heading}" Text="Speed, schedule and quota rules" Margin="0,0,0,10"/>
      <Border Style="{StaticResource Panel}" Padding="16,6">
       <Grid>
        <TextBlock x:Name="NoCaps" Text="No traffic rules set." Foreground="{DynamicResource Muted}" Margin="0,22" HorizontalAlignment="Center"/>
@@ -690,7 +769,7 @@
       </Grid>
      </Border>
      <TextBlock Margin="0,16" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
-      Text="Rules filter TCP and UDP data using WinDivert while Network Ledger runs, even if recording is paused. Short connections may pass before a rule takes effect. Shared ports and loopback traffic are excluded."/>
+      Text="Speed and transfer rules filter TCP and UDP data using WinDivert while Network Ledger runs, even if recording is paused. Short connections may pass before a rule takes effect. Shared ports and loopback traffic are excluded."/>
     </StackPanel>
    </ScrollViewer>
    <DockPanel Grid.Row="2" Grid.RowSpan="4" x:Name="AlertPage" Visibility="Collapsed">

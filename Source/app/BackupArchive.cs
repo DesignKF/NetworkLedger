@@ -7,7 +7,7 @@ static class BackupArchive
 {
     static readonly HashSet<string> RootFiles = new(StringComparer.OrdinalIgnoreCase)
     {
-        "view.json","limits-v3.json","limits.json","budget.json","alert-options.json",
+        "view.json","access.json","limits-v3.json","limits.json","budget.json","alert-options.json",
         "alert-allowlist.json","known-apps.json","alerts.json","connections.json","quota-counters.json"
     };
 

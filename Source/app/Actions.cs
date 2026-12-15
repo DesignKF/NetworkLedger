@@ -65,6 +65,7 @@ partial class Dashboard
         RestoreFloatingTools();
         timer.Tick+=(_,_)=>Tick();
         timer.Start();
+        StartAccess();
         CheckWifiSwitchAsync();
         if(limitedMode)
         {
@@ -315,6 +316,7 @@ partial class Dashboard
         if(interval.Count>0) budgetDirty=true;
         if(ticks%30==0) Save();
         if(ticks%5==0 && (budgetDirty || DateOnly.FromDateTime(DateTime.Today)!=lastBudgetDay)) UpdateBudget();
+        SyncAccess();
         if(wifiCheckPending || ticks%5==0) CheckWifiSwitchAsync();
         if(ticks%10==0) Devices.Pulse();
         var allRate=meter.Latest?.Rate(Scope.All)??default;
@@ -351,6 +353,7 @@ partial class Dashboard
         if(budgetError!=null) parts.Add("Data alert: "+budgetError);
         if(alerts.Error!=null) parts.Add("Alerts: "+alerts.Error);
         if(profiles.Error!=null) parts.Add(profiles.Error);
+        if(accessError!=null) parts.Add("Access rules: "+accessError);
         if(viewError!=null) parts.Add(viewError);
         if(flowBook.Error!=null) parts.Add("Connections: "+flowBook.Error);
         if(bandwidth.LoadError!=null) parts.Add("Traffic rules: "+bandwidth.LoadError);
@@ -407,7 +410,7 @@ partial class Dashboard
     bool readingRules;
     async void RefreshFirewallAsync()
     {
-        if(readingRules || firewall==null) return;
+        if(show==null || readingRules || firewall==null) return;
         readingRules=true;
         int revision=firewallRevision;
         try
@@ -428,7 +431,7 @@ partial class Dashboard
             firewallError=ex.Message;
         }
         finally{readingRules=false;}
-        if(Rules || Apps || Home) Refresh();
+        if(Rules || Apps || Home || SpeedPageOpen) Refresh();
     }
     void ReadFirewall()
     {
@@ -698,7 +701,7 @@ partial class Dashboard
     {
         if(closed) return;
         FlushTint();
-        closed=true;timer.Stop();healthRunner.Dispose();Graph.Stop();Devices.Stop();ToolsPaneView.Stop();profiles.Dispose();bandwidth.Dispose();StopCapture();Save();alerts.Flush();
+        closed=true;timer.Stop();healthRunner.Dispose();Graph.Stop();Devices.Stop();ToolsPaneView.Stop();profiles.Dispose();lock(accessLock) accessFilters.Dispose();bandwidth.Dispose();StopCapture();Save();alerts.Flush();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged-=ThemeChanged;
         ClearScanKey();lifetime.Cancel();FlowGraph.Stop();management?.Close();
         miniBar?.Close();

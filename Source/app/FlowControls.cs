@@ -193,6 +193,7 @@ partial class Dashboard
     {
         var vis=ShowIf(FlowAllColumns.IsChecked==true);
         ColFlowCountry.Visibility=ColFlowDown.Visibility=ColFlowUp.Visibility=ColFlowRate.Visibility=ColFlowPid.Visibility=vis;
+        if(FlowAllColumns.IsChecked!=true) ApplyVisibility(FlowTable);
     }
     async void RefreshListeningPorts()
     {

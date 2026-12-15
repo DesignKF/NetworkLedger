@@ -50,6 +50,7 @@ partial class Dashboard : Window
         bandwidth.NetworkState=()=>profiles.ActiveNetworkState();
         InitializeComponent();
         InitializeView();
+        InitializeCustomization();
         InitializeUpdates();
         InitializeFirewallControls();
         InitializeCapControls();
@@ -108,23 +109,27 @@ partial class Dashboard : Window
         Graph.Height=Home?double.NaN:Math.Clamp(ActualHeight-700-(CustomDates.IsVisible?48:0)-(Warning.IsVisible?44:0)-(HealthStrip.IsVisible?38:0),80,206);
         if(fitted==(narrow,small,Rules)) return;
         fitted=(narrow,small,Rules);
+        Programs.Columns[3].Visibility=ShowIf(!Rules);
         Programs.Columns[4].Visibility=ShowIf(!Rules);
-        Programs.Columns[5].Visibility=Programs.Columns[6].Visibility=ShowIf(!narrow);
+        Programs.Columns[6].Visibility=ShowIf(!narrow);
         Programs.Columns[1].Visibility=Programs.Columns[2].Visibility=ShowIf(!Rules && !narrow);
+        ApplyVisibility(Programs);
         Programs.FontSize=small?12:14;
         Programs.Columns[0].MinWidth=small?120:143;
         Programs.Columns[3].Width=small?104:115;
         Programs.Columns[4].Width=small?99:116;
-        Programs.Columns[6].Width=small?94:108;
+        Programs.Columns[6].Width=110;
         Programs.Columns[1].Width=small?96:116;
         Programs.Columns[2].Width=small?86:108;
-        Programs.Columns[5].Width=small?88:112;
+        Programs.Columns[5].Width=120;
     }
 
     void Navigate(object sender,RoutedEventArgs e)
     {
         if(!ready) return;
         ready=false;
+        HideInspector();
+        Programs.SelectedItem=RuleApps.SelectedItem=null;
         bool toolsOpen=ToolsNav.IsChecked==true;
         PageTitle.Text=(string)((RadioButton)sender).Content;
         AlertPage.Visibility=ShowIf(AlertNav.IsChecked==true);
@@ -137,7 +142,6 @@ partial class Dashboard : Window
         if(!Home) ResumeChart();
         if(!History) focusApp=null;
         if(Home || Rules){sort=Rules?Ranking.App:Ranking.Total;descending=!Rules;}
-        Programs.Columns[3].Visibility=ShowIf(!Rules);
         Search.Clear();
         ActiveOnly.IsChecked=false;
         Filters.Visibility=ShowIf(UsagePage || FlowNav.IsChecked==true);
@@ -166,6 +170,7 @@ partial class Dashboard : Window
         if(History) { RefreshAdapters(); UpdateAdapterFilterState(); }
         if(!Rules && systemRules.Count>0) { systemRules=[]; SystemRulesGrid.ItemsSource=null; }
         if(FlowNav.IsChecked!=true && listeningPorts.Count>0) { listeningPorts=[]; ListeningTable.ItemsSource=null; }
+        if(SpeedPageOpen) RefreshFirewallAsync();
         if(Rules)
         {
             if(firewallTab==1) RefreshEndpointRules();
@@ -342,7 +347,7 @@ partial class Dashboard : Window
         EndpointPanel.Visibility=ShowIf(Rules && firewallTab==1);
         SystemRulesGrid.Visibility=ShowIf(Rules && firewallTab==2);
         dateError=null;
-        if(SpeedPageOpen) UpdateCaps();
+        if(SpeedPageOpen){UpdateCaps();UpdateRuleApps();}
         if(FlowNav.IsChecked==true) ShowFlows();
         (DateOnly From,DateOnly To) range=default;
         if(!Rules && UsagePage)
@@ -456,28 +461,33 @@ partial class Dashboard : Window
                     col.Header=text.TrimEnd(' ','↓','↑')+(col.SortMemberPath==sort.ToString()?(descending?" ↓":" ↑"):"");
             }
         }
-        var selected=(Programs.SelectedItem as AppRow)?.Key;
-        Dictionary<string,AppRow>? prior=null;
-        if(rows.Count>displayed.Count) prior=rows.ToDictionary(r=>r.Key,StringComparer.OrdinalIgnoreCase);
-        while(rows.Count>displayed.Count) rows.RemoveAt(rows.Count-1);
-        var limits=bandwidth.Limits;
-        var byPath=limits.Count==0?null:limits.DistinctBy(c=>c.Path,StringComparer.OrdinalIgnoreCase).ToDictionary(c=>c.Path,StringComparer.OrdinalIgnoreCase);
-        for(int i=0;i<displayed.Count;i++)
+        updatingRows=true;
+        try
         {
-            var item=displayed[i];
-            var cap=byPath?.GetValueOrDefault(item.Key);
-            double fraction=total>0?Math.Round((double)item.Bytes.Total/total,3):0;
-            var row=i<rows.Count?rows[i]:null;
-            if(row==null || !string.Equals(row.Key,item.Key,StringComparison.OrdinalIgnoreCase))
+            var selected=(Programs.SelectedItem as AppRow)?.Key;
+            Dictionary<string,AppRow>? prior=null;
+            if(rows.Count>displayed.Count) prior=rows.ToDictionary(r=>r.Key,StringComparer.OrdinalIgnoreCase);
+            while(rows.Count>displayed.Count) rows.RemoveAt(rows.Count-1);
+            var limits=bandwidth.Limits;
+            var byPath=limits.Count==0?null:limits.DistinctBy(c=>c.Path,StringComparer.OrdinalIgnoreCase).ToDictionary(c=>c.Path,StringComparer.OrdinalIgnoreCase);
+            for(int i=0;i<displayed.Count;i++)
             {
-                if(row!=null) prior??=rows.ToDictionary(r=>r.Key,StringComparer.OrdinalIgnoreCase);
-                row=prior?.GetValueOrDefault(item.Key)??new AppRow(this,item);
-                if(i==rows.Count) rows.Add(row); else rows[i]=row;
+                var item=displayed[i];
+                var cap=byPath?.GetValueOrDefault(item.Key);
+                double fraction=total>0?Math.Round((double)item.Bytes.Total/total,3):0;
+                var row=i<rows.Count?rows[i]:null;
+                if(row==null || !string.Equals(row.Key,item.Key,StringComparison.OrdinalIgnoreCase))
+                {
+                    if(row!=null) prior??=rows.ToDictionary(r=>r.Key,StringComparer.OrdinalIgnoreCase);
+                    row=prior?.GetValueOrDefault(item.Key)??new AppRow(this,item);
+                    if(i==rows.Count) rows.Add(row); else rows[i]=row;
+                }
+                row.Update(item,fraction,Available,Rules,cap);
             }
-            row.Update(item,fraction,Available,Rules,cap);
+            if(selected!=null && (Programs.SelectedItem as AppRow)?.Key!=selected)
+                Programs.SelectedItem=rows.FirstOrDefault(row=>string.Equals(row.Key,selected,StringComparison.OrdinalIgnoreCase));
         }
-        if(selected!=null && (Programs.SelectedItem as AppRow)?.Key!=selected)
-            Programs.SelectedItem=rows.FirstOrDefault(row=>string.Equals(row.Key,selected,StringComparison.OrdinalIgnoreCase));
+        finally { updatingRows=false; }
     }
 
     Task<ImageSource?> AppIcon(string path)
@@ -512,7 +522,7 @@ partial class Dashboard : Window
         return icon;
     }
 
-    sealed class AppRow(Dashboard owner,Entry initial):INotifyPropertyChanged
+    sealed partial class AppRow(Dashboard owner,Entry initial):INotifyPropertyChanged
     {
         public event PropertyChangedEventHandler? PropertyChanged;
         public Entry Item {get;private set;}=initial;
@@ -541,15 +551,16 @@ partial class Dashboard : Window
         void Changed(string property)=>PropertyChanged?.Invoke(this,new(property));
         public void ThemeChanged()
         {
-            Changed(nameof(StateInk));Changed(nameof(StateBrush));Changed(nameof(ActionInk));Changed(nameof(CapInk));
+            Changed(nameof(QuickInk));Changed(nameof(StateInk));Changed(nameof(StateBrush));Changed(nameof(ActionInk));Changed(nameof(CapInk));
             Changed(nameof(Down));Changed(nameof(Up));Changed(nameof(Total));Changed(nameof(Speed));
         }
         public void Update(Entry item,double fraction,bool available,bool showPath,Cap? limit)
         {
             var old=Item;
-            bool state=old.Rules!=item.Rules || Available!=available || ShowPath!=showPath || Limit!=limit;
+            var saved=owner.accessIndex.GetValueOrDefault(item.Key);
+            bool state=Saved!=saved || old.Rules!=item.Rules || Available!=available || ShowPath!=showPath || Limit!=limit;
             bool share=Fraction!=fraction;
-            Item=item;Fraction=fraction;Available=available;ShowPath=showPath;Limit=limit;
+            Saved=saved;Item=item;Fraction=fraction;Available=available;ShowPath=showPath;Limit=limit;
             if(state){Changed("");return;}
             if(old.Bytes.Down!=item.Bytes.Down) Changed(nameof(Down));
             if(old.Bytes.Up!=item.Bytes.Up) Changed(nameof(Up));

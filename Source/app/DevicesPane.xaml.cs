@@ -469,7 +469,8 @@ partial class DevicesPane : UserControl
     void Pick(object sender,SelectionChangedEventArgs e){if(!updating) ShowDetail(GridClients.SelectedItem as Client);}
     void ColumnsClick(object sender,RoutedEventArgs e)=>FitColumns();
     void FitColumns(object sender,SizeChangedEventArgs e)=>FitColumns();
-    void FitColumns()
+    internal Action? CustomColumns;
+    internal void FitColumns()
     {
         // Keep core Fing-style columns (Type, Device/Model, Status, Model, IP) scroll-free.
         double available=GridClients.ActualWidth;
@@ -479,6 +480,7 @@ partial class DevicesPane : UserControl
         };
         for(int i=3;i<GridClients.Columns.Count;i++)
             GridClients.Columns[i].Visibility=VisibleIf(i<count);
+        if(AllColumns.IsChecked!=true) CustomColumns?.Invoke();
     }
     void ChangePage(object sender,RoutedEventArgs e)
     {

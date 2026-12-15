@@ -6,7 +6,7 @@ using Windows.Networking.Connectivity;
 
 namespace NetworkLedger;
 
-sealed record NetworkProfileInfo(Guid Id,string Name,int Category,bool Metered);
+sealed record NetworkProfileInfo(Guid Id,string Name,int Category,bool Metered,Guid Adapter=default);
 
 // Match the event's local address to its Windows network profile, even with
 // Wi-Fi and Ethernet up together. Never use a DHCP address as a persistent ID.
@@ -140,7 +140,7 @@ sealed class NetworkProfiles : IDisposable
         return result;
     }
 
-    internal static List<NetworkProfileInfo> ReadDetailed()
+    internal static List<NetworkProfileInfo> ReadDetailed(bool perAdapter=false)
     {
         var list=new List<NetworkProfileInfo>();
         if(!OperatingSystem.IsWindows()) return list;
@@ -151,9 +151,9 @@ sealed class NetworkProfiles : IDisposable
             if(!connection.IsConnected()) continue;
             var net=connection.GetNetwork();
             Guid id=net.GetNetworkId();
-            if(!seen.Add(id)) continue;
+            if(!perAdapter && !seen.Add(id)) continue;
             string name="";
-            int category=0;
+            int category=-1;
             bool metered=false;
             try { name=net.GetName() ?? ""; } catch(Exception) { }
             try { category=net.GetCategory(); } catch(Exception) { }
@@ -163,7 +163,7 @@ sealed class NetworkProfiles : IDisposable
                     metered=(cost & (0x2u | 0x4u | 0x8u | 0x20u | 0x40u))!=0;
             }
             catch(Exception) { }
-            list.Add(new(id,string.IsNullOrWhiteSpace(name)?id.ToString("N")[..8]:name,category,metered));
+            list.Add(new(id,string.IsNullOrWhiteSpace(name)?id.ToString("N")[..8]:name,category,metered,connection.GetAdapterId()));
         }
         return list;
     }

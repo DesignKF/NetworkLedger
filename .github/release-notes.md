@@ -1,15 +1,12 @@
-## What's new in 3.6.1
+## What's new in 3.7.0
 
-- **Collapsible Sidebar Polish & Smooth Animation**:
-  - Replaced the hamburger icon (`☰`) with a dedicated sidebar collapse/expand panel icon (`SidebarToggle`) and removed the redundant header logo for a cleaner navigation rail.
-  - Added smooth 220 ms width, chevron rotation, and label fade animations when collapsing or expanding the sidebar (`Ctrl+B` or toggle button).
-- **Wi-Fi Switch Notifications**:
-  - Added real-time Wi-Fi network switch detection using non-location-gated Windows connectivity profiles (`NetworkInformation.GetConnectionProfiles()`), raising Windows toast notifications and **Notifications** inbox alerts when your PC switches Wi-Fi networks (configurable under **Notification settings → Wi-Fi network changes**, with a dedicated **Wi-Fi** filter in the alert inbox).
-- **Last Seen Wi-Fi in Devices**:
-  - The **Devices** table **Last seen** column now displays the Wi-Fi (or network) name where each device was last confirmed, alongside the Device Details pane and CSV export (`Last seen network`).
+- Select an application on Dashboard or Applications to open its rule panel. The Rules column offers quick Allow, Block and Reset actions for All traffic, LAN, Internet and Local (this PC).
+- Choose a connected Wi-Fi or Ethernet network, or a Public, Private or Domain profile. Named connections take priority over profiles, then all networks. Within one target a specific scope overrides All.
+- Traffic rules lists each modified app once, including inactive apps, permanent program blocks and paused transfer rules. Select a row for network exceptions and individual limits.
+- Drag sidebar items or right-click to move them. Dashboard stays first. Drag table headers to reorder and right-click a header to show, hide or reset columns. Layout preferences are saved.
+
+Access rules require administrator privileges and run while Network Ledger is open, including in the tray. They use Windows Filtering Platform. Allow makes an exception within these rules. Independent firewall blocks and transfer limits still apply. LAN uses private, shared, link-local and multicast address ranges. Internet covers external addresses. Local covers loopback. Network changes can take time to detect.
 
 ## Windows x64
 
-Update directly from **Settings → Updates → Check now** (upgrading cleanly from `3.6.0`), run `NetworkLedger-3.6.1-Setup-win-x64.exe` (recommended), use the `.msi`, or extract the portable `.zip`. All packages include the self-contained `.NET 10` runtime and preserve your existing history and settings.
-
-This release is unsigned. Verify your download against the attached SHA-256 checksum file.
+Update from **Settings → Updates → Check now**, run the Setup EXE, use the MSI or extract the portable ZIP. These builds include the .NET 10 runtime and are unsigned. Verify downloads against the attached SHA-256 file.

@@ -55,6 +55,9 @@ sealed class ViewPreferences
     public int CountryUpdateDays {get;set;}=30;
     public DateTimeOffset? LastCountryUpdate {get;set;}
     public bool MinimizeToTray {get;set;}=true;
+    public string[] Navigation {get;set;}=[];
+    public Dictionary<string,int[]> ColumnOrder {get;set;}=new();
+    public Dictionary<string,int[]> VisibleColumns {get;set;}=new();
     public bool SidebarCollapsed {get;set;}
     public bool AutoStartProvisioned {get;set;}
 }
