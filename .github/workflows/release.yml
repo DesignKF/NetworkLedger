@@ -86,6 +86,7 @@ jobs:
         run: |
           $v = $env:APP_VERSION
           $files = @(
+            "dist/NetworkLedger-$v-Setup-win-x64.exe",
             "dist/NetworkLedger-$v-win-x64.msi",
             "dist/NetworkLedger-$v-portable-win-x64.zip",
             "dist/NetworkLedger-$v-SHA256.txt"
@@ -97,7 +98,7 @@ jobs:
           }
           Get-Content -LiteralPath "dist/NetworkLedger-$v-SHA256.txt"
 
-      - name: Test MSI Self-Contained Upgrade
+      - name: Test MSI Self-Contained Upgrade and Setup EXE Flow
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -105,6 +106,7 @@ jobs:
           $v = $env:APP_VERSION
           $zipPath = (Resolve-Path "dist/NetworkLedger-$v-portable-win-x64.zip").Path
           $msiPath = (Resolve-Path "dist/NetworkLedger-$v-win-x64.msi").Path
+          $setupPath = (Resolve-Path "dist/NetworkLedger-$v-Setup-win-x64.exe").Path
 
           $zip = [IO.Compression.ZipFile]::OpenRead($zipPath)
           try {
@@ -136,14 +138,14 @@ jobs:
             }
           }
 
-          function Assert-InstalledApp([string]$ExpectedVersion) {
+          function Assert-InstalledApp([string]$TargetDir, [string]$ExpectedVersion) {
             foreach ($req in 'NetworkLedger.exe','hostfxr.dll','hostpolicy.dll','coreclr.dll','PresentationFramework.dll','NetworkLedger.runtimeconfig.json') {
-              $full = Join-Path $installDir $req
+              $full = Join-Path $TargetDir $req
               if (!(Test-Path -LiteralPath $full)) {
                 throw "Missing installed self-contained file: $full"
               }
             }
-            $exe = Join-Path $installDir 'NetworkLedger.exe'
+            $exe = Join-Path $TargetDir 'NetworkLedger.exe'
             $fv = (Get-Item -LiteralPath $exe).VersionInfo.FileVersion
             Write-Host "Installed NetworkLedger.exe FileVersion=$fv"
             if (!$fv -or !$fv.StartsWith($ExpectedVersion)) {
@@ -162,7 +164,7 @@ jobs:
             if ($proc.ExitCode -ne 0) {
               throw "Installed NetworkLedger.exe --cli help exited with $($proc.ExitCode)"
             }
-            Write-Host "PASS: Self-contained CLI launch verified for $ExpectedVersion"
+            Write-Host "PASS: Self-contained CLI launch verified for $ExpectedVersion in $TargetDir"
           }
 
           try {
@@ -173,7 +175,7 @@ jobs:
             Write-Host "=== Test A: 3.3.0 -> $v MSI upgrade ==="
             Invoke-Msi @('/i', $msi330) "msi-test/install-330-a.log"
             Invoke-Msi @('/i', $msiPath) "msi-test/upgrade-330-to-new.log"
-            Assert-InstalledApp $v
+            Assert-InstalledApp $installDir $v
 
             Write-Host "=== Test B: 3.4.1 -> $v MSI upgrade ==="
             Invoke-Msi @('/x', $msiPath) "msi-test/uninstall-after-a.log"
@@ -182,7 +184,26 @@ jobs:
             $msi341 = (Resolve-Path "msi-test/NetworkLedger-3.4.1-win-x64.msi").Path
             Invoke-Msi @('/i', $msi341) "msi-test/install-341-b.log"
             Invoke-Msi @('/i', $msiPath) "msi-test/upgrade-341-to-new.log"
-            Assert-InstalledApp $v
+            Assert-InstalledApp $installDir $v
+            Invoke-Msi @('/x', $msiPath) "msi-test/uninstall-after-b.log"
+
+            Write-Host "=== Test C: Setup EXE custom dir Install -> Repair -> Uninstall ==="
+            $customDir = Join-Path ($env:SystemDrive + '\') 'NetworkLedger-SetupTest'
+            $procC = Start-Process -FilePath $setupPath -ArgumentList @('--silent','--install','--dir',$customDir,'--no-launch','--no-service') -Wait -PassThru
+            if ($procC.ExitCode -ne 0) { throw "Setup EXE silent install failed with $($procC.ExitCode)" }
+            Assert-InstalledApp $customDir $v
+            $regLoc = (Get-ItemProperty -Path 'HKLM:\Software\DesignKF\NetworkLedger' -Name 'InstallLocation').InstallLocation
+            if ($regLoc -ne $customDir) { throw "Unexpected InstallLocation registry value: $regLoc" }
+            $arp = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\DesignKF.NetworkLedger'
+            if (!$arp.ModifyPath -or !$arp.UninstallString) { throw "Missing ModifyPath or UninstallString in ARP" }
+            $procR = Start-Process -FilePath $setupPath -ArgumentList @('--silent','--repair','--dir',$customDir,'--no-launch','--no-service') -Wait -PassThru
+            if ($procR.ExitCode -ne 0) { throw "Setup EXE silent repair failed with $($procR.ExitCode)" }
+            Assert-InstalledApp $customDir $v
+            $procU = Start-Process -FilePath $setupPath -ArgumentList @('--silent','--uninstall','--dir',$customDir,'--delete-data') -Wait -PassThru
+            if ($procU.ExitCode -ne 0) { throw "Setup EXE silent uninstall failed with $($procU.ExitCode)" }
+            if (Test-Path -LiteralPath (Join-Path $customDir 'NetworkLedger.exe')) { throw "Custom install files remained after uninstall" }
+            if (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\DesignKF.NetworkLedger') { throw "ARP registry key remained after uninstall" }
+            Write-Host "PASS: Setup EXE custom directory Install, Repair, and Uninstall verified"
           } finally {
             if (Test-Path -LiteralPath (Join-Path $installDir 'NetworkLedger.exe')) {
               try { Invoke-Msi @('/x', $msiPath) "msi-test/uninstall-final.log" } catch { Write-Warning $_ }
@@ -202,10 +223,11 @@ jobs:
         run: |
           $v = $env:APP_VERSION
           $tag = "v$v"
+          $setup = "dist/NetworkLedger-$v-Setup-win-x64.exe"
           $msi = "dist/NetworkLedger-$v-win-x64.msi"
           $zip = "dist/NetworkLedger-$v-portable-win-x64.zip"
           $sha = "dist/NetworkLedger-$v-SHA256.txt"
-          gh release create $tag $msi $zip $sha `
+          gh release create $tag $setup $msi $zip $sha `
             --title "Network Ledger $v" `
             --notes-file .github/release-notes.md `
             --target "$env:GITHUB_SHA" `

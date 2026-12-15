@@ -20,6 +20,16 @@ static class UpdateTests
         var list=Releases.Parse(json,false);
         check(list.Count==2 && list[0].Version.ToString()=="3.2.0" && list[1].Version.ToString()=="3.0.0" &&
             Releases.Parse(json,true).Single().Version.ToString()=="3.4.0","stable release order, edition matching, upgrade and rollback");
+
+        string bothJson=JsonSerializer.Serialize(new[]{new{
+            tag_name="v3.6.0",draft=false,prerelease=false,
+            assets=new[]{
+                new{name=Releases.PackageName(new Version(3,6,0),true),digest=hash,size=bytes.Length},
+                new{name=Releases.SetupPackageName(new Version(3,6,0)),digest=hash,size=bytes.Length}
+            }}});
+        var inst=Releases.Parse(bothJson,true);
+        check(inst.Single().Name==Releases.SetupPackageName(new Version(3,6,0)),
+            "installed edition prefers sleek Setup EXE over legacy MSI when both exist");
         using var dest=new MemoryStream();
         var reports=new List<UpdateProgressReport>();
         var sink=new SyncProgress<UpdateProgressReport>(reports.Add);

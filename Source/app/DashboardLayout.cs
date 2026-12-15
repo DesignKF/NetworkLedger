@@ -34,6 +34,9 @@ sealed class ViewPreferences
     public DateTimeOffset? LastThreatUpdate {get;set;}
     public int CountryUpdateDays {get;set;}=30;
     public DateTimeOffset? LastCountryUpdate {get;set;}
+    public bool MinimizeToTray {get;set;}=true;
+    public bool SidebarCollapsed {get;set;}
+    public bool AutoStartProvisioned {get;set;}
 }
 
 partial class Dashboard
@@ -74,6 +77,8 @@ partial class Dashboard
         Usage.Units=(UnitMode)view.Units;
         Graph.LogScale=view.LogScale;
         LogScaleCheck.IsChecked=view.LogScale;
+        MinimizeToTrayCheck.IsChecked=view.MinimizeToTray;
+        ApplySidebarState(view.SidebarCollapsed,save:false);
         InitializeColors();
         ApplyTheme();
         foreach(var name in new[]{"All traffic","Internet","Local"})
@@ -192,6 +197,58 @@ partial class Dashboard
     {
         for(int i=0;i<3;i++) StylePill((Button)Scopes.Children[i],i==view.Scope);
     }
+    void ToggleSidebarClick(object sender,RoutedEventArgs e)=>ApplySidebarState(!view.SidebarCollapsed);
+    internal void ApplySidebarState(bool collapsed,bool save=true)
+    {
+        view.SidebarCollapsed=collapsed;
+        SidebarColumn.Width=new GridLength(collapsed?64:204);
+        SidebarDock.Margin=collapsed?new Thickness(8,0,8,0):new Thickness(12,0,12,0);
+        SidebarDock.Tag=collapsed?"Collapsed":"Expanded";
+        BrandTitle.Visibility=ShowIf(!collapsed);
+        Status.Visibility=EventCount.Visibility=ShowIf(!collapsed);
+        if(collapsed)
+        {
+            DockPanel.SetDock(SidebarToggle,Dock.Top);
+            SidebarToggle.HorizontalAlignment=HorizontalAlignment.Center;
+            SidebarToggle.Margin=new Thickness(0,0,0,10);
+            BrandPanel.HorizontalAlignment=HorizontalAlignment.Center;
+            BrandPanel.Margin=new Thickness(0);
+            SidebarHeader.Margin=new Thickness(0,14,0,16);
+            DockPanel.SetDock(PauseButton,Dock.Bottom);
+            PauseButton.HorizontalAlignment=HorizontalAlignment.Center;
+            StatusDotPanel.HorizontalAlignment=HorizontalAlignment.Center;
+            StatusDotPanel.Margin=new Thickness(0,0,0,6);
+            Dot.Margin=new Thickness(0);
+            StatusFooter.Padding=new Thickness(0,10,0,0);
+            StatusFooter.Margin=new Thickness(2,8,2,0);
+        }
+        else
+        {
+            DockPanel.SetDock(SidebarToggle,Dock.Right);
+            SidebarToggle.HorizontalAlignment=HorizontalAlignment.Right;
+            SidebarToggle.Margin=new Thickness(0);
+            BrandPanel.HorizontalAlignment=HorizontalAlignment.Left;
+            BrandPanel.Margin=new Thickness(3,0,0,0);
+            SidebarHeader.Margin=new Thickness(4,18,0,20);
+            DockPanel.SetDock(PauseButton,Dock.Right);
+            PauseButton.HorizontalAlignment=HorizontalAlignment.Right;
+            StatusDotPanel.HorizontalAlignment=HorizontalAlignment.Left;
+            StatusDotPanel.Margin=new Thickness(0);
+            Dot.Margin=new Thickness(0,1,8,0);
+            StatusFooter.Padding=new Thickness(7,13,0,0);
+            StatusFooter.Margin=new Thickness(5,10,5,0);
+        }
+        SidebarToggle.ToolTip=collapsed?"Expand menu (Ctrl+B)":"Collapse menu (Ctrl+B)";
+        foreach(var nav in new[]{HomeNav,FlowNav,DevicesNav,ToolsNav,AppsNav,LimitsNav,HistoryNav,RulesNav,AlertNav,SettingsNav})
+        {
+            nav.HorizontalContentAlignment=collapsed?HorizontalAlignment.Center:HorizontalAlignment.Left;
+            nav.ToolTip=collapsed?nav.Content:null;
+        }
+        UpdateBudget();
+        if(StatusFooter!=null) StatusFooter.ToolTip=collapsed?$"{Status.Text} · {EventCount.Text}":null;
+        if(save && ready) SaveView();
+        if(ready) Fit();
+    }
     void SelectTheme(object sender,SelectionChangedEventArgs e)
     {
         if(settingTheme || !ready || ThemeChoice.SelectedIndex<0) return;
@@ -224,6 +281,7 @@ partial class Dashboard
         FlowGraph.InvalidateVisual();
         UpdateFirewallPills();
         UpdateFlowPills();
+        ToolsPaneView.ApplyTheme();
         foreach(var row in rows) row.ThemeChanged();
     }
     void ShowPanels()

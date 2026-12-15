@@ -295,6 +295,11 @@ sealed class NetworkAlerts
         catch(Exception e){optionsInvalid=true;Error=e.Message;}
     }
 
+    public void SeedKnown(IEnumerable<string> previous)
+    {
+        foreach(var path in previous.Where(Usage.LooksLikeExe)) known.Add(path);
+    }
+
     static void Write<T>(string path,T data)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);

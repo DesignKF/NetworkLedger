@@ -26,6 +26,7 @@ static class Releases
     public static bool Due(DateTimeOffset now,DateTimeOffset? last,int days)=>days>0 &&
         (last==null || now<last || now>=last.Value.AddDays(days));
     public static string PackageName(Version version,bool installed)=>"NetworkLedger-"+version+(installed?"-win-x64.msi":"-portable-win-x64.zip");
+    public static string SetupPackageName(Version version)=>"NetworkLedger-"+version+"-Setup-win-x64.exe";
     public static List<ReleasePackage> Parse(string json,bool installed)
     {
         var packages=new List<ReleasePackage>();
@@ -37,14 +38,23 @@ static class Releases
             if(tag==null || !tag.StartsWith('v') || !Version.TryParse(tag[1..],out var v) || tag!="v"+v ||
                 v.Build<0 || v.Revision>=0 || v<new Version(3,0,0)) continue;
             string expected=PackageName(v,installed);
+            string? setupName=installed?SetupPackageName(v):null;
+            ReleasePackage? msiOrZip=null;
+            ReleasePackage? setupPkg=null;
             foreach(var asset in item.GetProperty("assets").EnumerateArray())
             {
-                if(asset.GetProperty("name").GetString()!=expected || !asset.TryGetProperty("digest",out var prop) ||
+                var name=asset.GetProperty("name").GetString();
+                if(name==null || (name!=expected && name!=setupName) ||
+                    !asset.TryGetProperty("digest",out var prop) ||
                     prop.GetString() is not string digest || !digest.StartsWith("sha256:") || digest.Length!=71 ||
                     !digest[7..].All(char.IsAsciiHexDigit) || !asset.GetProperty("size").TryGetInt64(out long size) ||
                     size is <=0 or >536870912) continue;
-                packages.Add(new(v,expected,digest[7..],size));break;
+                var candidate=new ReleasePackage(v,name,digest[7..],size);
+                if(name==setupName) { setupPkg=candidate; break; }
+                msiOrZip=candidate;
             }
+            if(setupPkg!=null) packages.Add(setupPkg);
+            else if(msiOrZip!=null) packages.Add(msiOrZip);
         }
         return packages.OrderByDescending(x=>x.Version).ToList();
     }

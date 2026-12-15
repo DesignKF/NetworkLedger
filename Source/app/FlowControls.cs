@@ -41,9 +41,27 @@ partial class Dashboard
             foreach(var n in networks)
                 if(IPAddress.TryParse(n.Address,out var ip) && threats.Gateway(n,profiles.Resolve(ip),DateTimeOffset.Now) is Alert a) AddAlert(a);
         };
-        try { if(File.Exists(ListFile)) threats.List=new(File.ReadLines(ListFile));ShowListStatus(); }
-        catch(Exception ex){ListStatus.Text=ex.Message;}
+        if(File.Exists(ListFile))
+        {
+            ListStatus.Text="Loading threat indicators…";
+            _=LoadThreatListAsync();
+        }
+        else ShowListStatus();
         if(File.Exists(CountryFile)) LoadCountry(false);
+    }
+    async Task LoadThreatListAsync()
+    {
+        try
+        {
+            var lines=await Task.Run(()=>File.ReadLines(ListFile).ToArray());
+            if(closed) return;
+            threats.List=new(lines);
+            ShowListStatus();
+        }
+        catch(Exception ex)
+        {
+            if(!closed) ListStatus.Text=ex.Message;
+        }
     }
     void StartDnsMonitor()
     {

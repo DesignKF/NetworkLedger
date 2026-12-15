@@ -17,27 +17,36 @@ partial class Dashboard
     readonly HealthRunner healthRunner=new();
     Firewall? firewall;
     Forms.NotifyIcon? tray;
-    EventWaitHandle? show;
+    EventWaitHandle? show,exitSignal,desktopActive;
     string? captureError,saveError,firewallError,profileWarning,budgetError;
     bool Available=>firewall!=null && firewallError==null;
     bool Recording=>capture is {Error:null};
+    bool startingCapture,limitedMode;
     Budget budget=new();
     string BudgetFile=>Path.Combine(ledger.DirectoryPath,"..","budget.json");
     string lastTrayText="";
     bool budgetDirty=true;
     DateOnly lastBudgetDay;
 
-    public void Start(EventWaitHandle show)
+    public void Start(EventWaitHandle show,EventWaitHandle? exitSignal=null,bool limitedMode=false,bool asyncStartup=false)
     {
         this.show=show;
+        this.exitSignal=exitSignal;
+        this.limitedMode=limitedMode;
         var menu=new Forms.ContextMenuStrip();
-        menu.Items.Add("Open Network Ledger",null,(_,_)=>Reveal());
-        menu.Items.Add("Pause monitoring",null,(_,_)=>ToggleCapture());
-        menu.Opening+=(_,_)=>menu.Items[1].Text=Recording?"Pause monitoring":"Resume monitoring";
-        menu.Items.Add("Quit",null,(_,_)=>Quit());
+        var openItem=menu.Items.Add("Open Network Ledger",null,(_,_)=>Reveal());
+        openItem.Font=new System.Drawing.Font(openItem.Font,System.Drawing.FontStyle.Bold);
+        menu.Items.Add("Network tools",null,(_,_)=>{Reveal();ToolsNav.IsChecked=true;});
+        menu.Items.Add("Mini speed bar",null,(_,_)=>ToggleMiniSpeedBar());
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        var pauseItem=menu.Items.Add("Pause monitoring",null,(_,_)=>ToggleCapture());
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add("Quit Network Ledger",null,(_,_)=>Quit());
+        menu.Opening+=(_,_)=>pauseItem.Text=Recording?"Pause monitoring":"Resume monitoring";
         using var resource=Application.GetResourceStream(new Uri("/NetworkLedger;component/Ledger.ico",UriKind.Relative)).Stream;
         using var icon=new System.Drawing.Icon(resource,32,32);
         tray=new Forms.NotifyIcon{Icon=(System.Drawing.Icon)icon.Clone(),Text="Network Ledger",ContextMenuStrip=menu,Visible=true};
+        tray.MouseClick+=(_,e)=>{if(e.Button==Forms.MouseButtons.Left) Reveal();};
         tray.DoubleClick+=(_,_)=>Reveal();
         tray.BalloonTipClicked+=(_,_)=>{Reveal();OpenNotifications(Bell,new RoutedEventArgs());};
         try
@@ -48,17 +57,167 @@ partial class Dashboard
         }
         catch(Exception ex){budgetError=ex.Message;}
         ApplyBudgetInputs();
-        StartCapture();
-        ReadFirewall();
         UpdateBudget();
         Refresh();
         healthRunner.Updated+=()=>{if(!closed) Dispatcher.BeginInvoke(UpdateHealthStrip);};
-        healthRunner.SetEnabled(view.HealthEnabled,view.HealthTarget);
+        SyncLatencyMonitor();
         UpdateHealthStrip();
         RestoreFloatingTools();
         timer.Tick+=(_,_)=>Tick();
         timer.Start();
-        Devices.Pulse();
+        if(limitedMode)
+        {
+            captureError="Running in standard user mode — restart as Administrator to record live traffic. Network Tools remain available.";
+            UpdateStatus();
+            _=SeedKnownHistoryAsync();
+            return;
+        }
+        if(asyncStartup)
+        {
+            startingCapture=true;
+            UpdateStatus();
+            _=StartBackgroundInitAsync();
+        }
+        else
+        {
+            StartCapture();
+            ReadFirewall();
+            Refresh();
+            Devices.Pulse();
+            _=SeedKnownHistoryAsync();
+        }
+    }
+
+    async Task SeedKnownHistoryAsync()
+    {
+        try
+        {
+            var keys=await Task.Run(()=>ledger.Read(DateOnly.MinValue,DateOnly.MaxValue).Keys.ToArray());
+            if(!closed) alerts.SeedKnown(keys);
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
+        {
+            if(!closed) { historyError=ex.Message; UpdateStatus(); }
+        }
+    }
+
+    async Task StartBackgroundInitAsync()
+    {
+        var seedTask=SeedKnownHistoryAsync();
+        var captureTask=Task.Run(()=>
+        {
+            Capture? cap=null;
+            DnsMonitor? mon=null;
+            string? err=null;
+            try
+            {
+                cap=new Capture(ledger);
+                mon=new DnsMonitor();
+            }
+            catch(Exception ex)
+            {
+                try{mon?.Dispose();}catch{}
+                try{cap?.Dispose();}catch{}
+                cap=null;mon=null;err=ex.Message;
+            }
+            return (Capture:cap,Dns:mon,Error:err);
+        });
+        var firewallTask=Task.Run(()=>
+        {
+            try
+            {
+                var fw=new Firewall();
+                return (Fw:(Firewall?)fw,Rules:fw.Read(),Disabled:fw.SomeActiveProfileDisabled(),Error:(string?)null);
+            }
+            catch(Exception ex)
+            {
+                return (Fw:(Firewall?)null,Rules:new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase),Disabled:false,Error:(string?)ex.Message);
+            }
+        });
+
+        var capResult=await captureTask;
+        if(closed)
+        {
+            capResult.Dns?.Dispose();
+            capResult.Capture?.Dispose();
+            return;
+        }
+        clock.Restart();
+        capture=capResult.Capture;
+        dnsMonitor=capResult.Dns;
+        captureError=capResult.Error;
+        startingCapture=false;
+        SetDesktopActive(Recording);
+        if(dnsMonitor!=null) ReadDns();
+        UpdateStatus();
+
+        var fwResult=await firewallTask;
+        if(!closed)
+        {
+            firewall=fwResult.Fw;
+            blocked=fwResult.Rules;
+            firewallError=fwResult.Error;
+            profileWarning=fwResult.Error==null && fwResult.Disabled?"A firewall profile is off. Block rules may not apply.":null;
+            Refresh();
+            Devices.Pulse();
+            EnsureAutoStartIfInstalled();
+        }
+        await seedTask;
+    }
+
+    void EnsureAutoStartIfInstalled()
+    {
+        if(!installed || limitedMode || !Program.IsAdministrator() || view.AutoStartProvisioned || invalidView) return;
+        view.AutoStartProvisioned=true;
+        SaveView();
+        var historyDir=ledger.DirectoryPath;
+        _=Task.Run(()=>
+        {
+            try
+            {
+                if(Startup.IsTrustedLocation() && !Startup.Present()) Startup.Change(true);
+            }
+            catch { }
+            try
+            {
+                if(ServiceManager.IsTrustedLocation() && !ServiceManager.GetState().Installed)
+                {
+                    ServiceManager.Install(historyDir);
+                    ServiceManager.Start();
+                }
+            }
+            catch { }
+        });
+    }
+
+    void SetDesktopActive(bool active)
+    {
+        if(!active)
+        {
+            try{desktopActive?.Reset();desktopActive?.Dispose();}catch{}
+            desktopActive=null;
+            return;
+        }
+        if(desktopActive!=null) { try{desktopActive.Set();}catch{} return; }
+        try
+        {
+            var sec=new System.Security.AccessControl.EventWaitHandleSecurity();
+            sec.AddAccessRule(new System.Security.AccessControl.EventWaitHandleAccessRule(
+                new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.LocalSystemSid,null),
+                System.Security.AccessControl.EventWaitHandleRights.FullControl,
+                System.Security.AccessControl.AccessControlType.Allow));
+            sec.AddAccessRule(new System.Security.AccessControl.EventWaitHandleAccessRule(
+                new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid,null),
+                System.Security.AccessControl.EventWaitHandleRights.FullControl,
+                System.Security.AccessControl.AccessControlType.Allow));
+            desktopActive=EventWaitHandleAcl.Create(true,EventResetMode.ManualReset,CollectorService.DesktopActiveEventName,out _,sec);
+            desktopActive.Set();
+        }
+        catch
+        {
+            try{desktopActive=new EventWaitHandle(true,EventResetMode.ManualReset,CollectorService.DesktopActiveEventName);}
+            catch{desktopActive=null;}
+        }
     }
 
     void ApplyBudgetInputs()
@@ -73,6 +232,18 @@ partial class Dashboard
         MeteredLimitBox.Text=metered.ToString(CultureInfo.CurrentCulture);
     }
 
+    void SyncLatencyMonitor()
+    {
+        bool active=!closed && (view.HealthEnabled || (IsVisible && WindowState!=WindowState.Minimized));
+        healthRunner.SetEnabled(active,view.HealthTarget);
+    }
+
+    void OpenLatencyToolClick(object sender,RoutedEventArgs e)
+    {
+        ToolsNav.IsChecked=true;
+        ToolsPaneView.OpenPingTab(view.HealthTarget);
+    }
+
     void UpdateHealthStrip()
     {
         bool on=view.HealthEnabled;
@@ -80,6 +251,27 @@ partial class Dashboard
         string text=on?healthRunner.Stats.Summary(view.HealthTarget):"Health monitor is off.";
         HealthStripText.Text=text;
         HealthSummaryText.Text=text;
+        if(TopLatencyText==null || TopLatencyDot==null) return;
+        if(healthRunner.Stats.Samples.Count==0)
+        {
+            TopLatencyText.Text="… ms";
+            TopLatencyDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,"Muted");
+            TopTelemetryButton.ToolTip=$"Live speed & latency to {view.HealthTarget} (waiting for first sample)\nClick to open Ping & Latency tool";
+            return;
+        }
+        if(healthRunner.Stats.LatestInternetMs is { } ms)
+        {
+            TopLatencyText.Text=$"{ms} ms";
+            if(ms<60) TopLatencyDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,"Green");
+            else if(ms<150) TopLatencyDot.Fill=Brushes.DarkOrange;
+            else TopLatencyDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,"BadInk");
+        }
+        else
+        {
+            TopLatencyText.Text="Offline";
+            TopLatencyDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,"BadInk");
+        }
+        TopTelemetryButton.ToolTip=healthRunner.Stats.Summary(view.HealthTarget)+"\nClick to open Ping & Latency tool";
     }
 
     void ScheduledMaintenance()
@@ -99,6 +291,13 @@ partial class Dashboard
 
     void Tick()
     {
+        if(exitSignal?.WaitOne(0)==true)
+        {
+            exiting=true;
+            Shutdown();
+            Application.Current.Shutdown();
+            return;
+        }
         if(show?.WaitOne(0)==true) Reveal();
         if(closed) return;
         ticks++;
@@ -116,12 +315,17 @@ partial class Dashboard
         if(ticks%30==0) Save();
         if(ticks%5==0 && (budgetDirty || DateOnly.FromDateTime(DateTime.Today)!=lastBudgetDay)) UpdateBudget();
         if(ticks%10==0) Devices.Pulse();
+        var allRate=meter.Latest?.Rate(Scope.All)??default;
         var scopeRate=meter.Latest?.Rate(Scope)??default;
         miniBar?.Update(scopeRate.Down,scopeRate.Up);
+        if(IsVisible && WindowState!=WindowState.Minimized)
+        {
+            TopDownSpeed.Text=Usage.Rate(allRate.Down);
+            TopUpSpeed.Text=Usage.Rate(allRate.Up);
+        }
         if(tray!=null)
         {
-            var rate=meter.Latest!.Rate(Scope.All);
-            string nextTray=Recording?$"Network Ledger\n↓ {Usage.Rate(rate.Down)}   ↑ {Usage.Rate(rate.Up)}":"Network Ledger · Not recording";
+            string nextTray=Recording?$"Network Ledger\n↓ {Usage.Rate(allRate.Down)}   ↑ {Usage.Rate(allRate.Up)}":"Network Ledger · Not recording";
             if(nextTray!=lastTrayText) { tray.Text=nextTray; lastTrayText=nextTray; }
         }
         if(IsVisible && WindowState!=WindowState.Minimized)
@@ -154,22 +358,31 @@ partial class Dashboard
         if(dateError!=null) parts.Add(dateError);
         Warning.Visibility=ShowIf(parts.Count!=0);
         WarningText.Text=string.Join("   •   ",parts);
-        Status.Text=Recording?"Recording":error!=null?"Stopped":"Paused";
-        Dot.Fill=Recording?Brushes.SeaGreen:Brushes.DarkOrange;
-        EventCount.Text=Recording?$"{capture!.Events:N0} events":"Not recording";
+        Status.Text=startingCapture?"Starting…":Recording?"Recording":error!=null?"Stopped":"Paused";
+        Dot.Fill=startingCapture?Brushes.SteelBlue:Recording?Brushes.SeaGreen:Brushes.DarkOrange;
+        EventCount.Text=startingCapture?"Initializing engine…":Recording?$"{capture!.Events:N0} events":"Not recording";
         PauseGlyph.Text=Recording?"\uE769":"\uE768";
         PauseButton.ToolTip=ToggleButton.Content=Recording?"Pause monitoring":"Resume monitoring";
+        StatusFooter.ToolTip=view.SidebarCollapsed?$"{Status.Text} · {EventCount.Text}":null;
         ChooseButton.IsEnabled=Available;
     }
 
     void StartCapture()
     {
-        try { clock.Restart(); capture=new Capture(ledger); captureError=null; StartDnsMonitor(); }
-        catch(Exception ex){capture=null;captureError=ex.Message;}
+        try
+        {
+            clock.Restart();
+            capture=new Capture(ledger);
+            captureError=null;
+            StartDnsMonitor();
+            SetDesktopActive(Recording);
+        }
+        catch(Exception ex){capture=null;captureError=ex.Message;SetDesktopActive(false);}
     }
     void Toggle(object sender,RoutedEventArgs e)=>ToggleCapture();
     void ToggleCapture()
     {
+        if(startingCapture) return;
         var wasRecording=Recording;
         StopCapture();
         ledger.TakeInterval();
@@ -180,6 +393,7 @@ partial class Dashboard
     }
     void StopCapture()
     {
+        SetDesktopActive(false);
         StopDnsMonitor();
         if(capture==null) return;
         try{capture.Dispose();} catch(Exception ex){captureError=ex.Message;}
@@ -324,7 +538,7 @@ partial class Dashboard
         budgetDirty=false;
         bool anyLimit=budget.LimitGiB>0 || budget.DailyLimitGiB>0 || budget.WeeklyLimitGiB>0 ||
             (budget.NetworkLimitsGiB?.Values.Any(v=>v>0)==true);
-        BudgetCard.Visibility=ShowIf(budget.LimitGiB>0 || budget.DailyLimitGiB>0 || budget.WeeklyLimitGiB>0);
+        BudgetCard.Visibility=ShowIf(!view.SidebarCollapsed && (budget.LimitGiB>0 || budget.DailyLimitGiB>0 || budget.WeeklyLimitGiB>0));
         if(!anyLimit) return;
         var today=DateOnly.FromDateTime(DateTime.Today);
         lastBudgetDay=today;
@@ -376,8 +590,16 @@ partial class Dashboard
 
     void UpdateStartup()
     {
-        try{StartAtLogin.IsChecked=Startup.Present(); StartAtLogin.IsEnabled=true;}
+        try
+        {
+            StartAtLogin.IsChecked=Startup.Present();
+            StartAtLogin.IsEnabled=Program.IsAdministrator();
+        }
         catch{StartAtLogin.IsEnabled=false;}
+        if(StartupNoteText!=null)
+            StartupNoteText.Text=Startup.IsTrustedLocation()
+                ?$"Installed in {Startup.InstalledDirectory}. Starts elevated into the system tray without UAC prompts."
+                :$"Install Network Ledger (or launch from \"{Startup.InstalledDirectory}\") to enable automatic sign-in startup.";
     }
     void ToggleStartup(object sender,RoutedEventArgs e)
     {
@@ -386,10 +608,9 @@ partial class Dashboard
         {
             if(enable)
             {
-                var trusted=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Network Ledger");
-                if(!string.Equals(Path.GetFullPath(AppContext.BaseDirectory).TrimEnd('\\'),trusted,StringComparison.OrdinalIgnoreCase))
-                {ShowError(@"Place the complete app folder in C:\Program Files\Network Ledger and launch it there to enable startup.");return;}
-                if(!Confirm("Start Network Ledger with administrator access whenever you sign in? The tray icon stays visible.","Start at sign-in")) return;
+                if(!Startup.IsTrustedLocation())
+                {ShowError($"Install Network Ledger or launch from \"{Startup.InstalledDirectory}\" to enable sign-in startup.");return;}
+                if(!Confirm("Start Network Ledger elevated in the system tray whenever you sign in (no UAC prompt)?","Start at sign-in")) return;
             }
             Try(()=>Startup.Change(enable));
         }
@@ -422,6 +643,23 @@ partial class Dashboard
         Try(()=>{if(state.Running) ServiceManager.Stop();else ServiceManager.Start();});
         UpdateServiceStatus();
     }
+    void MinimizeToTrayChanged(object sender,RoutedEventArgs e)
+    {
+        if(!ready) return;
+        view.MinimizeToTray=MinimizeToTrayCheck.IsChecked==true;
+        SaveView();
+    }
+    void OpenSetupMaintenanceClick(object sender,RoutedEventArgs e)
+    {
+        var exe=Environment.ProcessPath;
+        if(string.IsNullOrWhiteSpace(exe)) return;
+        Try(()=>
+        {
+            var psi=new ProcessStartInfo(exe,"--setup --modify"){UseShellExecute=true};
+            if(!Program.IsAdministrator()) psi.Verb="runas";
+            Process.Start(psi);
+        });
+    }
     void OpenFolder(object sender,RoutedEventArgs e)=>Try(()=>Process.Start(new ProcessStartInfo(ledger.DirectoryPath){UseShellExecute=true}));
     void Save(){flowBook.Save();bandwidth.Quotas.Save();FlushAlertLog();try{ledger.Save();saveError=null;}catch(Exception ex){saveError=ex.Message;}}
     void Try(Action act){try{act();}catch(Exception ex){ShowError(ex.Message);}}
@@ -433,7 +671,17 @@ partial class Dashboard
         catch { }
     }
     bool Confirm(string text,string title)=>DecisionDialog.Ask(this,title,text);
-    void Reveal(){Show();if(WindowState==WindowState.Minimized) WindowState=WindowState.Normal;Activate();Refresh();}
+    void Reveal()
+    {
+        Show();
+        if(WindowState==WindowState.Minimized) WindowState=WindowState.Normal;
+        Activate();
+        Topmost=true;
+        Topmost=false;
+        Focus();
+        SyncLatencyMonitor();
+        Refresh();
+    }
     void QuitClick(object sender,RoutedEventArgs e)=>Quit();
     void Quit()
     {
@@ -448,7 +696,7 @@ partial class Dashboard
     {
         if(closed) return;
         FlushTint();
-        closed=true;timer.Stop();healthRunner.Dispose();Graph.Stop();Devices.Stop();profiles.Dispose();bandwidth.Dispose();StopCapture();Save();alerts.Flush();
+        closed=true;timer.Stop();healthRunner.Dispose();Graph.Stop();Devices.Stop();ToolsPaneView.Stop();profiles.Dispose();bandwidth.Dispose();StopCapture();Save();alerts.Flush();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged-=ThemeChanged;
         ClearScanKey();lifetime.Cancel();FlowGraph.Stop();management?.Close();
         miniBar?.Close();

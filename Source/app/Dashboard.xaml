@@ -54,15 +54,20 @@
     <Grid Background="Transparent">
       <Border x:Name="Item" CornerRadius="8" Background="Transparent"/>
       <local:SelectionSurface Active="{Binding IsChecked,RelativeSource={RelativeSource TemplatedParent}}" CornerRadius="8" BorderThickness="1" Background="{DynamicResource NavSelected}" BorderBrush="{DynamicResource Accent}"/>
-      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="1">
-       <TextBlock Text="{TemplateBinding Tag}" Style="{StaticResource Glyph}" Margin="15,0,13,0" FontSize="18"/>
-       <ContentPresenter VerticalAlignment="Center"/>
+      <StackPanel x:Name="NavRow" Orientation="Horizontal" VerticalAlignment="Center" Margin="1">
+       <TextBlock x:Name="NavGlyph" Text="{TemplateBinding Tag}" Style="{StaticResource Glyph}" Margin="14,0,12,0" FontSize="18"/>
+       <ContentPresenter x:Name="NavLabel" VerticalAlignment="Center"/>
       </StackPanel>
     </Grid>
     <ControlTemplate.Triggers>
      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Item" Property="Background" Value="{DynamicResource HoverFill}"/></Trigger>
      <Trigger Property="IsChecked" Value="True">
       <Setter Property="Foreground" Value="{DynamicResource Accent}"/><Setter Property="FontWeight" Value="SemiBold"/>
+     </Trigger>
+     <Trigger Property="HorizontalContentAlignment" Value="Center">
+      <Setter TargetName="NavLabel" Property="Visibility" Value="Collapsed"/>
+      <Setter TargetName="NavRow" Property="HorizontalAlignment" Value="Center"/>
+      <Setter TargetName="NavGlyph" Property="Margin" Value="0"/>
      </Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
@@ -153,13 +158,18 @@
   </Style>
  </Window.Resources>
  <Grid>
-  <Grid.ColumnDefinitions><ColumnDefinition Width="196"/><ColumnDefinition/></Grid.ColumnDefinitions>
+  <Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarColumn" Width="204"/><ColumnDefinition/></Grid.ColumnDefinitions>
   <Border BorderThickness="0,0,1,0" BorderBrush="{DynamicResource CardEdge}">
-   <DockPanel Margin="12,0">
-    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="7,25,0,28">
-     <Image Source="Ledger.ico" Width="33" Height="33" RenderOptions.BitmapScalingMode="HighQuality"/>
-     <TextBlock FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" Text="Network Ledger" Margin="9,0,0,0"/>
-    </StackPanel>
+   <DockPanel x:Name="SidebarDock" Margin="12,0">
+    <DockPanel x:Name="SidebarHeader" DockPanel.Dock="Top" Margin="4,18,0,20">
+     <Button x:Name="SidebarToggle" DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="ToggleSidebarClick" Padding="6" VerticalAlignment="Center" ToolTip="Collapse menu (Ctrl+B)" AutomationProperties.Name="Toggle side menu">
+      <TextBlock Style="{StaticResource Glyph}" Text="&#xE700;" FontSize="16"/>
+     </Button>
+     <StackPanel x:Name="BrandPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="3,0,0,0">
+      <Image x:Name="BrandLogo" Source="Ledger.ico" Width="28" Height="28" RenderOptions.BitmapScalingMode="HighQuality"/>
+      <TextBlock x:Name="BrandTitle" FontWeight="SemiBold" FontSize="15.5" VerticalAlignment="Center" Text="Network Ledger" Margin="8,0,0,0"/>
+     </StackPanel>
+    </DockPanel>
     <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,14">
      <StackPanel x:Name="BudgetCard" Margin="10,0,10,22" Visibility="Collapsed">
       <TextBlock Text="Monthly usage" FontWeight="SemiBold"/>
@@ -167,13 +177,13 @@
       <TextBlock x:Name="BudgetText" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Muted}"/>
      </StackPanel>
      <RadioButton Style="{StaticResource Nav}" x:Name="SettingsNav" Tag="&#xE713;" Content="Settings" GroupName="Pages" Checked="Navigate"/>
-     <Border BorderBrush="{DynamicResource CardEdge}" BorderThickness="0,1,0,0" Margin="5,10,5,0" Padding="7,13,0,0">
-      <DockPanel>
+     <Border x:Name="StatusFooter" BorderBrush="{DynamicResource CardEdge}" BorderThickness="0,1,0,0" Margin="5,10,5,0" Padding="7,13,0,0">
+      <DockPanel x:Name="StatusFooterDock">
        <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="Toggle" x:Name="PauseButton" Padding="7" ToolTip="Pause monitoring">
         <TextBlock Style="{StaticResource Glyph}" x:Name="PauseGlyph" Text="&#xE769;"/>
        </Button>
        <StackPanel>
-        <StackPanel Orientation="Horizontal">
+        <StackPanel x:Name="StatusDotPanel" Orientation="Horizontal">
          <Ellipse Width="8" Height="8" Fill="#149769" x:Name="Dot" Margin="0,1,8,0"/>
          <TextBlock x:Name="Status" Text="Recording" FontWeight="SemiBold"/>
         </StackPanel>
@@ -186,6 +196,7 @@
      <RadioButton Style="{StaticResource Nav}" x:Name="HomeNav" Tag="&#xE80F;" Content="Dashboard" GroupName="Pages" Checked="Navigate"/>
      <RadioButton Style="{StaticResource Nav}" x:Name="FlowNav" Tag="&#xE774;" Content="Connections" GroupName="Pages" Checked="Navigate"/>
      <RadioButton Style="{StaticResource Nav}" x:Name="DevicesNav" Tag="&#xE701;" Content="Devices" GroupName="Pages" Checked="Navigate"/>
+     <RadioButton Style="{StaticResource Nav}" x:Name="ToolsNav" Tag="&#xEC7A;" Content="Network tools" GroupName="Pages" Checked="Navigate"/>
      <RadioButton Style="{StaticResource Nav}" x:Name="AppsNav" Tag="&#xE71D;" Content="Applications" GroupName="Pages" Checked="Navigate"/>
      <RadioButton Style="{StaticResource Nav}" x:Name="LimitsNav" Tag="&#xE9D9;" Content="Traffic rules" GroupName="Pages" Checked="Navigate"/>
      <RadioButton Style="{StaticResource Nav}" x:Name="HistoryNav" Tag="&#xE81C;" Content="History" GroupName="Pages" Checked="Navigate"/>
@@ -203,13 +214,36 @@
    <StackPanel Margin="0,0,0,12">
     <DockPanel>
      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-      <Button x:Name="LayoutButton" Click="LayoutClick" Margin="0,0,16,0" ToolTip="Choose dashboard layout or return widgets">Layout</Button>
-      <ComboBox x:Name="ThemeChoice" Width="96" SelectionChanged="SelectTheme" AutomationProperties.Name="Color theme">
+      <Button x:Name="TopTelemetryButton" Click="OpenLatencyToolClick" Margin="0,0,12,0" Cursor="Hand"
+              ToolTip="Live download/upload speed and latency (click for Ping &amp; Latency tool)"
+              AutomationProperties.Name="Live speed and latency">
+       <Button.Template><ControlTemplate TargetType="Button">
+        <Border x:Name="Pill" Background="{DynamicResource PanelFill}" BorderBrush="{DynamicResource CardEdge}"
+                BorderThickness="1" CornerRadius="8" Padding="10,5">
+         <ContentPresenter VerticalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+         <Trigger Property="IsPressed" Value="True"><Setter TargetName="Pill" Property="Background" Value="{DynamicResource NavSelected}"/></Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate></Button.Template>
+       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <TextBlock Style="{StaticResource Glyph}" Text="&#xE896;" FontSize="12" Foreground="{DynamicResource Download}" Margin="0,0,4,0"/>
+        <TextBlock x:Name="TopDownSpeed" Text="0 B/s" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="0,0,10,0"/>
+        <TextBlock Style="{StaticResource Glyph}" Text="&#xE898;" FontSize="12" Foreground="{DynamicResource Upload}" Margin="0,0,4,0"/>
+        <TextBlock x:Name="TopUpSpeed" Text="0 B/s" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="0,0,10,0"/>
+        <Border Width="1" Height="14" Background="{DynamicResource CardEdge}" Margin="0,0,10,0"/>
+        <Ellipse x:Name="TopLatencyDot" Width="7" Height="7" Fill="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+        <TextBlock x:Name="TopLatencyText" Text="… ms" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+       </StackPanel>
+      </Button>
+      <Button x:Name="LayoutButton" Click="LayoutClick" Margin="0,0,10,0" ToolTip="Choose dashboard layout or return widgets">Layout</Button>
+      <ComboBox x:Name="ThemeChoice" Width="86" SelectionChanged="SelectTheme" AutomationProperties.Name="Color theme">
        <ComboBoxItem Content="Light"/><ComboBoxItem Content="Dark"/>
       </ComboBox>
-      <CheckBox x:Name="FollowSystem" Margin="12,0,0,0" Content="Follow system" Click="FollowTheme"/>
-      <Border Background="{DynamicResource CardEdge}" Width="1" Height="23" Margin="16,0,8,0"/>
-      <Button x:Name="Bell" Style="{StaticResource Flat}" Click="OpenNotifications" Padding="0" ToolTip="Notifications (Ctrl+8)" AutomationProperties.Name="Notifications">
+      <CheckBox x:Name="FollowSystem" Margin="10,0,0,0" Content="Follow system" Click="FollowTheme"/>
+      <Border Background="{DynamicResource CardEdge}" Width="1" Height="23" Margin="12,0,6,0"/>
+      <Button x:Name="Bell" Style="{StaticResource Flat}" Click="OpenNotifications" Padding="0" ToolTip="Notifications (Ctrl+9)" AutomationProperties.Name="Notifications">
        <Grid Width="44" Height="38">
         <TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Center" FontSize="21" Text="&#xEA8F;" Foreground="{DynamicResource Ink}"/>
         <Border x:Name="BellBadge" Visibility="Collapsed" Background="{DynamicResource Accent}" MinWidth="17" Height="17" CornerRadius="9" Padding="4,0" HorizontalAlignment="Right" VerticalAlignment="Top">
@@ -218,7 +252,7 @@
        </Grid>
       </Button>
      </StackPanel>
-     <TextBlock x:Name="PageTitle" FontSize="27" FontWeight="SemiBold" VerticalAlignment="Center"/>
+     <TextBlock x:Name="PageTitle" FontSize="25" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
     </DockPanel>
     <DockPanel x:Name="Filters" Margin="0,10,0,0">
      <Button DockPanel.Dock="Right" x:Name="ExportButton" Click="Export">
@@ -478,6 +512,7 @@
    </Border>
    </Grid>
    <local:DevicesPane x:Name="Devices" Grid.Row="2" Grid.RowSpan="4" Visibility="Collapsed"/>
+   <local:ToolsPane x:Name="ToolsPaneView" Grid.Row="2" Grid.RowSpan="4" Visibility="Collapsed"/>
    <Grid Grid.Row="2" Grid.RowSpan="4" x:Name="FlowPage" Visibility="Collapsed">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <StackPanel>
@@ -861,8 +896,10 @@
          <TextBlock Text="Closing the window keeps recording in the notification area." Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/></StackPanel>
        </DockPanel>
        <Separator Margin="0,15"/>
-       <CheckBox x:Name="StartAtLogin" Content="Start when I sign in" Click="ToggleStartup"/>
-       <TextBlock Text="Requires the full app folder in C:\Program Files\Network Ledger." Foreground="{DynamicResource Muted}" Margin="31,2,0,0"/>
+       <CheckBox x:Name="StartAtLogin" Content="Start automatically at Windows sign-in (system tray)" Click="ToggleStartup"/>
+       <TextBlock x:Name="StartupNoteText" Text="Runs in the notification area with monitoring permissions." Foreground="{DynamicResource Muted}" Margin="31,2,0,0" TextWrapping="Wrap"/>
+       <CheckBox x:Name="MinimizeToTrayCheck" Content="Minimize to system tray when closing window (X)" Click="MinimizeToTrayChanged" Margin="0,12,0,0"/>
+       <TextBlock Text="When unchecked, pressing X prompts to quit instead of hiding to the tray." Foreground="{DynamicResource Muted}" Margin="31,2,0,0" TextWrapping="Wrap"/>
        <Separator Margin="0,15"/>
        <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -957,7 +994,10 @@
       </StackPanel>
      </Border>
      <DockPanel Margin="0,22,0,0">
-      <Button Content="Quit Network Ledger" Click="QuitClick" DockPanel.Dock="Right"/>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+       <Button x:Name="SetupMaintenanceButton" Content="Repair or uninstall…" Style="{StaticResource Flat}" Click="OpenSetupMaintenanceClick" Margin="0,0,10,0" Visibility="Collapsed"/>
+       <Button Content="Quit Network Ledger" Click="QuitClick"/>
+      </StackPanel>
       <TextBlock x:Name="AppVersionText" Text="Network Ledger" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
      </DockPanel>
     </StackPanel>
