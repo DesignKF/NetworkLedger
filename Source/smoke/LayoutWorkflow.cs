@@ -128,6 +128,13 @@ static class LayoutWorkflow
             w.Devices.Visibility=Visibility.Collapsed;
             w.HomeNav.IsChecked=true;
             Paint(w);
+            w.AppsNav.IsChecked=true;
+            w.Programs.SelectedIndex=0;
+            Paint(w);
+            Check(w.Inspector.IsVisible && w.Board.ActualWidth<660,"narrow applications view before returning home");
+            w.HomeNav.IsChecked=true;
+            Check(w.Cards.Children.Count==7 && w.Cards.Children[4] is GridSplitter,"standard dashboard splitters available immediately after navigation");
+            Paint(w);
             w.Height=790;
             view.CustomLayout=true;
             typeof(Dashboard).GetField("arranging",flags)!.SetValue(w,true);

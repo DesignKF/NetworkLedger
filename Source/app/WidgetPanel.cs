@@ -75,7 +75,9 @@ sealed class WidgetPanel : Panel
 partial class Dashboard
 {
     bool arranging,gridActive;
-    bool UsesGrid=>Home && (view.CustomLayout || Board.ActualWidth is >0 and <660);
+    // On navigation the board still has the old inspector-constrained width until WPF lays it out.
+    double DashboardWidth=>Inspector.Visibility==Visibility.Visible?Board.ActualWidth:Workspace.ActualWidth;
+    bool UsesGrid=>Home && (view.CustomLayout || DashboardWidth is >0 and <660);
     Border Module(int i)=>i<4?tiles[i]:i==4?ChartPanel:TablePanel;
 
     void FitChart()
