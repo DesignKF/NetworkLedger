@@ -44,6 +44,12 @@ jobs:
           & $exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      - name: Run Smoke Suite (Layout & Widgets)
+        run: |
+          $exe = "Source/smoke/bin/Release/net10.0-windows10.0.19041.0/win-x64/Ledger.Smoke.exe"
+          & $exe --layout
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: Run Smoke Suite (Devices)
         run: |
           $exe = "Source/smoke/bin/Release/net10.0-windows10.0.19041.0/win-x64/Ledger.Smoke.exe"

@@ -225,10 +225,10 @@ partial class Dashboard
         template.VisualTree=root;
         var hover=new Trigger{Property=UIElement.IsMouseOverProperty,Value=true};
         hover.Setters.Add(new Setter(UIElement.OpacityProperty,0.9,"Grip"));
-        hover.Setters.Add(new Setter(Border.BackgroundProperty,Appearance.Brush("Accent"),"Grip"));
+        hover.Setters.Add(new Setter(Border.BackgroundProperty,new DynamicResourceExtension("Accent"),"Grip"));
         var drag=new Trigger{Property=Thumb.IsDraggingProperty,Value=true};
         drag.Setters.Add(new Setter(UIElement.OpacityProperty,1.0,"Grip"));
-        drag.Setters.Add(new Setter(Border.BackgroundProperty,Appearance.Brush("Accent"),"Grip"));
+        drag.Setters.Add(new Setter(Border.BackgroundProperty,new DynamicResourceExtension("Accent"),"Grip"));
         template.Triggers.Add(hover);
         template.Triggers.Add(drag);
         return template;
@@ -239,34 +239,31 @@ partial class Dashboard
         var frame=new Border
         {
             CornerRadius=new CornerRadius(10),
-            BorderBrush=Appearance.Brush("Accent"),
             BorderThickness=new Thickness(1.2),
             Opacity=0.45,
             IsHitTestVisible=false
         };
+        frame.SetResourceReference(Border.BorderBrushProperty,"Accent");
         slot.Children.Add(frame);
 
-        var pill=new Border
+        var move=new Button
         {
-            CornerRadius=new CornerRadius(8),
-            BorderThickness=new Thickness(1),
-            Padding=new Thickness(8,3,6,3),
-            Margin=new Thickness(0,8,10,0),
+            Content="⠿  "+titles[index]+"  ▾",
+            Cursor=Cursors.SizeAll,
+            Padding=new Thickness(9,4,9,4),
+            FontSize=12,
+            FontWeight=FontWeights.SemiBold,
+            Opacity=0.92,
+            ToolTip="Drag to snap into a new position, or click for size & swap options"
+        };
+        var tools=new StackPanel
+        {
             HorizontalAlignment=HorizontalAlignment.Right,
             VerticalAlignment=VerticalAlignment.Top,
-            Cursor=Cursors.SizeAll,
-            Opacity=0.92,
-            ToolTip="Drag to snap into a new position, or click ▾ for size & swap options"
+            Margin=new Thickness(0,8,10,0)
         };
-        pill.SetResourceReference(Border.BackgroundProperty,"PanelFill");
-        pill.SetResourceReference(Border.BorderBrushProperty,"CardEdge");
-        var pillRow=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-        var gripIcon=new TextBlock{Text="⠿  "+titles[index],FontSize=12,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center};
-        var menuBtn=new Button{Content="▾",Style=(Style)FindResource("Flat"),Padding=new Thickness(5,1,5,1),Margin=new Thickness(4,0,0,0),FontSize=12,ToolTip="Resize or swap module"};
-        pillRow.Children.Add(gripIcon);
-        pillRow.Children.Add(menuBtn);
-        pill.Child=pillRow;
-        slot.Children.Add(pill);
+        tools.Children.Add(move);
+        slot.Children.Add(tools);
 
         var right=new Thumb{Width=10,HorizontalAlignment=HorizontalAlignment.Right,Cursor=Cursors.SizeWE,ToolTip="Drag to snap width",Template=SubtleGripTemplate(vertical:true)};
         var bottom=new Thumb{Height=10,VerticalAlignment=VerticalAlignment.Bottom,Cursor=Cursors.SizeNS,ToolTip="Drag to resize height",Template=SubtleGripTemplate(vertical:false)};
@@ -311,27 +308,18 @@ partial class Dashboard
         };
         corner.DragCompleted+=(_,_)=>{frame.Opacity=0.45;ClearSnapPreview();SaveView();};
 
-        menuBtn.Click+=(_,_)=>WidgetMenu(menuBtn,index);
+        move.Click+=(_,_)=>WidgetMenu(move,index);
 
         Point origin=default;
-        bool armed=false;
-        pill.PreviewMouseLeftButtonDown+=(_,e)=>
+        move.PreviewMouseLeftButtonDown+=(_,e)=>origin=e.GetPosition(slot);
+        move.PreviewMouseMove+=(_,e)=>
         {
-            if(e.Source is Button) return;
-            origin=e.GetPosition(slot);
-            armed=true;
-            pill.CaptureMouse();
-        };
-        pill.PreviewMouseLeftButtonUp+=(_,_)=>{armed=false;if(pill.IsMouseCaptured) pill.ReleaseMouseCapture();};
-        pill.PreviewMouseMove+=(_,e)=>
-        {
-            if(!armed || e.LeftButton!=MouseButtonState.Pressed ||
+            if(!move.IsMouseCaptured || e.LeftButton!=MouseButtonState.Pressed ||
                 (e.GetPosition(slot)-origin).Length<Math.Max(SystemParameters.MinimumHorizontalDragDistance,SystemParameters.MinimumVerticalDragDistance)) return;
-            armed=false;
-            if(pill.IsMouseCaptured) pill.ReleaseMouseCapture();
+            move.ReleaseMouseCapture();
             dragging=slot;
             frame.Opacity=0.9;
-            try{DragDrop.DoDragDrop(pill,new DataObject(WidgetDrag,titles[index]),DragDropEffects.Move);}
+            try{DragDrop.DoDragDrop(move,new DataObject(WidgetDrag,titles[index]),DragDropEffects.Move);}
             finally
             {
                 dragging=null;
