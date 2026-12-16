@@ -12,6 +12,7 @@ partial class Dashboard
     DateTimeOffset retry;
     ReleasePackage? nextRelease,previousRelease;
     CancellationTokenSource? updateCts;
+    DownloadPauseControl? updatePause;
 
     void InitializeUpdates()
     {
@@ -48,6 +49,9 @@ partial class Dashboard
         UpdateProgressPanel.Visibility=ShowIf(active);
         CancelUpdateButton.Visibility=ShowIf(active && cancellable);
         CancelUpdateButton.IsEnabled=active && cancellable;
+        PauseUpdateButton.Visibility=Visibility.Collapsed;
+        PauseUpdateButton.IsEnabled=false;
+        PauseUpdateButton.Content="Pause";
         if(active)
         {
             UpdateProgress.IsIndeterminate=true;
@@ -56,9 +60,32 @@ partial class Dashboard
             UpdatePercentText.Text="";
         }
     }
+    void PauseUpdateClick(object sender,RoutedEventArgs e)
+    {
+        var pause=updatePause;
+        if(pause==null || updateCts==null || updateCts.IsCancellationRequested) return;
+        if(!pause.IsPaused)
+        {
+            pause.Pause();
+            PauseUpdateButton.Content="Resume";
+            PauseUpdateButton.IsEnabled=true;
+            UpdateStageText.Text="Pausing download…";
+            UpdateStatusText.Text="Paused · Step 1 of 3 · Preserving partial download…";
+        }
+        else
+        {
+            pause.Resume();
+            PauseUpdateButton.Content="Pause";
+            PauseUpdateButton.IsEnabled=true;
+            UpdateStageText.Text="Resuming download…";
+            UpdateStatusText.Text="Downloading · Step 1 of 3 · Validating asset before resuming…";
+        }
+    }
     void CancelUpdateClick(object sender,RoutedEventArgs e)
     {
         CancelUpdateButton.IsEnabled=false;
+        PauseUpdateButton.Visibility=Visibility.Collapsed;
+        PauseUpdateButton.IsEnabled=false;
         UpdateStageText.Text="Canceling…";
         try { updateCts?.Cancel(); }
         catch { }
@@ -80,33 +107,74 @@ partial class Dashboard
                 UpdateProgress.IsIndeterminate=true;
                 UpdateStageText.Text="Checking GitHub releases…";
                 UpdatePercentText.Text="";
+                PauseUpdateButton.Visibility=Visibility.Collapsed;
+                PauseUpdateButton.IsEnabled=false;
                 break;
             case UpdateStage.Downloading:
                 UpdateProgress.IsIndeterminate=false;
                 UpdateProgress.Value=report.Percent;
                 UpdatePercentText.Text=$"{report.Percent:0}%";
+                PauseUpdateButton.Visibility=Visibility.Visible;
+                PauseUpdateButton.IsEnabled=true;
+                PauseUpdateButton.Content="Pause";
+                CancelUpdateButton.Visibility=Visibility.Visible;
+                CancelUpdateButton.IsEnabled=true;
                 string rateText=report.BytesPerSecond>=1024?$"  ·  {Usage.Rate((long)report.BytesPerSecond)}":"";
                 string eta=FormatEta(Math.Max(0,report.Total-report.Completed),report.BytesPerSecond);
+                string modeLabel=report.Segmented?(report.Resumed?"parallel, resumed":"parallel"):(report.Resumed?"single-stream, resumed":"single-stream");
                 UpdateStageText.Text=report.Completed==0
                     ?$"Connecting to GitHub for {package.Version} ({Usage.Size(report.Total)})…"
-                    :$"Downloading {package.Version}  ·  {Usage.Size(report.Completed)} of {Usage.Size(report.Total)}{rateText}{eta}";
-                UpdateStatusText.Text=$"Step 1 of 3 · Downloading {package.Name}…";
+                    :$"Downloading {package.Version} ({modeLabel})  ·  {Usage.Size(report.Completed)} of {Usage.Size(report.Total)}{rateText}{eta}";
+                UpdateStatusText.Text=$"Downloading · Step 1 of 3 · {package.Name}";
+                break;
+            case UpdateStage.Paused:
+                UpdateProgress.IsIndeterminate=false;
+                UpdateProgress.Value=report.Percent;
+                UpdatePercentText.Text=$"{report.Percent:0}%";
+                PauseUpdateButton.Visibility=Visibility.Visible;
+                PauseUpdateButton.IsEnabled=true;
+                PauseUpdateButton.Content="Resume";
+                CancelUpdateButton.Visibility=Visibility.Visible;
+                CancelUpdateButton.IsEnabled=true;
+                UpdateStageText.Text=string.IsNullOrWhiteSpace(report.Detail)
+                    ?$"Paused {package.Version}  ·  {Usage.Size(report.Completed)} of {Usage.Size(report.Total)} saved"
+                    :$"Paused {package.Version}  ·  {report.Detail}";
+                UpdateStatusText.Text=string.IsNullOrWhiteSpace(report.Detail)
+                    ?$"Paused · Step 1 of 3 · Click Resume to continue {package.Name} or Cancel to discard partial files."
+                    :$"Paused · Step 1 of 3 · {report.Detail}";
                 break;
             case UpdateStage.Verifying:
                 UpdateProgress.IsIndeterminate=false;
                 UpdateProgress.Value=100;
                 UpdatePercentText.Text="100%";
+                PauseUpdateButton.Visibility=Visibility.Collapsed;
+                PauseUpdateButton.IsEnabled=false;
+                CancelUpdateButton.Visibility=Visibility.Visible;
+                CancelUpdateButton.IsEnabled=true;
                 UpdateStageText.Text="Verifying SHA-256 checksum…";
-                UpdateStatusText.Text=$"Step 2 of 3 · Verifying {package.Name}…";
+                UpdateStatusText.Text=$"Verifying · Step 2 of 3 · Checking SHA-256 for {package.Name}…";
                 break;
             case UpdateStage.Installing:
-                UpdateProgress.IsIndeterminate=report.Total<=0;
-                UpdateProgress.Value=report.Percent;
-                UpdatePercentText.Text=report.Total>0?$"{report.Percent:0}%":"";
-                UpdateStageText.Text=report.Total>0
-                    ?$"Installing {package.Version}  ·  {report.Completed:N0} of {report.Total:N0} files"
-                    :$"Starting Windows Installer for {package.Version}…";
-                UpdateStatusText.Text=$"Step 3 of 3 · Installing {package.Version}…";
+                PauseUpdateButton.Visibility=Visibility.Collapsed;
+                PauseUpdateButton.IsEnabled=false;
+                if(report.Total>0)
+                {
+                    UpdateProgress.IsIndeterminate=false;
+                    UpdateProgress.Value=report.Percent;
+                    UpdatePercentText.Text=$"{report.Percent:0}%";
+                    UpdateStageText.Text=$"Installing {package.Version}  ·  {report.Completed:N0} of {report.Total:N0} files";
+                    UpdateStatusText.Text=$"Installing · Step 3 of 3 · Extracting {package.Version}…";
+                }
+                else
+                {
+                    CancelUpdateButton.Visibility=Visibility.Collapsed;
+                    CancelUpdateButton.IsEnabled=false;
+                    UpdateProgress.IsIndeterminate=false;
+                    UpdateProgress.Value=100;
+                    UpdatePercentText.Text="100%";
+                    UpdateStageText.Text=$"Starting Windows Installer for {package.Version}… Pause and cancel are unavailable once Windows Installer starts.";
+                    UpdateStatusText.Text=$"Installing · Step 3 of 3 · Windows Installer starting for {package.Version} (pause and cancel are unavailable).";
+                }
                 break;
         }
     }
@@ -123,6 +191,28 @@ partial class Dashboard
         }
         catch { }
     }
+    bool ApplyCheckResult(ReleaseCheckResult result,DateTime checkedLocalTime,bool automatic=false)
+    {
+        if(result.State==ReleaseCheckState.Failed)
+        {
+            retry=DateTimeOffset.UtcNow.AddHours(12);
+            if(!closed) UpdateStatusText.Text=Releases.FormatCheckStatus(result,installed);
+            return false;
+        }
+        nextRelease=result.NextRelease;
+        previousRelease=result.PreviousRelease;
+        view.LastCheck=DateTimeOffset.UtcNow;retry=default;SaveView();
+        UpdateButton.Visibility=ShowIf(nextRelease!=null);
+        UpdateButton.Content=nextRelease!=null?"Update to "+nextRelease.Version:"Update";
+        RollbackButton.Content=previousRelease==null?"Revert to previous version":"Revert to "+previousRelease.Version;
+        UpdateStatusText.Text=Releases.FormatCheckStatus(result,installed,checkedLocalTime);
+        if(automatic && nextRelease!=null)
+        {
+            var notice=new Alert(DateTimeOffset.Now,AlertKind.Update,"Network Ledger update","Version "+nextRelease.Version+" is available in Settings.");
+            RecordNotice(notice);Notify(notice,"");
+        }
+        return true;
+    }
     async Task<bool> CheckReleases(bool automatic=false)
     {
         if(checking || closed) return false;
@@ -131,27 +221,14 @@ partial class Dashboard
         UpdateStageText.Text="Connecting to GitHub…";
         try
         {
-            var list=await Releases.Check(installed,lifetime.Token);
+            var result=await Releases.CheckDetailed(installed,lifetime.Token);
             if(closed) return false;
-            nextRelease=list.FirstOrDefault(x=>x.Version>Releases.Current);
-            previousRelease=list.FirstOrDefault(x=>x.Version<Releases.Current);
-            view.LastCheck=DateTimeOffset.UtcNow;retry=default;SaveView();
-            UpdateButton.Visibility=ShowIf(nextRelease!=null);
-            UpdateButton.Content="Update to "+nextRelease?.Version;
-            RollbackButton.Content=previousRelease==null?"Revert to previous version":"Revert to "+previousRelease.Version;
-            UpdateStatusText.Text=(nextRelease==null?"You’re up to date.":"Version "+nextRelease.Version+" is available.")+
-                " Last checked "+DateTime.Now.ToString("g")+".";
-            if(automatic && nextRelease!=null)
-            {
-                var notice=new Alert(DateTimeOffset.Now,AlertKind.Update,"Network Ledger update","Version "+nextRelease.Version+" is available in Settings.");
-                RecordNotice(notice);Notify(notice,"");
-            }
-            return true;
+            return ApplyCheckResult(result,DateTime.Now,automatic);
         }
         catch(Exception ex)
         {
             retry=DateTimeOffset.UtcNow.AddHours(12);
-            if(!closed) UpdateStatusText.Text="Update check failed. "+ex.Message;
+            if(!closed) UpdateStatusText.Text="Update check failed: "+ex.Message;
             return false;
         }
         finally{BusyUpdate(false);}
@@ -175,14 +252,14 @@ partial class Dashboard
         string title=(reverting?"Revert to ":"Update to ")+package.Version;
         bool isSetupExe=package.Name.EndsWith(".exe",StringComparison.OrdinalIgnoreCase);
         string mode=installed?(isSetupExe
-            ?"After download and SHA-256 verification, Network Ledger will close and run Network Ledger Setup with live progress."
-            :"After download and SHA-256 verification, Network Ledger will close and open Windows Installer with a live installation progress window."):
+            ?"After download and mandatory SHA-256 verification, Network Ledger will close and run Network Ledger Setup with live progress. Once Windows Installer starts, Pause and Cancel are no longer available."
+            :"After download and mandatory SHA-256 verification, Network Ledger will close and open Windows Installer with a live installation progress window. Once Windows Installer starts, Pause and Cancel are no longer available."):
             "Choose a new destination for this portable copy. Your current copy will remain available.";
         if(!Confirm($"Download {package.Name} ({Usage.Size(package.Bytes)}) from DesignKF/NetworkLedger on GitHub?\n\n{mode}\n\nYour data stays on this PC. "+
             (reverting?"Older versions may lack recent fixes or settings. ":"")+"This release may be unsigned. Check the release notes for signing status.",title)) return;
         string folder;
         string updatesRoot=Path.GetFullPath(Path.Combine(ledger.DirectoryPath,"..","Updates"));
-        if(installed) folder=Path.Combine(updatesRoot,$"{package.Version}-{Guid.NewGuid().ToString("N")[..8]}");
+        if(installed) folder=Path.Combine(updatesRoot,"v"+package.Version);
         else
         {
             var dialog=new OpenFolderDialog{Title="Choose a folder for Network Ledger "+package.Version};
@@ -191,22 +268,25 @@ partial class Dashboard
         }
         BusyUpdate(true,cancellable:true);
         using var cancel=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        cancel.CancelAfter(TimeSpan.FromMinutes(30));
+        using var pause=new DownloadPauseControl();
         updateCts=cancel;
+        updatePause=pause;
         var progress=new Progress<UpdateProgressReport>(r=>RenderUpdateProgress(package,r));
         string? partFile=null;
         try
         {
-            if(Directory.Exists(folder) || File.Exists(folder)) throw new IOException("Destination already exists. Choose another folder.");
+            if(!installed && (Directory.Exists(folder) || File.Exists(folder)))
+                throw new IOException("Destination already exists. Choose another folder.");
             Directory.CreateDirectory(folder);
             if(installed) CleanupOldInstallers(updatesRoot,folder);
             string file=Path.Combine(folder,package.Name);
             partFile=file+".part";
+            if(installed && File.Exists(file))
+                try { File.Delete(file); } catch { }
             RenderUpdateProgress(package,new(UpdateStage.Downloading,0,package.Bytes,0));
-            await using(var output=new FileStream(partFile,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,1048576,
-                FileOptions.Asynchronous|(installed?FileOptions.None:FileOptions.DeleteOnClose)))
+            await using(var output=new FileStream(partFile,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None,1048576,FileOptions.Asynchronous))
             {
-                await Releases.Download(package,output,cancel.Token,progress);
+                await Releases.Download(package,output,cancel.Token,progress,pause,Releases.StateFilePath(partFile));
                 if(!installed)
                 {
                     await Task.Run(()=>Releases.ExtractPortable(output,folder,progress,cancel.Token),cancel.Token);
@@ -215,14 +295,10 @@ partial class Dashboard
             if(closed) return;
             if(installed)
             {
-                File.Move(partFile,file);
+                File.Move(partFile,file,overwrite:true);
+                Releases.CleanupPartial(partFile,null);
                 partFile=null;
-                CancelUpdateButton.Visibility=Visibility.Collapsed;
-                UpdateProgress.IsIndeterminate=false;
-                UpdateProgress.Value=100;
-                UpdatePercentText.Text="100%";
-                UpdateStatusText.Text=$"Step 3 of 3 · Starting setup for {package.Version}…";
-                UpdateStageText.Text="Closing Network Ledger and launching installer…";
+                RenderUpdateProgress(package,new(UpdateStage.Installing,0,0,0));
                 await Task.Delay(250);
                 // Release capture and traffic pipes before setup replaces installed binaries.
                 StopCapture();
@@ -247,6 +323,10 @@ partial class Dashboard
             }
             else
             {
+                Releases.CleanupPartial(partFile,null);
+                partFile=null;
+                PauseUpdateButton.Visibility=Visibility.Collapsed;
+                CancelUpdateButton.Visibility=Visibility.Collapsed;
                 UpdateProgress.IsIndeterminate=false;
                 UpdateProgress.Value=100;
                 UpdatePercentText.Text="100%";
@@ -257,23 +337,25 @@ partial class Dashboard
         }
         catch(OperationCanceledException) when(!closed)
         {
-            CleanupPartial(partFile,installed?folder:null);
-            UpdateStatusText.Text="Update canceled.";
+            Releases.CleanupPartial(partFile,installed?folder:null);
+            UpdateStatusText.Text="Update canceled. Partial download files were removed.";
+        }
+        catch(InvalidDataException ex)
+        {
+            Releases.CleanupPartial(partFile,installed?folder:null);
+            if(!closed) UpdateStatusText.Text="Verification failed: "+ex.Message;
         }
         catch(Exception ex)
         {
-            CleanupPartial(partFile,installed?folder:null);
-            if(!closed) UpdateStatusText.Text="Version switch failed. "+ex.Message;
+            bool keepResumable=installed && partFile!=null && File.Exists(partFile) && File.Exists(Releases.StateFilePath(partFile));
+            if(!keepResumable) Releases.CleanupPartial(partFile,installed?folder:null);
+            if(!closed) UpdateStatusText.Text="Version switch failed: "+ex.Message+(keepResumable?" Partial progress was preserved; click Update to resume.":"");
         }
         finally
         {
+            updatePause=null;
             updateCts=null;
             if(!closed) BusyUpdate(false);
         }
-    }
-    static void CleanupPartial(string? partFile,string? folder)
-    {
-        try { if(partFile!=null && File.Exists(partFile)) File.Delete(partFile); } catch { }
-        try { if(folder!=null && Directory.Exists(folder) && Directory.GetFiles(folder).Length==0) Directory.Delete(folder,true); } catch { }
     }
 }
