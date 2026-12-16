@@ -179,7 +179,7 @@
           </StackPanel>
           <WrapPanel>
            <Button Content="Save schedule" Click="SaveLocalScheduleClick"/>
-           <Button Content="Clear" Style="{StaticResource Flat}" Click="ClearLocalScheduleClick" Margin="6,0,0,0"/>
+           <Button Content="Clear" Style="{DynamicResource Flat}" Click="ClearLocalScheduleClick" Margin="6,0,0,0"/>
           </WrapPanel>
          </StackPanel>
         </StackPanel>

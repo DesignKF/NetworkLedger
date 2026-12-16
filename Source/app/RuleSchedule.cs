@@ -40,7 +40,7 @@ sealed record RuleSchedule(
     public static RuleSchedule Weekends=>new([],0b1100000,false,null,null);
     public static RuleSchedule ForDuration(DateTimeOffset now,TimeSpan duration)=>new([],127,false,now,now+duration);
 
-    public bool HasWindowRestriction=>Windows.Length>0 && Windows.Any(w=>!w.AllDay);
+    public bool HasWindowRestriction=>Windows is {Length:>0} && Windows.Any(w=>!w.AllDay);
     public bool IsAlways=>!HasWindowRestriction && DaysMask==127 && !OutsideHours && !ValidFrom.HasValue && !ValidUntil.HasValue;
 
     public bool Valid=>Windows!=null && Windows.Length<=16 && Windows.All(w=>w.Valid) &&
@@ -59,7 +59,7 @@ sealed record RuleSchedule(
     {
         if(ValidFrom.HasValue && whenOffset<ValidFrom.Value) return false;
         if(ValidUntil.HasValue && whenOffset>=ValidUntil.Value) return false;
-        bool inWindow=Windows.Length==0
+        bool inWindow=Windows is not {Length:>0}
             ? (DaysMask & DayBit(localWhen.DayOfWeek))!=0
             : Windows.Any(w=>w.Matches(localWhen,DaysMask));
         return OutsideHours?!inWindow:inWindow;
@@ -97,7 +97,7 @@ sealed record RuleSchedule(
         OutsideHours==other.OutsideHours &&
         ValidFrom==other.ValidFrom &&
         ValidUntil==other.ValidUntil &&
-        Windows.SequenceEqual(other.Windows);
+        (Windows??[]).SequenceEqual(other.Windows??[]);
 
     public override int GetHashCode()
     {
@@ -106,7 +106,7 @@ sealed record RuleSchedule(
         hc.Add(OutsideHours);
         hc.Add(ValidFrom);
         hc.Add(ValidUntil);
-        foreach(var w in Windows) hc.Add(w);
+        if(Windows!=null) foreach(var w in Windows) hc.Add(w);
         return hc.ToHashCode();
     }
 }

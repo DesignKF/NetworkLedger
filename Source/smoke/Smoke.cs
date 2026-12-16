@@ -196,11 +196,24 @@ static class Smoke
             Render("dashboard");
             var layout=Field<ViewPreferences>("view");
             w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            w.UpdateLayout();
+            var editSlot=(Grid)w.WidgetGrid.Children[0];
+            var moveBtn=(Button)((StackPanel)editSlot.Children[2]).Children[0];
+            moveBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var editMenu=moveBtn.ContextMenu??throw new Exception("Widget edit menu missing");
+            editMenu.IsOpen=false;
+            editMenu.Items.OfType<MenuItem>().Single(m=>m.Header.ToString()=="Swap with Live traffic").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            w.UpdateLayout();
+            if(layout.WidgetOrder[0]!=4) throw new Exception("Widget edit swap did not update order");
+            w.WidgetGrid.ResizeRow(4,260);
+            w.UpdateLayout();
             w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(!layout.CustomLayout) throw new Exception("Edit dashboard did not enable widget layout");
+            layout.WidgetOrder=[0,1,2,3,4,5];
             layout.WidgetSpans[4]=layout.WidgetSpans[5]=2;
             layout.WidgetHeights=[94,94,94,94,210,210];
             typeof(Dashboard).GetMethod("ArrangeBoard",flags)!.Invoke(w,null);
+            Console.WriteLine("PASS: widget edit mode subtle pill, menu swap and row resize");
             foreach(bool collapsed in new[]{true,false})
             {
                 w.ApplySidebarState(collapsed,save:false);
@@ -537,7 +550,11 @@ static class Smoke
             var detailedProfiles=NetworkProfiles.ReadDetailed();
             Console.WriteLine($"Windows detailed network profiles: {detailedProfiles.Count}");
             typeof(Dashboard).GetMethod("ShowCap",flags,[typeof(string)])!.Invoke(w,[files[2]]);
-            if(w.CapRateUnit.Items.Count!=3 || w.CapQuotaPeriod.Items.Count!=3) throw new Exception("Traffic rule units/periods missing");
+            if(w.CapRateUnit.Items.Count!=3 || w.CapQuotaPeriod.Items.Count!=3 || w.CapSchedulePreset.Items.Count<6)
+                throw new Exception("Traffic rule units/periods/schedule presets missing");
+            w.CapSchedulePreset.SelectedIndex=3;
+            if(w.CapOutsideHours.IsChecked!=true) throw new Exception("Schedule preset did not populate outside-hours flag");
+            w.CapSchedulePreset.SelectedIndex=1;
             w.CapRateUnit.SelectedIndex=1;
             w.CapRateUnit.SelectedIndex=2;
             w.CapRateUnit.SelectedIndex=0;
@@ -553,12 +570,24 @@ static class Smoke
                 w.UpdateLayout();
                 if(w.CapList.Items.Count!=2 || w.NoCaps.IsVisible) throw new Exception("Traffic rules list did not render saved rules");
                 if(w.RuleApps.Items.Count<1) throw new Exception("Missing inactive application with transfer rules");
-                w.RuleApps.SelectedIndex=0;
-                if(!w.Inspector.IsVisible) throw new Exception("Missing rule inspector");
+                w.RuleApps.SelectedItem=w.RuleApps.Items.Cast<object>().Single(i=>(string)i.GetType().GetProperty("Key")!.GetValue(i)! == ruleApp);
+                if(!w.Inspector.IsVisible || w.AccessSchedulePreset.Items.Count<6) throw new Exception("Missing rule inspector or access schedule presets");
+                w.InspectAddCap.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(!w.InspectCapForm.IsVisible) throw new Exception("Inline sidebar limit editor did not open");
+                w.QuickDownBox.Text="256";w.QuickUpBox.Text="64";w.QuickCapSchedule.SelectedIndex=1;
+                typeof(Dashboard).GetMethod("SaveQuickCapClick",flags)!.Invoke(w,[w.InspectAddCap,new RoutedEventArgs()]);
+                if(w.InspectCapForm.IsVisible || !bw.Limits.Any(c=>c.Download==256 && c.Upload==64 && c.Schedule!=null))
+                    throw new Exception("Inline sidebar limit save failed");
+                foreach(int themeIdx in new[]{0,1})
+                {
+                    w.ThemeChoice.SelectedIndex=themeIdx;
+                    w.UpdateLayout();
+                }
+                w.FollowSystem.IsChecked=true;w.FollowSystem.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
                 Render("limits-populated");
-                bw.Remove(ruleApp+"#smk1");
-                bw.Remove(Cap.Computer);
+                foreach(var c in bw.Limits.ToArray()) bw.Remove(c.RuleKey);
                 typeof(Dashboard).GetMethod("Refresh",flags)!.Invoke(w,null);
+                Console.WriteLine("PASS: inline sidebar speed limits, schedule presets and theme switching on Limits");
             }
             w.HistoryNav.IsChecked=true;
             w.ChartRange.SelectedIndex=2;
