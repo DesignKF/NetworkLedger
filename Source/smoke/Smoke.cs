@@ -649,15 +649,40 @@ static class Smoke
                 setupWin.PrimaryBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }
             finally { setupWin.Close(); }
-            var samplePkg=new ReleasePackage(new Version(3,6,0),"NetworkLedger-3.6.0-Setup-win-x64.exe",new string('a',64),66_000_000);
+            var samplePkg=new ReleasePackage(new Version(3,9,0),"NetworkLedger-3.9.0-Setup-win-x64.exe",new string('a',64),66_000_000);
+            var applyCheck=typeof(Dashboard).GetMethod("ApplyCheckResult",flags)!;
+            applyCheck.Invoke(w,[new ReleaseCheckResult(ReleaseCheckState.TaggedWithoutInstaller,[],null,null,new Version(3,9,1)),DateTime.Now,false]);
+            if(!w.UpdateStatusText.Text.Contains("Tagged, no Windows installer",StringComparison.OrdinalIgnoreCase) || w.UpdateButton.Visibility==Visibility.Visible)
+                throw new Exception("Tagged-without-installer status UI mismatch");
+            applyCheck.Invoke(w,[new ReleaseCheckResult(ReleaseCheckState.Failed,[],null,null,null,"Network error reaching GitHub releases."),DateTime.Now,false]);
+            if(!w.UpdateStatusText.Text.Contains("Update check failed",StringComparison.OrdinalIgnoreCase))
+                throw new Exception("Update check failure status UI mismatch");
+            applyCheck.Invoke(w,[new ReleaseCheckResult(ReleaseCheckState.DownloadReady,[samplePkg],samplePkg,null),DateTime.Now,false]);
+            if(!w.UpdateStatusText.Text.Contains("Download ready",StringComparison.OrdinalIgnoreCase) || w.UpdateButton.Visibility!=Visibility.Visible)
+                throw new Exception("Download ready status UI mismatch");
             typeof(Dashboard).GetMethod("BusyUpdate",flags)!.Invoke(w,[true,true]);
-            typeof(Dashboard).GetMethod("RenderUpdateProgress",flags)!.Invoke(w,[samplePkg,new UpdateProgressReport(UpdateStage.Downloading,33_000_000,66_000_000,2_500_000)]);
+            typeof(Dashboard).GetMethod("RenderUpdateProgress",flags)!.Invoke(w,[samplePkg,new UpdateProgressReport(UpdateStage.Downloading,33_000_000,66_000_000,2_500_000,Segmented:true)]);
             w.UpdateLayout();
-            if(w.UpdateProgress.IsIndeterminate || Math.Abs(w.UpdateProgress.Value-50)>0.5 || w.UpdatePercentText.Text!="50%" || w.CancelUpdateButton.Visibility!=Visibility.Visible)
+            if(w.UpdateProgress.IsIndeterminate || Math.Abs(w.UpdateProgress.Value-50)>0.5 || w.UpdatePercentText.Text!="50%" ||
+               w.CancelUpdateButton.Visibility!=Visibility.Visible || w.PauseUpdateButton.Visibility!=Visibility.Visible || !Equals(w.PauseUpdateButton.Content,"Pause"))
                 throw new Exception("Update download progress UI mismatch");
+            typeof(Dashboard).GetMethod("RenderUpdateProgress",flags)!.Invoke(w,[samplePkg,new UpdateProgressReport(UpdateStage.Paused,33_000_000,66_000_000,0,Segmented:true)]);
+            w.UpdateLayout();
+            if(w.PauseUpdateButton.Visibility!=Visibility.Visible || !Equals(w.PauseUpdateButton.Content,"Resume") ||
+               w.CancelUpdateButton.Visibility!=Visibility.Visible || !w.UpdateStatusText.Text.Contains("Paused",StringComparison.OrdinalIgnoreCase))
+                throw new Exception("Update paused UI mismatch");
+            typeof(Dashboard).GetMethod("RenderUpdateProgress",flags)!.Invoke(w,[samplePkg,new UpdateProgressReport(UpdateStage.Verifying,66_000_000,66_000_000,0,Segmented:true)]);
+            w.UpdateLayout();
+            if(w.PauseUpdateButton.Visibility==Visibility.Visible || !w.UpdateStatusText.Text.Contains("Verifying",StringComparison.OrdinalIgnoreCase))
+                throw new Exception("Update verifying UI mismatch");
             typeof(Dashboard).GetMethod("RenderUpdateProgress",flags)!.Invoke(w,[samplePkg,new UpdateProgressReport(UpdateStage.Installing,40,100,0)]);
-            if(w.UpdateProgress.IsIndeterminate || Math.Abs(w.UpdateProgress.Value-40)>0.5 || w.UpdatePercentText.Text!="40%")
-                throw new Exception("Update install progress UI mismatch");
+            if(w.UpdateProgress.IsIndeterminate || Math.Abs(w.UpdateProgress.Value-40)>0.5 || w.UpdatePercentText.Text!="40%" || w.PauseUpdateButton.Visibility==Visibility.Visible)
+                throw new Exception("Update portable install progress UI mismatch");
+            typeof(Dashboard).GetMethod("RenderUpdateProgress",flags)!.Invoke(w,[samplePkg,new UpdateProgressReport(UpdateStage.Installing,0,0,0)]);
+            w.UpdateLayout();
+            if(w.PauseUpdateButton.Visibility==Visibility.Visible || w.CancelUpdateButton.Visibility==Visibility.Visible ||
+               !w.UpdateStatusText.Text.Contains("Installing",StringComparison.OrdinalIgnoreCase))
+                throw new Exception("Windows Installer handoff must hide Pause and Cancel");
             typeof(Dashboard).GetMethod("BusyUpdate",flags)!.Invoke(w,[false,false]);
             w.BackdropChoice.SelectedIndex=1;
             if(DwmGetWindowAttribute(hwnd,38,out var material,4)==0 && backdrop==2 && material!=4) throw new Exception("Mica Alt did not apply");
