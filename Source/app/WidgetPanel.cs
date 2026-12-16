@@ -44,6 +44,7 @@ sealed class WidgetPanel : Panel
         double gaps=Gap*Math.Max(0,rows.Count-1);
         double viewport=double.IsFinite(available.Height)?Math.Max(available.Height,MinHeight):MinHeight;
         double scale=content>0?Math.Max(1,(viewport-gaps)/content):1;
+        LastScale=scale;
         double y=0;
         foreach(var row in rows)
         {
@@ -61,18 +62,24 @@ sealed class WidgetPanel : Panel
         }
         return new Size(available.Width,Math.Max(0,y-Gap));
     }
+    public double LastScale {get;private set;}=1;
     protected override Size ArrangeOverride(Size final)
     {
         foreach(var (cell,area) in layout)cell.Arrange(area);
         return final;
     }
-    public void ResizeRow(int id,double height)
+    public void ResizeRow(int id,double visualHeight)
     {
+        double target=visualHeight/Math.Max(1,LastScale);
+        // Magnetic snap to sibling row heights (within 10px) or 8px increments
+        double? sibling=Heights.Where((_,i)=>i!=id).Select(h=>(double?)h)
+            .FirstOrDefault(h=>Math.Abs(h!.Value-target)<=10);
+        target=sibling??Math.Round(target/8.0)*8.0;
         var current=layout.First(pair=>(int)pair.Cell.Tag==id);
-        foreach(var (cell,area) in layout.Where(pair=>pair.Area.Y==current.Area.Y))
+        foreach(var (cell,_) in layout.Where(pair=>Math.Abs(pair.Area.Y-current.Area.Y)<1))
         {
             int index=(int)cell.Tag;
-            Heights[index]=Math.Clamp(height,index<4?94:210,1600);
+            Heights[index]=Math.Clamp(target,index<4?94:210,1600);
         }
         InvalidateMeasure();
     }
@@ -102,6 +109,7 @@ partial class Dashboard
 
     void RestoreBoard()
     {
+        ClearSnapPreview();
         WidgetScroll.Visibility=Visibility.Collapsed;
         Board.RowDefinitions[1].Height=Board.RowDefinitions[3].Height=GridLength.Auto;
         foreach(Grid slot in WidgetGrid.Children) slot.Children.Clear();
@@ -114,6 +122,7 @@ partial class Dashboard
 
     void ArrangeWidgets()
     {
+        ClearSnapPreview();
         CardSplit.Visibility=StackSplit.Visibility=SideSplit.Visibility=Visibility.Collapsed;
         foreach(var row in Board.RowDefinitions){row.MinHeight=0;row.Height=new GridLength(0);}
         Board.RowDefinitions[4].Height=Stars(1);
@@ -144,74 +153,236 @@ partial class Dashboard
 
     const string WidgetDrag="NetworkLedger.Widget";
     Grid? dragging;
+    Canvas? snapLayer;
+    Border? snapGhost;
+    (int Target,bool After,bool Horizontal) pendingSnap=(-1,false,false);
+
+    void ShowSnapPreview(Rect rect)
+    {
+        if(snapLayer==null)
+        {
+            snapGhost=new Border
+            {
+                CornerRadius=new CornerRadius(10),
+                BorderThickness=new Thickness(2),
+                Opacity=0.72
+            };
+            snapGhost.SetResourceReference(Border.BorderBrushProperty,"Accent");
+            snapGhost.SetResourceReference(Border.BackgroundProperty,"NavSelected");
+            snapLayer=new Canvas{IsHitTestVisible=false};
+            Grid.SetRowSpan(snapLayer,5);
+            Grid.SetColumnSpan(snapLayer,3);
+            snapLayer.Children.Add(snapGhost);
+        }
+        if(snapLayer.Parent==null) Board.Children.Add(snapLayer);
+        Canvas.SetLeft(snapGhost!,rect.X);
+        Canvas.SetTop(snapGhost!,rect.Y);
+        snapGhost!.Width=Math.Max(0,rect.Width);
+        snapGhost!.Height=Math.Max(0,rect.Height);
+    }
+
+    void ClearSnapPreview()
+    {
+        if(snapLayer!=null) Board.Children.Remove(snapLayer);
+        pendingSnap=(-1,false,false);
+    }
+
+    static ControlTemplate SubtleGripTemplate(bool vertical,bool corner=false)
+    {
+        var template=new ControlTemplate(typeof(Thumb));
+        var root=new FrameworkElementFactory(typeof(Grid));
+        root.SetValue(Panel.BackgroundProperty,Brushes.Transparent);
+        var pill=new FrameworkElementFactory(typeof(Border));
+        pill.Name="Grip";
+        pill.SetValue(Border.CornerRadiusProperty,new CornerRadius(corner?3:2));
+        pill.SetResourceReference(Border.BackgroundProperty,"Muted");
+        pill.SetValue(UIElement.OpacityProperty,0.28);
+        if(corner)
+        {
+            pill.SetValue(FrameworkElement.WidthProperty,7.0);
+            pill.SetValue(FrameworkElement.HeightProperty,7.0);
+            pill.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Right);
+            pill.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Bottom);
+            pill.SetValue(FrameworkElement.MarginProperty,new Thickness(0,0,3,3));
+        }
+        else if(vertical)
+        {
+            pill.SetValue(FrameworkElement.WidthProperty,3.0);
+            pill.SetValue(FrameworkElement.HeightProperty,24.0);
+            pill.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Right);
+            pill.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);
+            pill.SetValue(FrameworkElement.MarginProperty,new Thickness(0,0,2,0));
+        }
+        else
+        {
+            pill.SetValue(FrameworkElement.WidthProperty,24.0);
+            pill.SetValue(FrameworkElement.HeightProperty,3.0);
+            pill.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Center);
+            pill.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Bottom);
+            pill.SetValue(FrameworkElement.MarginProperty,new Thickness(0,0,0,2));
+        }
+        root.AppendChild(pill);
+        template.VisualTree=root;
+        var hover=new Trigger{Property=UIElement.IsMouseOverProperty,Value=true};
+        hover.Setters.Add(new Setter(UIElement.OpacityProperty,0.9,"Grip"));
+        hover.Setters.Add(new Setter(Border.BackgroundProperty,Appearance.Brush("Accent"),"Grip"));
+        var drag=new Trigger{Property=Thumb.IsDraggingProperty,Value=true};
+        drag.Setters.Add(new Setter(UIElement.OpacityProperty,1.0,"Grip"));
+        drag.Setters.Add(new Setter(Border.BackgroundProperty,Appearance.Brush("Accent"),"Grip"));
+        template.Triggers.Add(hover);
+        template.Triggers.Add(drag);
+        return template;
+    }
+
     void AddMoveControl(Grid slot,int index)
     {
-        var overlay=new Border{Opacity=0.65,Background=Appearance.Brush("PanelFill"),CornerRadius=new CornerRadius(10),
-            BorderBrush=Appearance.Brush("CardEdge"),BorderThickness=new Thickness(1)};
-        var move=new Button{Content="⠿  "+titles[index]+"  ▾",Cursor=Cursors.SizeAll,Padding=new Thickness(9,7,9,7),
-            VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,
-            ToolTip="Drag to reposition. Drag the bottom or right edge to resize."};
-        slot.Children.Add(overlay);
-        var tools=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
-        tools.Children.Add(move);
-        var hint=new TextBlock{Text="Drag to move",HorizontalAlignment=HorizontalAlignment.Center,FontSize=11,Margin=new Thickness(0,5,0,0)};
-        hint.SetResourceReference(ForegroundProperty,"Muted");
-        tools.Children.Add(hint);
-        slot.Children.Add(tools);
-        var right=new Thumb{Width=9,HorizontalAlignment=HorizontalAlignment.Right,Cursor=Cursors.SizeWE,ToolTip="Resize width",Opacity=0.6};
-        var bottom=new Thumb{Height=9,VerticalAlignment=VerticalAlignment.Bottom,Cursor=Cursors.SizeNS,ToolTip="Resize row height",Opacity=0.6};
+        var frame=new Border
+        {
+            CornerRadius=new CornerRadius(10),
+            BorderBrush=Appearance.Brush("Accent"),
+            BorderThickness=new Thickness(1.2),
+            Opacity=0.45,
+            IsHitTestVisible=false
+        };
+        slot.Children.Add(frame);
+
+        var pill=new Border
+        {
+            CornerRadius=new CornerRadius(8),
+            BorderThickness=new Thickness(1),
+            Padding=new Thickness(8,3,6,3),
+            Margin=new Thickness(0,8,10,0),
+            HorizontalAlignment=HorizontalAlignment.Right,
+            VerticalAlignment=VerticalAlignment.Top,
+            Cursor=Cursors.SizeAll,
+            Opacity=0.92,
+            ToolTip="Drag to snap into a new position, or click ▾ for size & swap options"
+        };
+        pill.SetResourceReference(Border.BackgroundProperty,"PanelFill");
+        pill.SetResourceReference(Border.BorderBrushProperty,"CardEdge");
+        var pillRow=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+        var gripIcon=new TextBlock{Text="⠿  "+titles[index],FontSize=12,FontWeight=FontWeights.SemiBold,VerticalAlignment=VerticalAlignment.Center};
+        var menuBtn=new Button{Content="▾",Style=(Style)FindResource("Flat"),Padding=new Thickness(5,1,5,1),Margin=new Thickness(4,0,0,0),FontSize=12,ToolTip="Resize or swap module"};
+        pillRow.Children.Add(gripIcon);
+        pillRow.Children.Add(menuBtn);
+        pill.Child=pillRow;
+        slot.Children.Add(pill);
+
+        var right=new Thumb{Width=10,HorizontalAlignment=HorizontalAlignment.Right,Cursor=Cursors.SizeWE,ToolTip="Drag to snap width",Template=SubtleGripTemplate(vertical:true)};
+        var bottom=new Thumb{Height=10,VerticalAlignment=VerticalAlignment.Bottom,Cursor=Cursors.SizeNS,ToolTip="Drag to resize height",Template=SubtleGripTemplate(vertical:false)};
+        var corner=new Thumb{Width=14,Height=14,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Bottom,Cursor=Cursors.SizeNWSE,ToolTip="Drag to resize width & height",Template=SubtleGripTemplate(vertical:false,corner:true)};
         slot.Children.Add(right);
         slot.Children.Add(bottom);
+        slot.Children.Add(corner);
+
         Point start=default;
         double initialHeight=0;
         int initialSpan=0;
-        right.DragStarted+=(_,_)=>{start=Mouse.GetPosition(WidgetGrid);initialSpan=view.WidgetSpans[index];};
-        right.DragDelta+=(_,_)=>
+        int minSpan=index<4?1:2;
+
+        void UpdateWidthSnap(double deltaX)
         {
-            int shift=(int)Math.Round((Mouse.GetPosition(WidgetGrid).X-start.X)/Math.Max(40,WidgetGrid.ActualWidth/6));
-            view.WidgetSpans[index]=Math.Clamp(initialSpan+shift,index<4?1:2,4);
-            WidgetGrid.InvalidateMeasure();
-        };
-        bottom.DragStarted+=(_,_)=>{start=Mouse.GetPosition(WidgetGrid);initialHeight=slot.ActualHeight;};
+            double colWidth=Math.Max(60,WidgetGrid.ActualWidth/4.0);
+            int nextSpan=Math.Clamp(initialSpan+(int)Math.Round(deltaX/colWidth),minSpan,4);
+            if(view.WidgetSpans[index]!=nextSpan)
+            {
+                view.WidgetSpans[index]=nextSpan;
+                WidgetGrid.InvalidateMeasure();
+            }
+            var origin=slot.TranslatePoint(new Point(),Board);
+            double previewW=Math.Min(Board.ActualWidth-origin.X,colWidth*nextSpan-6);
+            ShowSnapPreview(new Rect(origin.X,origin.Y,Math.Max(80,previewW),slot.ActualHeight));
+        }
+
+        right.DragStarted+=(_,_)=>{start=Mouse.GetPosition(WidgetGrid);initialSpan=view.WidgetSpans[index];frame.Opacity=0.85;};
+        right.DragDelta+=(_,_)=>UpdateWidthSnap(Mouse.GetPosition(WidgetGrid).X-start.X);
+        right.DragCompleted+=(_,_)=>{frame.Opacity=0.45;ClearSnapPreview();SaveView();};
+
+        bottom.DragStarted+=(_,_)=>{start=Mouse.GetPosition(WidgetGrid);initialHeight=slot.ActualHeight;frame.Opacity=0.85;};
         bottom.DragDelta+=(_,_)=>WidgetGrid.ResizeRow(index,initialHeight+Mouse.GetPosition(WidgetGrid).Y-start.Y);
-        right.DragCompleted+=(_,_)=>SaveView();
-        bottom.DragCompleted+=(_,_)=>SaveView();
-        move.Click+=(_,_)=>WidgetMenu(move,index);
-        Point origin=default;
-        move.PreviewMouseLeftButtonDown+=(_,e)=>origin=e.GetPosition(slot);
-        move.PreviewMouseMove+=(_,e)=>
+        bottom.DragCompleted+=(_,_)=>{frame.Opacity=0.45;SaveView();};
+
+        corner.DragStarted+=(_,_)=>{start=Mouse.GetPosition(WidgetGrid);initialSpan=view.WidgetSpans[index];initialHeight=slot.ActualHeight;frame.Opacity=0.85;};
+        corner.DragDelta+=(_,_)=>
         {
-            if(!move.IsMouseCaptured || e.LeftButton!=MouseButtonState.Pressed ||
+            var pos=Mouse.GetPosition(WidgetGrid);
+            WidgetGrid.ResizeRow(index,initialHeight+pos.Y-start.Y);
+            UpdateWidthSnap(pos.X-start.X);
+        };
+        corner.DragCompleted+=(_,_)=>{frame.Opacity=0.45;ClearSnapPreview();SaveView();};
+
+        menuBtn.Click+=(_,_)=>WidgetMenu(menuBtn,index);
+
+        Point origin=default;
+        bool armed=false;
+        pill.PreviewMouseLeftButtonDown+=(_,e)=>
+        {
+            if(e.Source is Button) return;
+            origin=e.GetPosition(slot);
+            armed=true;
+            pill.CaptureMouse();
+        };
+        pill.PreviewMouseLeftButtonUp+=(_,_)=>{armed=false;if(pill.IsMouseCaptured) pill.ReleaseMouseCapture();};
+        pill.PreviewMouseMove+=(_,e)=>
+        {
+            if(!armed || e.LeftButton!=MouseButtonState.Pressed ||
                 (e.GetPosition(slot)-origin).Length<Math.Max(SystemParameters.MinimumHorizontalDragDistance,SystemParameters.MinimumVerticalDragDistance)) return;
-            move.ReleaseMouseCapture();
+            armed=false;
+            if(pill.IsMouseCaptured) pill.ReleaseMouseCapture();
             dragging=slot;
-            try{DragDrop.DoDragDrop(move,new DataObject(WidgetDrag,titles[index]),DragDropEffects.Move);}
+            frame.Opacity=0.9;
+            try{DragDrop.DoDragDrop(pill,new DataObject(WidgetDrag,titles[index]),DragDropEffects.Move);}
             finally
             {
                 dragging=null;
-                WidgetGrid.Order=view.WidgetOrder;
-                WidgetGrid.InvalidateMeasure();
-                overlay.Background=Appearance.Brush("PanelFill");
+                frame.Opacity=0.45;
+                ClearSnapPreview();
             }
         };
+
         slot.AllowDrop=true;
         slot.PreviewDragOver+=(_,e)=>
         {
             bool valid=dragging?.Parent==WidgetGrid && e.Data.GetDataPresent(WidgetDrag);
             if(valid && dragging!=slot)
             {
-                var point=e.GetPosition(slot);
-                bool after=slot.ActualWidth>WidgetGrid.ActualWidth*0.8?point.Y>slot.ActualHeight/2:point.X>slot.ActualWidth/2;
-                WidgetGrid.Order=InsertWidget(view.WidgetOrder,(int)dragging!.Tag,index,after);
-                WidgetGrid.InvalidateMeasure();
+                var p=e.GetPosition(slot);
+                double nx=p.X/Math.Max(1,slot.ActualWidth),ny=p.Y/Math.Max(1,slot.ActualHeight);
+                bool horiz=Math.Abs(nx-0.5)>Math.Abs(ny-0.5);
+                bool after=(horiz?nx:ny)>0.5;
+                pendingSnap=(index,after,horiz);
+                var rect=new Rect(slot.TranslatePoint(new Point(),Board),slot.RenderSize);
+                if(horiz){rect.Width/=2;if(after)rect.X+=rect.Width;}
+                else{rect.Height/=2;if(after)rect.Y+=rect.Height;}
+                ShowSnapPreview(rect);
+            }
+            else if(valid)
+            {
+                ClearSnapPreview();
             }
             e.Effects=valid?DragDropEffects.Move:DragDropEffects.None;
             e.Handled=true;
         };
         slot.PreviewDrop+=(_,e)=>
         {
-            if(dragging?.Parent!=WidgetGrid || !e.Data.GetDataPresent(WidgetDrag))return;
-            view.WidgetOrder=WidgetGrid.Order;
+            if(dragging?.Parent!=WidgetGrid || !e.Data.GetDataPresent(WidgetDrag)) return;
+            int source=(int)dragging.Tag;
+            var (_,after,horiz)=pendingSnap;
+            ClearSnapPreview();
+            if(source!=index)
+            {
+                view.WidgetOrder=InsertWidget(view.WidgetOrder,source,index,after);
+                if(horiz && view.WidgetSpans[source]+view.WidgetSpans[index]>4)
+                {
+                    int half=2;
+                    view.WidgetSpans[source]=source<4?Math.Min(view.WidgetSpans[source],half):half;
+                    view.WidgetSpans[index]=index<4?Math.Min(view.WidgetSpans[index],half):half;
+                }
+                else if(!horiz && view.WidgetSpans[index]==4 && source>=4)
+                {
+                    view.WidgetSpans[source]=4;
+                }
+            }
             e.Handled=true;e.Effects=DragDropEffects.Move;
             ArrangeBoard();SaveView();
         };

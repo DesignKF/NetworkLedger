@@ -544,6 +544,21 @@
       <TextBlock Text="Network access" FontWeight="SemiBold" Margin="0,0,0,6"/>
       <ComboBox x:Name="AccessNetwork" AutomationProperties.Name="Network connection or profile" DropDownOpened="LoadTargets" SelectionChanged="TargetChanged"/>
       <StackPanel x:Name="AccessButtons" Margin="0,10,0,4"/>
+      <StackPanel Margin="0,6,0,6">
+       <DockPanel>
+        <TextBlock Text="Rule schedule" FontSize="12" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+        <ComboBox x:Name="AccessSchedulePreset" SelectionChanged="AccessSchedulePresetChanged" AutomationProperties.Name="Access rule schedule"/>
+       </DockPanel>
+       <StackPanel x:Name="AccessScheduleCustom" Visibility="Collapsed" Margin="0,6,0,0">
+        <WrapPanel x:Name="AccessScheduleDays" Margin="0,0,0,4"/>
+        <WrapPanel>
+         <TextBox x:Name="AccessStartBox" Width="56" MaxLength="5" Text="09:00" AutomationProperties.Name="Access schedule start"/>
+         <TextBlock Text="–" VerticalAlignment="Center" Margin="5,0"/>
+         <TextBox x:Name="AccessEndBox" Width="56" MaxLength="5" Text="17:00" AutomationProperties.Name="Access schedule end" Margin="0,0,8,0"/>
+         <CheckBox x:Name="AccessOutsideCheck" Content="Outside hours" FontSize="12" VerticalAlignment="Center"/>
+        </WrapPanel>
+       </StackPanel>
+      </StackPanel>
       <TextBlock Text="LAN covers private and link-local addresses. Local is this PC (loopback)." TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Muted}"/>
       <StackPanel x:Name="SavedAccess" Margin="0,10"/>
       <TextBlock Text="Access rules run while Network Ledger is open. Named connections take priority, then profiles, then all networks. Specific scopes override All within each target." TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Muted}"/>
@@ -553,9 +568,52 @@
       <TextBlock x:Name="InspectFirewallDates" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,0,0,6"/>
       <Button x:Name="InspectFirewall" Click="InspectBlock"/>
       <Separator Margin="0,12"/>
-      <TextBlock Text="Speed and transfer limits" FontWeight="SemiBold"/>
+      <DockPanel>
+       <Button x:Name="InspectAddCap" DockPanel.Dock="Right" Content="+ Add limit" Style="{StaticResource Flat}" Padding="6,2" Click="InspectCap"/>
+       <TextBlock Text="Speed and transfer limits" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      </DockPanel>
+      <Border x:Name="InspectCapForm" Visibility="Collapsed" Background="{DynamicResource MainFill}" BorderBrush="{DynamicResource CardEdge}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,8,0,4">
+       <StackPanel>
+        <DockPanel Margin="0,0,0,6">
+         <ComboBox x:Name="QuickCapUnit" DockPanel.Dock="Right" Width="78" SelectionChanged="QuickCapUnitChanged" AutomationProperties.Name="Quick limit unit"/>
+         <TextBlock x:Name="QuickCapTitle" Text="New limit" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center"/>
+        </DockPanel>
+        <Grid Margin="0,0,0,6">
+         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <StackPanel Grid.Column="0">
+          <TextBlock x:Name="QuickDownLabel" Text="Download (KiB/s)" FontSize="11.5" Foreground="{DynamicResource Muted}" Margin="0,0,0,2"/>
+          <TextBox x:Name="QuickDownBox" Text="0" MaxLength="9" AutomationProperties.Name="Quick download limit"/>
+          <CheckBox x:Name="QuickBlockDown" Content="Block" FontSize="12" Margin="0,4,0,0" Checked="QuickDirectionChanged" Unchecked="QuickDirectionChanged"/>
+         </StackPanel>
+         <StackPanel Grid.Column="2">
+          <TextBlock x:Name="QuickUpLabel" Text="Upload (KiB/s)" FontSize="11.5" Foreground="{DynamicResource Muted}" Margin="0,0,0,2"/>
+          <TextBox x:Name="QuickUpBox" Text="0" MaxLength="9" AutomationProperties.Name="Quick upload limit"/>
+          <CheckBox x:Name="QuickBlockUp" Content="Block" FontSize="12" Margin="0,4,0,0" Checked="QuickDirectionChanged" Unchecked="QuickDirectionChanged"/>
+         </StackPanel>
+        </Grid>
+        <Grid Margin="0,0,0,6">
+         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition Width="88"/></Grid.ColumnDefinitions>
+         <StackPanel Grid.Column="0">
+          <TextBlock Text="After quota (MiB)" FontSize="11.5" Foreground="{DynamicResource Muted}" Margin="0,0,0,2"/>
+          <TextBox x:Name="QuickQuotaBox" Text="0" MaxLength="9" AutomationProperties.Name="Quick quota MiB"/>
+         </StackPanel>
+         <StackPanel Grid.Column="2">
+          <TextBlock Text="Period" FontSize="11.5" Foreground="{DynamicResource Muted}" Margin="0,0,0,2"/>
+          <ComboBox x:Name="QuickQuotaPeriod" AutomationProperties.Name="Quick quota period"/>
+         </StackPanel>
+        </Grid>
+        <TextBlock Text="Schedule" FontSize="11.5" Foreground="{DynamicResource Muted}" Margin="0,0,0,2"/>
+        <ComboBox x:Name="QuickCapSchedule" Margin="0,0,0,6" AutomationProperties.Name="Quick limit schedule"/>
+        <DockPanel Margin="0,2,0,0">
+         <Button DockPanel.Dock="Left" Content="All options…" Style="{StaticResource Flat}" Padding="4,3" FontSize="12" Click="QuickCapAdvancedClick"/>
+         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button Content="Cancel" Style="{StaticResource Flat}" Padding="8,4" Margin="0,0,4,0" Click="CancelQuickCapClick"/>
+          <Button Content="Save" Padding="10,4" Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}" Click="SaveQuickCapClick"/>
+         </StackPanel>
+        </DockPanel>
+       </StackPanel>
+      </Border>
       <StackPanel x:Name="InspectCaps"/>
-      <Button x:Name="InspectAddCap" Content="Add transfer rule" Margin="0,8,0,0" Click="InspectCap"/>
      </StackPanel>
     </ScrollViewer>
    </Border>
@@ -682,15 +740,21 @@
         </StackPanel>
        </UniformGrid>
        <TextBlock Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Text="Use 0 for unlimited. A block overrides the rate. Blocking one direction can also interrupt transfers in the other." Margin="0,10,0,14"/>
-       <WrapPanel x:Name="CapDaysPanel" Margin="0,0,0,12" VerticalAlignment="Center">
+       <WrapPanel x:Name="CapDaysPanel" Margin="0,0,0,10" VerticalAlignment="Center">
         <TextBlock Text="Active days" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="{DynamicResource Muted}"/>
        </WrapPanel>
+       <WrapPanel Margin="0,0,0,8" VerticalAlignment="Center">
+        <StackPanel Margin="0,0,10,6" Width="190"><TextBlock Text="Schedule preset"/><ComboBox x:Name="CapSchedulePreset" SelectionChanged="CapSchedulePresetChanged" AutomationProperties.Name="Schedule preset"/></StackPanel>
+        <CheckBox x:Name="CapOutsideHours" Content="Active outside scheduled hours" VerticalAlignment="Bottom" Margin="0,0,14,10" ToolTip="Invert the schedule so the rule applies outside the selected days and times"/>
+       </WrapPanel>
        <WrapPanel>
-        <StackPanel Margin="0,0,10,6" Width="120"><TextBlock Text="Start · HH:mm"/><TextBox x:Name="CapStart" MaxLength="5"/></StackPanel>
-        <StackPanel Margin="0,0,10,6" Width="120"><TextBlock Text="End · HH:mm"/><TextBox x:Name="CapEnd" MaxLength="5"/></StackPanel>
-        <StackPanel Margin="0,0,10,6" Width="120"><TextBlock Text="After quota · MiB"/><TextBox x:Name="CapQuota"/></StackPanel>
-        <StackPanel Margin="0,0,10,6" Width="120"><TextBlock Text="Quota period"/><ComboBox x:Name="CapQuotaPeriod"/></StackPanel>
-        <StackPanel Width="120" Margin="0,0,0,6"><TextBlock Text="App priority"/><ComboBox x:Name="CapWeight"/></StackPanel>
+        <StackPanel Margin="0,0,10,6" Width="106"><TextBlock Text="Start · HH:mm"/><TextBox x:Name="CapStart" MaxLength="5"/></StackPanel>
+        <StackPanel Margin="0,0,10,6" Width="106"><TextBlock Text="End · HH:mm"/><TextBox x:Name="CapEnd" MaxLength="5"/></StackPanel>
+        <StackPanel Margin="0,0,10,6" Width="156"><TextBlock Text="Extra windows (optional)"/><TextBox x:Name="CapExtraWindows" ToolTip="Comma-separated HH:mm-HH:mm ranges, e.g. 13:00-17:00, 20:00-22:00"/></StackPanel>
+        <StackPanel Margin="0,0,10,6" Width="156"><TextBlock Text="Valid until (optional)"/><TextBox x:Name="CapValidUntil" ToolTip="Optional expiry in yyyy-MM-dd HH:mm format"/></StackPanel>
+        <StackPanel Margin="0,0,10,6" Width="116"><TextBlock Text="After quota · MiB"/><TextBox x:Name="CapQuota"/></StackPanel>
+        <StackPanel Margin="0,0,10,6" Width="106"><TextBlock Text="Quota period"/><ComboBox x:Name="CapQuotaPeriod"/></StackPanel>
+        <StackPanel Width="110" Margin="0,0,0,6"><TextBlock Text="App priority"/><ComboBox x:Name="CapWeight"/></StackPanel>
        </WrapPanel>
        <TextBlock Margin="0,6,0,12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Text="Equal times mean all day. Quota 0 applies immediately. App and PC quotas use Internet totals. User or filtered quotas count matching traffic from setup, including local transfers. Priority divides a PC limit into 1, 2 or 4 shares."/>
        <WrapPanel>

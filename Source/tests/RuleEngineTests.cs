@@ -55,6 +55,23 @@ static class RuleEngineTests
         var friEarly=new DateTime(2026,12,11,1,30,0); // Friday 01:30 (tail of Thursday - NOT enabled)
         check(r2.InSchedule(monLate) && r2.InSchedule(tueEarly) && r2.InSchedule(thuEarly) && !r2.InSchedule(friEarly),"overnight schedule respects starting day mask across midnight");
 
+        // Robust RuleSchedule: multi-window, outside-hours inversion, and validity expiry
+        var multi=new RuleSchedule([new(9*60,12*60),new(13*60,17*60)],0b0011111,OutsideHours:false);
+        check(multi.IsActiveAt(new DateTime(2026,12,7,10,0,0)) && !multi.IsActiveAt(new DateTime(2026,12,7,12,30,0)) &&
+            multi.IsActiveAt(new DateTime(2026,12,7,14,0,0)) && !multi.IsActiveAt(new DateTime(2026,12,12,10,0,0)),
+            "multi-window schedule matches multiple daily ranges and weekdays");
+        var inverted=RuleSchedule.OutsideWorkHours;
+        check(!inverted.IsActiveAt(new DateTime(2026,12,7,10,0,0)) && inverted.IsActiveAt(new DateTime(2026,12,7,19,0,0)) &&
+            inverted.IsActiveAt(new DateTime(2026,12,12,10,0,0)),
+            "outside-hours schedule inverts active windows");
+        var expiry=RuleSchedule.ForDuration(new DateTimeOffset(2026,12,7,10,0,0,TimeSpan.Zero),TimeSpan.FromHours(2));
+        check(expiry.IsActiveAt(new DateTimeOffset(2026,12,7,11,0,0,TimeSpan.Zero)) &&
+            !expiry.IsActiveAt(new DateTimeOffset(2026,12,7,12,0,0,TimeSpan.Zero)),
+            "duration schedule expires cleanly at ValidUntil");
+        var schedAccess=new AccessRule(exe,AccessScope.Internet,true,"","",RuleSchedule.WorkHours);
+        check(schedAccess.IsActiveAt(new DateTime(2026,12,7,10,0,0)) && !schedAccess.IsActiveAt(new DateTime(2026,12,7,20,0,0)),
+            "AccessRule evaluates attached RuleSchedule");
+
         // Network-scoped rules (metered & GUID) and SocketKey matching
         var netGuid=Guid.NewGuid();
         var meteredRule=new Cap(Cap.Computer,300,100,NetworkId:Cap.MeteredNetwork);

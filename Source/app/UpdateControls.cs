@@ -203,7 +203,7 @@ partial class Dashboard
             string file=Path.Combine(folder,package.Name);
             partFile=file+".part";
             RenderUpdateProgress(package,new(UpdateStage.Downloading,0,package.Bytes,0));
-            await using(var output=new FileStream(partFile,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,262144,
+            await using(var output=new FileStream(partFile,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,1048576,
                 FileOptions.Asynchronous|(installed?FileOptions.None:FileOptions.DeleteOnClose)))
             {
                 await Releases.Download(package,output,cancel.Token,progress);

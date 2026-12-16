@@ -63,6 +63,66 @@ static class UpdateTests
         check(File.Exists(Path.Combine(extractDir,"Network Ledger","NetworkLedger.exe")) &&
             extractReports.Any(r=>r.Stage==UpdateStage.Installing && r.Completed==2 && r.Total==2 && r.Percent==100),
             "portable extraction reports live installation progress");
+
+        // Segmented parallel Range download test against a local loopback server
+        byte[] bigPayload=new byte[3*1024*1024];
+        Random.Shared.NextBytes(bigPayload);
+        string bigHash=Convert.ToHexString(SHA256.HashData(bigPayload));
+        var bigPkg=new ReleasePackage(new Version(3,8,2),"NetworkLedger-3.8.2-Setup-win-x64.exe",bigHash,bigPayload.Length);
+        int rangeRequests=0;
+        using var listener=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);
+        listener.Start();
+        int port=((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        using var serverCts=new CancellationTokenSource();
+        var serverTask=Task.Run(async ()=>
+        {
+            while(!serverCts.IsCancellationRequested)
+            {
+                try
+                {
+                    var client=await listener.AcceptTcpClientAsync(serverCts.Token);
+                    _=Task.Run(async ()=>
+                    {
+                        using(client)
+                        await using(var net=client.GetStream())
+                        using(var reader=new StreamReader(net,System.Text.Encoding.ASCII,leaveOpen:true))
+                        {
+                            string? line=await reader.ReadLineAsync();
+                            if(line==null) return;
+                            string? rangeHdr=null;
+                            while(!string.IsNullOrEmpty(line=await reader.ReadLineAsync()))
+                                if(line.StartsWith("Range:",StringComparison.OrdinalIgnoreCase)) rangeHdr=line[6..].Trim();
+                            if(rangeHdr!=null && rangeHdr.StartsWith("bytes="))
+                            {
+                                Interlocked.Increment(ref rangeRequests);
+                                var parts=rangeHdr[6..].Split('-');
+                                long s=long.Parse(parts[0]),e=long.Parse(parts[1]);
+                                int len=(int)(e-s+1);
+                                string hdr=$"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {s}-{e}/{bigPayload.Length}\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n";
+                                await net.WriteAsync(System.Text.Encoding.ASCII.GetBytes(hdr));
+                                await net.WriteAsync(bigPayload.AsMemory((int)s,len));
+                            }
+                        }
+                    });
+                }
+                catch(OperationCanceledException){break;}
+            }
+        });
+        try
+        {
+            string tempFile=Path.Combine(temp,"segmented.bin");
+            var segReports=new List<UpdateProgressReport>();
+            await using(var fs=new FileStream(tempFile,FileMode.Create,FileAccess.ReadWrite,FileShare.None,1048576,FileOptions.Asynchronous))
+            {
+                await Releases.DownloadFromUri(new Uri($"http://127.0.0.1:{port}/pkg.exe"),bigPkg,fs,default,
+                    new SyncProgress<UpdateProgressReport>(segReports.Add),allowLocalHttp:true);
+            }
+            byte[] actual=await File.ReadAllBytesAsync(tempFile);
+            check(actual.SequenceEqual(bigPayload) && rangeRequests>2 &&
+                segReports.Any(r=>r.Stage==UpdateStage.Verifying),
+                "segmented parallel range download assembles and verifies payload");
+        }
+        finally{serverCts.Cancel();listener.Stop();await serverTask;}
     }
 
     sealed class SyncProgress<T>(Action<T> onReport):IProgress<T>

@@ -7,11 +7,13 @@ namespace NetworkLedger;
 [JsonConverter(typeof(JsonStringEnumConverter<AccessScope>))]
 enum AccessScope { All, Lan, Internet, Local }
 
-sealed record AccessRule(string Path,AccessScope Scope,bool Block,string Network="",string Label="")
+sealed record AccessRule(string Path,AccessScope Scope,bool Block,string Network="",string Label="",RuleSchedule? Schedule=null)
 {
     public RuleTimes Times {get;init;}
     public AccessRule Change(bool block,AccessRule? previous,DateTimeOffset now)=>
-        previous?.Block==block?previous:this with {Block=block,Times=previous?.Times.Edited(now)??RuleTimes.New(now)};
+        previous!=null && previous.Block==block && Equals(previous.Schedule,Schedule)?previous:this with {Block=block,Times=previous?.Times.Edited(now)??RuleTimes.New(now)};
+    public bool IsActiveAt(DateTime when)=>Schedule==null || Schedule.IsAlways || Schedule.IsActiveAt(when);
+    public string ScheduleText=>Schedule==null || Schedule.IsAlways?"":Schedule.Describe();
     public string ScopeName=>Scope==AccessScope.Lan?"LAN":Scope.ToString();
     public string Target=>Network==""?"All networks":Label==""?Network:Label;
     public string Action=>Block?"Block":"Allow";
@@ -35,6 +37,7 @@ sealed record AccessRule(string Path,AccessScope Scope,bool Block,string Network
             if(r==null || r.Path==null || !Usage.LooksLikeExe(r.Path) || r.Path.Contains('\0') ||
                 !string.Equals(System.IO.Path.GetFullPath(r.Path),r.Path,StringComparison.OrdinalIgnoreCase) ||
                 Firewall.IsProtected(r.Path) || !Enum.IsDefined(r.Scope) || r.Label==null || r.Label.Length>256 ||
+                (r.Schedule!=null && !r.Schedule.Valid) ||
                 r.Network is not ("" or "Private" or "Public" or "Domain") &&
                   (!Guid.TryParseExact(r.Network,"N",out var id) || id==Guid.Empty || id.ToString("N")!=r.Network) ||
                 !slots.Add((r.Path.ToUpperInvariant(),r.Scope,r.Network)))

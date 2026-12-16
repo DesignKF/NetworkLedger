@@ -88,6 +88,8 @@ sealed partial class Client
     public DateTimeOffset? FirstConfirmed {get;set;}
     public DateTimeOffset? LastConfirmed {get;set;}
     public string LastSeenWifi {get;set;}="";
+    public RuleSchedule? Schedule {get;set;}
+    public bool ScheduleBlock {get;set;}=true;
     public List<Activity> Events {get;set;}=[];
     [JsonIgnore] public string Evidence {get;set;}="History";
     [JsonIgnore] public bool Recent=>Evidence is "Reachable" or "Router";

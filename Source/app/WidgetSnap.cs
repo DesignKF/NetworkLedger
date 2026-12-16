@@ -15,7 +15,7 @@ partial class Dashboard
         var layer=new Canvas{IsHitTestVisible=false};
         Grid.SetRowSpan(layer,5);
         Grid.SetColumnSpan(layer,3);
-        var highlight=new Border{CornerRadius=new CornerRadius(8),BorderThickness=new Thickness(3),Opacity=.65};
+        var highlight=new Border{CornerRadius=new CornerRadius(10),BorderThickness=new Thickness(2),Opacity=.72};
         highlight.SetResourceReference(Border.BorderBrushProperty,"Accent");
         highlight.SetResourceReference(Border.BackgroundProperty,"NavSelected");
         layer.Children.Add(highlight);

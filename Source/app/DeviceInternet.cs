@@ -61,15 +61,66 @@ partial class DevicesPane
         provider.Rules.GetValueOrDefault(InternetRule.Pause) is {Writable:true,Value:"allowed" or "paused"}:
         SwitchFor(client)!=null);
 
+    bool scheduleControlsReady;
+    CheckBox[] routerSchedDayBoxes=[];
+    CheckBox[] localSchedDayBoxes=[];
+    static readonly string[] deviceSchedulePresets=[
+        "Custom…",
+        "Work hours (09:00–17:00 Mon–Fri)",
+        "Outside work hours",
+        "Night (22:00–06:00)",
+        "Weekends",
+        "For 1 hour",
+        "For 4 hours",
+        "For 24 hours"
+    ];
+
+    void EnsureDeviceScheduleControls()
+    {
+        if(scheduleControlsReady) return;
+        scheduleControlsReady=true;
+        string[] days=["M","T","W","T","F","S","S"];
+        routerSchedDayBoxes=days.Select(d=>
+        {
+            var b=new CheckBox{Content=d,IsChecked=true,FontSize=11,Margin=new Thickness(0,0,5,0)};
+            b.Checked+=(_,_)=>SyncRouterScheduleToText();
+            b.Unchecked+=(_,_)=>SyncRouterScheduleToText();
+            RouterScheduleDays.Children.Add(b);
+            return b;
+        }).ToArray();
+        localSchedDayBoxes=days.Select(d=>
+        {
+            var b=new CheckBox{Content=d,IsChecked=true,FontSize=11,Margin=new Thickness(0,0,5,0)};
+            LocalScheduleDays.Children.Add(b);
+            return b;
+        }).ToArray();
+        LocalScheduleMode.ItemsSource=new[]{"Pause internet during schedule","Allow internet only during schedule"};
+        LocalScheduleMode.SelectedIndex=0;
+        LocalSchedulePreset.ItemsSource=deviceSchedulePresets;
+        LocalSchedulePreset.SelectedIndex=0;
+    }
+
+    void SyncRouterScheduleToText()
+    {
+        if(!scheduleControlsReady || RuleKind.SelectedItem==null || ChosenRule!=InternetRule.Schedule) return;
+        string days=string.Concat(Enumerable.Range(0,7).Where(i=>routerSchedDayBoxes[i].IsChecked==true).Select(i=>(i+1).ToString()));
+        if(days=="") return;
+        RuleValue.Text=$"{days} {RouterSchedStart.Text.Trim()} {RouterSchedEnd.Text.Trim()}";
+    }
+
+    void RouterScheduleInputsChanged(object sender,TextChangedEventArgs e)=>SyncRouterScheduleToText();
+
     void ShowAccess(Client client)
     {
+        EnsureDeviceScheduleControls();
         var provider=Verified(client);
         var history=provider?.History.OrderByDescending(m=>m.Month).Select(m=>m.Summary(client.Mac)).Where(s=>s!=null).ToList();
         UsageText.Text="Monthly internet usage & rank\n"+(history is {Count:>0}?string.Join("\n",history):
             "Unavailable · Requires complete per-device internet counters from an authorized provider.");
         Bind.Visibility=VisibleIf(provider==null && Active(client) && link!=null);
         Bind.Content=mappings.ContainsKey(client.Mac)?"Change access switch":"Link access switch";
-        Manage.IsEnabled=!busy && CanManage();
+        bool canManage=CanManage();
+        Manage.IsEnabled=!busy && canManage;
         Manage.Content="Pause / resume unavailable";
         AccessText.Text="Unavailable · No verified device access control on this network. ISP-managed gateways may restrict access.";
         if(provider?.Rules.GetValueOrDefault(InternetRule.Pause) is {Value:"allowed" or "paused"} pause)
@@ -104,17 +155,148 @@ partial class DevicesPane
             RuleKind.SelectedIndex=writable.Count==0?-1:0;
             RuleValue.Clear();
         }
+
+        LocalSchedulePanel.Visibility=VisibleIf(canManage || client.Schedule!=null);
+        if(client.Schedule is { } sched && !sched.IsAlways)
+        {
+            string mode=client.ScheduleBlock?"Pause":"Allow only";
+            string state=sched.IsActiveAt(DateTime.Now)?"Active now":"Inactive now";
+            LocalScheduleStatus.Text=$"{mode} · {sched.Describe()} ({state})";
+            LocalScheduleMode.SelectedIndex=client.ScheduleBlock?0:1;
+            var primary=sched.Windows.Length>0?sched.Windows[0]:new ScheduleWindow(22*60,6*60);
+            LocalSchedStart.Text=RuleSchedule.Clock(primary.StartMinute);
+            LocalSchedEnd.Text=RuleSchedule.Clock(primary.EndMinute);
+            LocalSchedOutside.IsChecked=sched.OutsideHours;
+            for(int i=0;i<7 && i<localSchedDayBoxes.Length;i++) localSchedDayBoxes[i].IsChecked=(sched.DaysMask&(1<<i))!=0;
+        }
+        else
+        {
+            LocalScheduleStatus.Text="No automatic schedule set.";
+        }
+        LocalScheduleCustom.Visibility=VisibleIf(LocalSchedulePreset.SelectedIndex==0);
     }
 
     InternetRule ChosenRule=>titles.Single(p=>p.Value==(string)RuleKind.SelectedItem).Key;
     void SelectRule(object sender,SelectionChangedEventArgs e)
     {
         if(RuleKind.SelectedItem==null) return;
+        EnsureDeviceScheduleControls();
         RuleValue.Clear();
-        RuleHint.Text=ChosenRule==InternetRule.Schedule?
-            "Weekly in gateway time. Days 1–7 (Mon–Sun), then pause and resume times. Example 12345 21:00 06:00":
+        bool isSched=ChosenRule==InternetRule.Schedule;
+        RouterSchedulePicker.Visibility=VisibleIf(isSched);
+        RuleHint.Text=isSched?
+            "Weekly in gateway time. Pick days and times above, or edit the rule string directly (e.g. 12345 21:00 06:00).":
             "Enter a positive number.";
+        if(isSched) SyncRouterScheduleToText();
     }
+
+    void LocalSchedulePresetChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(!scheduleControlsReady) return;
+        LocalScheduleCustom.Visibility=VisibleIf(LocalSchedulePreset.SelectedIndex==0);
+        if(LocalSchedulePreset.SelectedIndex<=0) return;
+        var now=DateTimeOffset.Now;
+        RuleSchedule? s=LocalSchedulePreset.SelectedIndex switch
+        {
+            1=>RuleSchedule.WorkHours,
+            2=>RuleSchedule.OutsideWorkHours,
+            3=>RuleSchedule.Night,
+            4=>RuleSchedule.Weekends,
+            5=>RuleSchedule.ForDuration(now,TimeSpan.FromHours(1)),
+            6=>RuleSchedule.ForDuration(now,TimeSpan.FromHours(4)),
+            7=>RuleSchedule.ForDuration(now,TimeSpan.FromHours(24)),
+            _=>null
+        };
+        if(s==null) return;
+        var primary=s.Windows.Length>0?s.Windows[0]:new ScheduleWindow(0,0);
+        LocalSchedStart.Text=RuleSchedule.Clock(primary.StartMinute);
+        LocalSchedEnd.Text=RuleSchedule.Clock(primary.EndMinute);
+        LocalSchedOutside.IsChecked=s.OutsideHours;
+        for(int i=0;i<7 && i<localSchedDayBoxes.Length;i++) localSchedDayBoxes[i].IsChecked=(s.DaysMask&(1<<i))!=0;
+    }
+
+    void SaveLocalScheduleClick(object sender,RoutedEventArgs e)
+    {
+        if(busy || selected is not {} client || network is null || network.Protect(client.Mac,client.Ip)) return;
+        EnsureDeviceScheduleControls();
+        RuleSchedule? sched;
+        int idx=LocalSchedulePreset.SelectedIndex;
+        if(idx is >=5 and <=7)
+        {
+            var now=DateTimeOffset.Now;
+            sched=idx switch
+            {
+                5=>RuleSchedule.ForDuration(now,TimeSpan.FromHours(1)),
+                6=>RuleSchedule.ForDuration(now,TimeSpan.FromHours(4)),
+                _=>RuleSchedule.ForDuration(now,TimeSpan.FromHours(24))
+            };
+        }
+        else
+        {
+            if(!TimeOnly.TryParseExact(LocalSchedStart.Text,"HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out var start) ||
+                !TimeOnly.TryParseExact(LocalSchedEnd.Text,"HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out var end))
+            {Notice("Use 24-hour times (HH:mm) for the device schedule.");return;}
+            int mask=0;
+            for(int i=0;i<localSchedDayBoxes.Length && i<7;i++) if(localSchedDayBoxes[i].IsChecked==true) mask|=1<<i;
+            if(mask==0){Notice("Select at least one day of the week.");return;}
+            int sm=start.Hour*60+start.Minute,em=end.Hour*60+end.Minute;
+            sched=new RuleSchedule(sm==em?[]:[new(sm,em)],mask,LocalSchedOutside.IsChecked==true);
+        }
+        client.Schedule=sched;
+        client.ScheduleBlock=LocalScheduleMode.SelectedIndex!=1;
+        client.Log(DateTimeOffset.Now,$"Access schedule saved · {(client.ScheduleBlock?"Pause":"Allow only")} · {sched.Describe()}");
+        Persist(client.Owner);
+        ShowDetail(selected);
+        _=RefreshNetwork();
+    }
+
+    void ClearLocalScheduleClick(object sender,RoutedEventArgs e)
+    {
+        if(busy || selected is not {} client || client.Schedule==null) return;
+        client.Schedule=null;
+        client.Log(DateTimeOffset.Now,"Access schedule cleared");
+        Persist(client.Owner);
+        ShowDetail(selected);
+    }
+
+    internal async Task EnforceLocalSchedules(NetworkView original)
+    {
+        if(stopped || suspended || !Matches(original)) return;
+        var now=DateTime.Now;
+        foreach(var client in book.Clients.ToArray())
+        {
+            if(stopped || suspended || !Matches(original)) return;
+            if(client.Schedule is not { } sched || sched.IsAlways || original.Protect(client.Mac,client.Ip)) continue;
+            bool shouldPause=sched.IsActiveAt(now)?client.ScheduleBlock:!client.ScheduleBlock;
+            try
+            {
+                if(Verified(client) is { } provider &&
+                    provider.Rules.GetValueOrDefault(InternetRule.Pause) is {Writable:true,Value:"allowed" or "paused"} pause)
+                {
+                    bool currentlyPaused=pause.Value=="paused";
+                    if(currentlyPaused!=shouldPause)
+                    {
+                        await ApplyVerified(provider,client,new(InternetRule.Pause,shouldPause?"paused":"allowed"));
+                        client.Log(DateTimeOffset.Now,shouldPause?"Scheduled pause applied":"Scheduled resume applied");
+                        Persist(client.Owner);
+                    }
+                }
+                else if(SwitchFor(client) is { } sw && mappings.TryGetValue(client.Mac,out var binding) && link!=null)
+                {
+                    bool currentlyAllowed=binding.IsAllowed(sw);
+                    bool shouldAllow=!shouldPause;
+                    if(currentlyAllowed!=shouldAllow)
+                    {
+                        await link.Set(binding,shouldAllow,()=>!stopped && Matches(original));
+                        client.Log(DateTimeOffset.Now,shouldAllow?"Scheduled resume applied":"Scheduled pause applied");
+                        Persist(client.Owner);
+                    }
+                }
+            }
+            catch(Exception) { }
+        }
+    }
+
     internal static bool ValidValue(InternetRule rule,string value)
     {
         if(rule!=InternetRule.Schedule) return decimal.TryParse(value,NumberStyles.AllowDecimalPoint,

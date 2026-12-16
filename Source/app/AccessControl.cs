@@ -11,7 +11,7 @@ partial class Dashboard
     Dictionary<string,AccessRule[]> accessIndex=new(StringComparer.OrdinalIgnoreCase);
     (AccessRule Rule,Guid Adapter)[] applied=[];
     string? accessError;
-    bool invalidAccess,applying,conditional;
+    bool invalidAccess,applying,conditional,scheduledAccess;
     volatile bool networkDirty;
     static readonly JsonSerializerOptions accessJson=new(){IgnoreReadOnlyProperties=true};
 
@@ -33,6 +33,7 @@ partial class Dashboard
     {
         access=rules;
         conditional=rules.Any(r=>r.Network!="");
+        scheduledAccess=rules.Any(r=>r.Schedule!=null && !r.Schedule.IsAlways);
         accessIndex=rules.GroupBy(r=>r.Path,StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g=>g.Key,g=>g.ToArray(),StringComparer.OrdinalIgnoreCase);
     }
@@ -40,14 +41,16 @@ partial class Dashboard
     void SyncAccess()
     {
         if(!applying && !limitedMode && !invalidAccess && access.Length>0 &&
-            (conditional && (networkDirty || ticks%30==0) || accessError!=null && ticks%30==0))
+            (conditional && (networkDirty || ticks%30==0) || scheduledAccess && ticks%5==0 || accessError!=null && ticks%30==0))
             ApplyAccess(access,false);
     }
 
-    internal static IEnumerable<(AccessRule Rule,Guid Adapter)> PlanAccess(AccessRule[] rules,List<NetworkProfileInfo> networks)
+    internal static IEnumerable<(AccessRule Rule,Guid Adapter)> PlanAccess(AccessRule[] rules,List<NetworkProfileInfo> networks,DateTime? now=null)
     {
+        DateTime at=now??DateTime.Now;
         foreach(var rule in rules)
         {
+            if(!rule.IsActiveAt(at)) continue;
             if(rule.Network==""){yield return (rule,Guid.Empty);continue;}
             var adapters=networks.Where(n=>n.Adapter!=Guid.Empty && rule.Matches(n.Id,n.Category))
                 .Select(n=>n.Adapter).Distinct().Order().ToArray();
@@ -75,7 +78,7 @@ partial class Dashboard
                 var usable=rules.Where(r=>File.Exists(r.Path)).ToArray();
                 if(save && rules.Except(access).Any(r=>!usable.Contains(r)))
                     throw new FileNotFoundException("Choose an existing desktop executable.");
-                var plan=PlanAccess(usable,networks).ToArray();
+                var plan=PlanAccess(usable,networks,DateTime.Now).ToArray();
                 lock(accessLock)
                 {
                     if(closed) return (plan,0);

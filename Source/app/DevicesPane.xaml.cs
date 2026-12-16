@@ -274,6 +274,8 @@ partial class DevicesPane : UserControl
                 }
                 catch(Exception ex){warning="Router link unavailable. "+ex.Message;}
                 if(stopped || suspended) return;
+                await EnforceLocalSchedules(view);
+                if(stopped || suspended) return;
             }
             IEnumerable<Observation> observations=view.Neighbors.Concat(snapshot?.Devices??[]);
             if(IsVisible && view.Key!="")

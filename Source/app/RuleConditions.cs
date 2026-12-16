@@ -18,29 +18,21 @@ sealed partial record Cap
     public bool Group=>Machine || User;
     public string RuleKey=>string.IsNullOrEmpty(Id)?Path:Path+"#"+Id;
     public short Layer=>(short)(Machine?-20:User?-10:0);
-    public bool Scheduled=>StartMinute!=EndMinute;
+    public RuleSchedule? Schedule {get;init;}
+    public RuleSchedule EffectiveSchedule=>Schedule??new(StartMinute==EndMinute?[]:[new(StartMinute,EndMinute)],DaysMask);
+    public bool Scheduled=>!EffectiveSchedule.IsAlways;
 
-    public static int DayBit(DayOfWeek day)=>1<<(((int)day+6)%7);
+    public static int DayBit(DayOfWeek day)=>RuleSchedule.DayBit(day);
 
-    public bool InSchedule(DateTime when)
-    {
-        int minute=when.Hour*60+when.Minute;
-        if(!Scheduled) return (DaysMask & DayBit(when.DayOfWeek))!=0;
-        if(StartMinute<EndMinute)
-            return (DaysMask & DayBit(when.DayOfWeek))!=0 && minute>=StartMinute && minute<EndMinute;
-        if(minute>=StartMinute) return (DaysMask & DayBit(when.DayOfWeek))!=0;
-        if(minute<EndMinute) return (DaysMask & DayBit(when.AddDays(-1).DayOfWeek))!=0;
-        return false;
-    }
+    public bool InSchedule(DateTime when)=>EffectiveSchedule.IsActiveAt(when);
 
-    public static string Clock(int minute)=>TimeOnly.MinValue.AddMinutes(minute).ToString("HH:mm",CultureInfo.InvariantCulture);
+    public static string Clock(int minute)=>RuleSchedule.Clock(minute);
 
-    public string DaysText=>DaysMask==127?"":string.Join(",",Enumerable.Range(0,7).Where(i=>(DaysMask&(1<<i))!=0).Select(i=>DayLabels[i]));
+    public string DaysText=>EffectiveSchedule.DaysText;
 
     public string Conditions=>string.Join(" · ",new[]{
         !Enabled?"Paused":"",
-        DaysText,
-        Scheduled?Clock(StartMinute)+"–"+Clock(EndMinute):"",
+        EffectiveSchedule.IsAlways?"":EffectiveSchedule.Describe(),
         QuotaMiB>0?$"After {QuotaMiB:N0} MiB ({(QuotaPeriod??"Month").ToLowerInvariant()})":"",
         string.IsNullOrEmpty(NetworkId)?"":NetworkId==MeteredNetwork?"Metered networks":"Selected network",
         Address??"",RemotePort==0?"":"Remote port "+RemotePort,LocalPort==0?"":"Local port "+LocalPort,
@@ -60,6 +52,7 @@ sealed partial record Cap
     public bool ConditionsValid=>StartMinute is >=0 and <1440 && EndMinute is >=0 and <1440 &&
         QuotaMiB is >=0 and <=1000000000 &&
         DaysMask is >=1 and <=127 &&
+        (Schedule==null || Schedule.Valid) &&
         QuotaPeriod is "Month" or "Week" or "Day" &&
         Id!=null && !Id.Contains('#') && Id.Length<=32 &&
         NetworkId!=null && NetworkId.Length<=64 &&

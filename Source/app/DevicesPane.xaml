@@ -148,10 +148,38 @@
          <StackPanel x:Name="RuleEditor" Visibility="Collapsed">
           <ComboBox x:Name="RuleKind" SelectionChanged="SelectRule" AutomationProperties.Name="Internet rule"/>
           <TextBlock x:Name="RuleHint" TextWrapping="Wrap" FontSize="12" Margin="0,5"/>
+          <StackPanel x:Name="RouterSchedulePicker" Visibility="Collapsed" Margin="0,0,0,6">
+           <WrapPanel x:Name="RouterScheduleDays" Margin="0,0,0,4"/>
+           <WrapPanel>
+            <TextBox x:Name="RouterSchedStart" Width="56" MaxLength="5" Text="21:00" TextChanged="RouterScheduleInputsChanged" AutomationProperties.Name="Router schedule start"/>
+            <TextBlock Text="–" VerticalAlignment="Center" Margin="5,0"/>
+            <TextBox x:Name="RouterSchedEnd" Width="56" MaxLength="5" Text="06:00" TextChanged="RouterScheduleInputsChanged" AutomationProperties.Name="Router schedule end"/>
+           </WrapPanel>
+          </StackPanel>
           <TextBox x:Name="RuleValue" AutomationProperties.Name="Rule value"/>
           <WrapPanel Margin="0,5">
            <Button Content="Apply" Click="ApplyRule"/>
            <Button x:Name="RemoveRule" Content="Remove" Click="ApplyRule" Margin="5,0,0,0"/>
+          </WrapPanel>
+         </StackPanel>
+         <StackPanel x:Name="LocalSchedulePanel" Visibility="Collapsed" Margin="0,10,0,0">
+          <Separator Margin="0,0,0,8"/>
+          <TextBlock Text="Automatic access schedule" FontWeight="SemiBold" FontSize="13"/>
+          <TextBlock x:Name="LocalScheduleStatus" Text="No schedule set." Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,6"/>
+          <ComboBox x:Name="LocalScheduleMode" Margin="0,0,0,5" AutomationProperties.Name="Device schedule action"/>
+          <ComboBox x:Name="LocalSchedulePreset" SelectionChanged="LocalSchedulePresetChanged" Margin="0,0,0,5" AutomationProperties.Name="Device schedule preset"/>
+          <StackPanel x:Name="LocalScheduleCustom" Visibility="Collapsed" Margin="0,0,0,5">
+           <WrapPanel x:Name="LocalScheduleDays" Margin="0,0,0,4"/>
+           <WrapPanel>
+            <TextBox x:Name="LocalSchedStart" Width="56" MaxLength="5" Text="22:00" AutomationProperties.Name="Device schedule start"/>
+            <TextBlock Text="–" VerticalAlignment="Center" Margin="5,0"/>
+            <TextBox x:Name="LocalSchedEnd" Width="56" MaxLength="5" Text="06:00" AutomationProperties.Name="Device schedule end" Margin="0,0,8,0"/>
+            <CheckBox x:Name="LocalSchedOutside" Content="Outside hours" FontSize="12" VerticalAlignment="Center"/>
+           </WrapPanel>
+          </StackPanel>
+          <WrapPanel>
+           <Button Content="Save schedule" Click="SaveLocalScheduleClick"/>
+           <Button Content="Clear" Style="{StaticResource Flat}" Click="ClearLocalScheduleClick" Margin="6,0,0,0"/>
           </WrapPanel>
          </StackPanel>
         </StackPanel>
