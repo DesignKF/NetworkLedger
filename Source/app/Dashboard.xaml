@@ -175,6 +175,9 @@
      </Button>
     </Grid>
     <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,14">
+     <Button x:Name="EditNavigation" Click="EditNavigationClick" Style="{StaticResource Flat}" HorizontalAlignment="Left" Padding="12,6" ToolTip="Reorder sidebar" AutomationProperties.Name="Reorder sidebar">
+      <TextBlock x:Name="EditNavigationGlyph" Style="{StaticResource Glyph}" Text="&#xE70F;"/>
+     </Button>
      <StackPanel x:Name="BudgetCard" Margin="10,0,10,22" Visibility="Collapsed">
       <TextBlock Text="Monthly usage" FontWeight="SemiBold"/>
       <ProgressBar x:Name="BudgetBar" Height="5" Margin="0,10"/>
@@ -244,7 +247,8 @@
         <TextBlock x:Name="TopLatencyText" Text="… ms" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
        </StackPanel>
       </Button>
-      <Button x:Name="LayoutButton" Click="LayoutClick" Margin="0,0,10,0" ToolTip="Choose dashboard layout or return widgets">Layout</Button>
+      <Button x:Name="LayoutButton" Click="LayoutClick" Margin="0,0,10,0" ToolTip="Move and resize dashboard widgets">Edit</Button>
+      <Button x:Name="WidgetOptions" Style="{StaticResource Flat}" Click="WidgetOptionsClick" ToolTip="Dashboard options and floating widgets" AutomationProperties.Name="Dashboard options" Margin="0,0,6,0">•••</Button>
       <ComboBox x:Name="ThemeChoice" Width="86" SelectionChanged="SelectTheme" AutomationProperties.Name="Color theme">
        <ComboBoxItem Content="Light"/><ComboBoxItem Content="Dark"/>
       </ComboBox>
@@ -278,7 +282,10 @@
      <TextBlock Text="Through" VerticalAlignment="Center"/><DatePicker x:Name="DateEnd" Margin="9,0,0,0" SelectedDateChanged="CustomChanged"/>
     </StackPanel>
     <Border Background="{DynamicResource WarnFill}" CornerRadius="6" x:Name="Warning" Padding="12,8" Margin="0,0,0,12" Visibility="Collapsed">
-     <TextBlock TextWrapping="Wrap" x:Name="WarningText" Foreground="{DynamicResource WarnInk}"/>
+     <DockPanel>
+      <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="DismissWarnings" Content="Dismiss" ToolTip="Hide these warnings until they clear or the app restarts"/>
+      <TextBlock TextWrapping="Wrap" x:Name="WarningText" Foreground="{DynamicResource WarnInk}" VerticalAlignment="Center"/>
+     </DockPanel>
     </Border>
     <Border x:Name="HealthStrip" Background="{DynamicResource PanelFill}" BorderBrush="{DynamicResource CardEdge}" BorderThickness="1" CornerRadius="8" Padding="12,7" Margin="0,0,0,10" Visibility="Collapsed">
      <DockPanel>
@@ -411,7 +418,7 @@
       </StackPanel>
       <TextBlock x:Name="TableTitle" Style="{StaticResource Heading}" TextTrimming="CharacterEllipsis"/>
      </DockPanel>
-     <DataGrid x:Name="Programs" Grid.Row="1" CanUserResizeColumns="True" Sorting="Sort" SelectionChanged="InspectSelection">
+     <DataGrid x:Name="Programs" Grid.Row="1" VirtualizingPanel.ScrollUnit="Pixel" CanUserResizeColumns="True" Sorting="Sort" SelectionChanged="InspectSelection">
       <DataGrid.RowStyle>
        <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
         <Setter Property="ContextMenu" Value="{StaticResource AppContext}"/>

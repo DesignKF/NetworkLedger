@@ -39,6 +39,7 @@ sealed class ViewPreferences
     public int Scope {get;set;}
     public bool Columns {get;set;}
     public bool CustomLayout {get;set;}
+    public double[] WidgetHeights {get;set;}=[94,94,94,94,210,210];
     public int[] WidgetOrder {get;set;}=[0,1,2,3,4,5];
     public int[] WidgetSpans {get;set;}=[1,1,1,1,2,2];
     public List<string> Searches {get;set;}=new();
@@ -97,6 +98,8 @@ partial class Dashboard
                     saved.HistoryRetentionDays is not (0 or 30 or 90 or 180 or 365) ||
                     saved.Widths.Concat(saved.Heights).Any(n=>!double.IsFinite(n)||n<=0||n>100000))
                     throw new InvalidDataException("Invalid dashboard settings.");
+                if(saved.WidgetHeights is not {Length:6} || saved.WidgetHeights.Any(h=>!double.IsFinite(h) || h<94 || h>1600))
+                    saved.WidgetHeights=new ViewPreferences().WidgetHeights;
                 if(saved.WidgetOrder is not {Length:6} || !saved.WidgetOrder.Order().SequenceEqual(Enumerable.Range(0,6)))
                     saved.WidgetOrder=[0,1,2,3,4,5];
                 if(saved.WidgetSpans is not {Length:6} || saved.WidgetSpans.Where((n,i)=>n<(i<4?1:2) || n>4).Any())
@@ -464,8 +467,8 @@ partial class Dashboard
     void ArrangeBoard()
     {
         if(!Home) arranging=false;
-        LayoutButton.Content=arranging?"Done":"Layout";
-        LayoutButton.Visibility=DetachChart.Visibility=DetachTable.Visibility=ShowIf(Home);
+        LayoutButton.Content=arranging?"Done":"Edit";
+        WidgetOptions.Visibility=LayoutButton.Visibility=DetachChart.Visibility=DetachTable.Visibility=ShowIf(Home);
         if(gridActive) RestoreBoard();
         gridActive=UsesGrid;
         ShowPanels();
@@ -532,14 +535,26 @@ partial class Dashboard
     void LayoutClick(object sender,RoutedEventArgs e)
     {
         if(arranging){arranging=false;ArrangeBoard();SaveView();return;}
-        var menu=new ContextMenu{PlacementTarget=LayoutButton,Placement=PlacementMode.Bottom};
+        if(!view.CustomLayout)
+        {
+            view.WidgetSpans[4]=view.WidgetSpans[5]=view.Columns?2:4;
+            for(int i=0;i<6;i++)
+                if(Docked(i)) view.WidgetHeights[i]=Math.Clamp(Module(i).ActualHeight,i<4?94:210,1600);
+        }
+        view.CustomLayout=true;
+        arranging=true;
+        ArrangeBoard();
+    }
+    void WidgetOptionsClick(object sender,RoutedEventArgs e)
+    {
+        var menu=new ContextMenu{PlacementTarget=WidgetOptions,Placement=PlacementMode.Bottom};
         void Option(string label,Action action,bool selected=false)
         {
             var item=new MenuItem{Header=label,IsChecked=selected};
-            item.Click+=(_,_)=>{action();ArrangeBoard();SaveView();Refresh();};
+            item.Click+=(_,_)=>{arranging=false;action();ArrangeBoard();SaveView();Refresh();};
             menu.Items.Add(item);
         }
-        Option("Arrange widgets…",()=>{view.CustomLayout=true;arranging=true;});
+
         Option("Custom grid",()=>view.CustomLayout=true,view.CustomLayout);
         Option("Stack chart and apps",()=>{view.Columns=false;view.CustomLayout=false;},!view.CustomLayout && !view.Columns);
         Option("Side by side",()=>{view.Columns=true;view.CustomLayout=false;},!view.CustomLayout && view.Columns);
@@ -551,7 +566,7 @@ partial class Dashboard
         {
             foreach(var widget in widgets.Values.ToArray()) widget.Window.Close();
             var defaults=new ViewPreferences();
-            view.Widths=defaults.Widths;view.Heights=defaults.Heights;view.Columns=false;
+            view.WidgetHeights=defaults.WidgetHeights;view.Widths=defaults.Widths;view.Heights=defaults.Heights;view.Columns=false;
             view.WidgetBounds.Clear();
             view.CustomLayout=false;view.WidgetOrder=defaults.WidgetOrder;view.WidgetSpans=defaults.WidgetSpans;
         });
@@ -571,7 +586,11 @@ partial class Dashboard
             view.WidgetBounds[index]=[win.Left,win.Top,win.Width,win.Height];
             ScheduleSaveView();
         }
-        win.SourceInitialized+=(_,_)=>Appearance.Backdrop(win,2);
+        win.SourceInitialized+=(_,_)=>
+        {
+            Appearance.Backdrop(win,2);
+            EnableSnap(win,index);
+        };
         win.LocationChanged+=(_,_)=>SaveWidgetBounds();
         win.SizeChanged+=(_,_)=>SaveWidgetBounds();
         win.Closed+=(_,_)=>{widgets.Remove(index);if(!closed){view.WidgetBounds.Remove(index);SaveView();ArrangeBoard();Refresh();}};

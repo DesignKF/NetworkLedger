@@ -329,7 +329,8 @@ static class NetworkToolsRunner
             if(svc==0) throw new Win32Exception(Marshal.GetLastWin32Error());
             try
             {
-                ChangeServiceConfigW(svc,SvcNoChange,SvcAutoStart,SvcNoChange,null,null,0,null,null,null,null);
+                if(!ChangeServiceConfigW(svc,SvcNoChange,SvcAutoStart,SvcNoChange,null,null,0,null,null,null,null))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
                 if(QueryServiceStatus(svc,out var st) && st.dwCurrentState!=4)
                 {
                     if(!StartServiceW(svc,0,0))
@@ -374,22 +375,38 @@ static class NetworkToolsRunner
     public static async Task<(List<SharingCheckItem> Checks,List<ShareEntry> Shares)> DiagnoseFileSharingAsync(CancellationToken ct)
     {
         var checks=new List<SharingCheckItem>();
-        // 1. Network profile check via HNetCfg.FwPolicy2 CurrentProfileTypes
+        try
+        {
+            // Encode the network name so localized names round-trip through Windows PowerShell.
+            const string profiles="""
+                $ErrorActionPreference='Stop'
+                Get-NetConnectionProfile | ForEach-Object {
+                    $id=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_.Name))
+                    "$($_.InterfaceIndex)|$id|$($_.NetworkCategory)"
+                }
+                """;
+            var (ok,output)=await RunCommandAsync(PowerShell,["-NoProfile","-NonInteractive","-Command",profiles],ct,15000);
+            if(!ok || output.Length==0)throw new IOException(output.Length==0?"No active network profile found.":output);
+            foreach(var line in output.Split('\n',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries))
+            {
+                var fields=line.Split('|');
+                if(fields.Length!=3 || !int.TryParse(fields[0],out int index))throw new IOException("Unexpected Windows network profile response.");
+                var name=Encoding.UTF8.GetString(Convert.FromBase64String(fields[1]));
+                bool isPublic=fields[2]=="Public";
+                checks.Add(new($"profile:{index}:{fields[1]}",$"Active Network Profile · {name} ({index})",
+                    isPublic?ShareHealthSeverity.Issue:ShareHealthSeverity.Ok,
+                    isPublic?"Public. Only switch to Private on a trusted network for sharing.":"Current profile: "+fields[2],isPublic));
+            }
+        }
+        catch(Exception ex) when(!ct.IsCancellationRequested)
+        {
+            checks.Add(new("profile_error","Active Network Profile",ShareHealthSeverity.Warning,ex.Message,false));
+        }
         await Task.Run(()=>
         {
             try
             {
                 dynamic policy=Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FwPolicy2",true)!)!;
-                int profileMask=(int)policy.CurrentProfileTypes;
-                bool isPub=(profileMask & 4)!=0;
-                bool isPriv=(profileMask & 2)!=0;
-                bool isDom=(profileMask & 1)!=0;
-                string profileName=isPub?"Public (Blocks discovery & file sharing)":isPriv?"Private":isDom?"Domain":"Unknown";
-                checks.Add(new("profile","Active Network Profile",
-                    isPub?ShareHealthSeverity.Issue:ShareHealthSeverity.Ok,
-                    isPub?"Current network is set to Public. Windows blocks LAN file sharing on Public networks.":"Current profile: "+profileName,
-                    isPub));
-
                 // Firewall groups check
                 bool hasDiscovery=false,enabledDiscovery=false,hasFileSharing=false,enabledFileSharing=false;
                 foreach(dynamic rule in policy.Rules)
@@ -443,9 +460,9 @@ static class NetworkToolsRunner
                     smbOk?"SMB 2/3 modern file sharing protocol is enabled.":"SMB 2/3 was explicitly disabled in the registry (SMB2=0).",
                     !smbOk));
             }
-            catch
+            catch(Exception ex)
             {
-                checks.Add(new("smb2","SMB 2/3 Protocol",ShareHealthSeverity.Ok,"Default SMB 2/3 enabled.",false));
+                checks.Add(new("smb2","SMB 2/3 Protocol",ShareHealthSeverity.Warning,ex.Message,false));
             }
         },ct).ConfigureAwait(false);
 
@@ -459,15 +476,25 @@ static class NetworkToolsRunner
         return (checks,shares);
     }
 
+    static string PowerShell=>Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
+
     public static async Task<string> FixSharingIssueAsync(string key,CancellationToken ct)
     {
-        if(key=="profile")
+        if(key.StartsWith("profile:",StringComparison.Ordinal))
         {
-            // Switch non-domain Public connected adapters to Private via PowerShell NetTCPIP cmdlet
-            var (ok,output)=await RunCommandAsync(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
-                ["-NoProfile","-NonInteractive","-Command","Get-NetConnectionProfile | Where-Object {$_.NetworkCategory -eq 'Public'} | Set-NetConnectionProfile -NetworkCategory Private"],ct,15000).ConfigureAwait(false);
-            if(!ok) throw new InvalidOperationException(output==""?"Could not change Network Profile to Private (Administrator required).":output);
-            return "Active network profile changed from Public to Private.";
+            var parts=key.Split(':');
+            if(parts.Length!=3 || !int.TryParse(parts[1],out int index) || index<1)throw new ArgumentException("Invalid interface.");
+            var encoded=Convert.ToBase64String(Convert.FromBase64String(parts[2]));
+            string command=$$"""
+                $ErrorActionPreference='Stop'
+                $name=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{{encoded}}'))
+                $match=@(Get-NetConnectionProfile -InterfaceIndex {{index}} | Where-Object { $_.Name -ceq $name -and $_.NetworkCategory -eq 'Public' })
+                if($match.Count -ne 1){throw 'Network changed. Scan again.'}
+                $match[0] | Set-NetConnectionProfile -NetworkCategory Private -ErrorAction Stop
+                """;
+            var (ok,output)=await RunCommandAsync(PowerShell,["-NoProfile","-NonInteractive","-Command",command],ct,15000);
+            if(!ok)throw new InvalidOperationException(output==""?"Could not change profile. Check administrator rights or network policy.":output);
+            return "Requested Private profile.";
         }
         if(key=="fw_discovery")
         {

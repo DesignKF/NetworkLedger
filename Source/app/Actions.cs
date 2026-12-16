@@ -340,6 +340,12 @@ partial class Dashboard
         else UpdateWidgets();
     }
 
+    readonly HashSet<string> dismissedWarnings=new();
+    void DismissWarnings(object sender,RoutedEventArgs e)
+    {
+        if(Warning.Tag is string[] current) dismissedWarnings.UnionWith(current);
+        UpdateStatus();
+    }
     void UpdateStatus()
     {
         var error=captureError??capture?.Error;
@@ -361,6 +367,11 @@ partial class Dashboard
         if(!SpeedPageOpen && bandwidth.Limits.Any(c=>bandwidth.State(c.RuleKey).StartsWith("Unavailable")))
             parts.Add("A traffic rule is unavailable. Check Traffic rules.");
         if(dateError!=null) parts.Add(dateError);
+        // A cleared issue can surface again. Count changes alone are the same incident.
+        string WarningKey(string text)=>text.EndsWith(" dropped events")?"dropped events":text;
+        dismissedWarnings.IntersectWith(parts.Select(WarningKey));
+        parts.RemoveAll(text=>dismissedWarnings.Contains(WarningKey(text)));
+        Warning.Tag=parts.Select(WarningKey).ToArray();
         Warning.Visibility=ShowIf(parts.Count!=0);
         WarningText.Text=string.Join("   •   ",parts);
         Status.Text=startingCapture?"Starting…":Recording?"Recording":error!=null?"Stopped":"Paused";

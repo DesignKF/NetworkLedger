@@ -9,7 +9,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Ledger.ico</ApplicationIcon>
-    <Version>3.8.0</Version>
+    <Version>3.8.1</Version>
     <AssemblyName>NetworkLedger</AssemblyName>
   </PropertyGroup>
   <ItemGroup>

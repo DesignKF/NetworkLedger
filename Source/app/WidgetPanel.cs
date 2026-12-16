@@ -10,66 +10,73 @@ namespace NetworkLedger;
 sealed class WidgetPanel : Panel
 {
     const double Gap=12;
-    readonly List<(int First,int Count,int Units,double Height)> rows=new();
-    double minimum;
     public int[] Spans=[1,1,1,1,2,2];
+    public double[] Heights=[94,94,94,94,210,210];
+    public int[] Order=[0,1,2,3,4,5];
+    readonly List<(Grid Cell,Rect Area)> layout=new();
 
+    // A ScrollViewer measures its content with infinite height. Include the viewport
+    // minimum before measuring virtualized children so they realize the visible rows.
     protected override Size MeasureOverride(Size available)
     {
-        rows.Clear();
-        minimum=0;
-        int first=0,units=0;
+        layout.Clear();
+        var cells=Children.Cast<Grid>().OrderBy(c=>Array.IndexOf(Order,(int)c.Tag)).ToArray();
+        var rows=new List<(int First,int End,int Units,double Height)>();
         double width=0,height=0;
+        int first=0,units=0;
         void Finish(int end)
         {
-            if(end==first) return;
-            rows.Add((first,end-first,units,height));
-            minimum+=height+(first>0?Gap:0);
+            if(first==end)return;
+            rows.Add((first,end,units,height));
             first=end;units=0;width=height=0;
         }
-        for(int i=0;i<Children.Count;i++)
+        for(int i=0;i<cells.Length;i++)
         {
-            var child=(Grid)Children[i];
-            int index=(int)child.Tag;
-            int span=Spans[index];
-            double minWidth=index<4?155:390;
-            if(units+span>4 || width+minWidth>available.Width) Finish(i);
-            units+=span;
+            int id=(int)cells[i].Tag;
+            double minWidth=id<4?155:390;
+            if(units+Spans[id]>4 || width+minWidth>available.Width)Finish(i);
+            units+=Spans[id];
             width+=minWidth+Gap;
-            height=Math.Max(height,index<4?94:210);
+            height=Math.Max(height,Math.Max(id<4?94:210,Heights[id]));
         }
-        Finish(Children.Count);
+        Finish(cells.Length);
+        double content=rows.Sum(r=>r.Height);
+        double gaps=Gap*Math.Max(0,rows.Count-1);
+        double viewport=double.IsFinite(available.Height)?Math.Max(available.Height,MinHeight):MinHeight;
+        double scale=content>0?Math.Max(1,(viewport-gaps)/content):1;
+        double y=0;
         foreach(var row in rows)
         {
-            double unit=(available.Width-Gap*(row.Count-1))/row.Units;
-            for(int i=row.First;i<row.First+row.Count;i++)
+            double x=0;
+            double unit=(available.Width-Gap*(row.End-row.First-1))/row.Units;
+            for(int i=row.First;i<row.End;i++)
             {
-                var child=(Grid)Children[i];
-                child.Measure(new Size(Math.Max(0,unit*Spans[(int)child.Tag]),row.Height));
+                var cell=cells[i];
+                var area=new Rect(x,y,Math.Max(0,unit*Spans[(int)cell.Tag]),row.Height*scale);
+                cell.Measure(area.Size);
+                layout.Add((cell,area));
+                x+=area.Width+Gap;
             }
+            y+=row.Height*scale+Gap;
         }
-        return new Size(available.Width,minimum);
+        return new Size(available.Width,Math.Max(0,y-Gap));
     }
-
     protected override Size ArrangeOverride(Size final)
     {
-        double y=0;
-        double scale=minimum>0?1+Math.Max(0,final.Height-minimum)/(minimum-Gap*(rows.Count-1)):1;
-        foreach(var row in rows)
-        {
-            double x=0,height=row.Height*scale;
-            double unit=(final.Width-Gap*(row.Count-1))/row.Units;
-            for(int i=row.First;i<row.First+row.Count;i++)
-            {
-                var child=(Grid)Children[i];
-                double width=unit*Spans[(int)child.Tag];
-                child.Arrange(new Rect(x,y,Math.Max(0,width),height));
-                x+=width+Gap;
-            }
-            y+=height+Gap;
-        }
+        foreach(var (cell,area) in layout)cell.Arrange(area);
         return final;
     }
+    public void ResizeRow(int id,double height)
+    {
+        var current=layout.First(pair=>(int)pair.Cell.Tag==id);
+        foreach(var (cell,area) in layout.Where(pair=>pair.Area.Y==current.Area.Y))
+        {
+            int index=(int)cell.Tag;
+            Heights[index]=Math.Clamp(height,index<4?94:210,1600);
+        }
+        InvalidateMeasure();
+    }
+
 }
 
 partial class Dashboard
@@ -112,6 +119,8 @@ partial class Dashboard
         Board.RowDefinitions[4].Height=Stars(1);
         foreach(var col in Board.ColumnDefinitions){col.MinWidth=0;col.Width=new GridLength(0);}
         Board.ColumnDefinitions[0].Width=Stars(1);
+        WidgetGrid.Order=view.CustomLayout?view.WidgetOrder:[0,1,2,3,4,5];
+        WidgetGrid.Heights=view.CustomLayout?view.WidgetHeights:[94,94,94,94,210,210];
         WidgetGrid.Spans=view.CustomLayout?view.WidgetSpans:[1,1,1,1,4,4];
         for(int i=0;i<6;i++)
         {
@@ -137,18 +146,36 @@ partial class Dashboard
     Grid? dragging;
     void AddMoveControl(Grid slot,int index)
     {
-        var overlay=new Border{Background=Appearance.Brush("PanelFill"),CornerRadius=new CornerRadius(10),
+        var overlay=new Border{Opacity=0.65,Background=Appearance.Brush("PanelFill"),CornerRadius=new CornerRadius(10),
             BorderBrush=Appearance.Brush("CardEdge"),BorderThickness=new Thickness(1)};
         var move=new Button{Content="⠿  "+titles[index]+"  ▾",Cursor=Cursors.SizeAll,Padding=new Thickness(9,7,9,7),
             VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,
-            ToolTip="Drag onto another widget to swap positions, or click for size and position."};
+            ToolTip="Drag to reposition. Drag the bottom or right edge to resize."};
         slot.Children.Add(overlay);
         var tools=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
         tools.Children.Add(move);
-        var hint=new TextBlock{Text="Drag to swap · Click to size",HorizontalAlignment=HorizontalAlignment.Center,FontSize=11,Margin=new Thickness(0,5,0,0)};
+        var hint=new TextBlock{Text="Drag to move",HorizontalAlignment=HorizontalAlignment.Center,FontSize=11,Margin=new Thickness(0,5,0,0)};
         hint.SetResourceReference(ForegroundProperty,"Muted");
         tools.Children.Add(hint);
         slot.Children.Add(tools);
+        var right=new Thumb{Width=9,HorizontalAlignment=HorizontalAlignment.Right,Cursor=Cursors.SizeWE,ToolTip="Resize width",Opacity=0.6};
+        var bottom=new Thumb{Height=9,VerticalAlignment=VerticalAlignment.Bottom,Cursor=Cursors.SizeNS,ToolTip="Resize row height",Opacity=0.6};
+        slot.Children.Add(right);
+        slot.Children.Add(bottom);
+        Point start=default;
+        double initialHeight=0;
+        int initialSpan=0;
+        right.DragStarted+=(_,_)=>{start=Mouse.GetPosition(WidgetGrid);initialSpan=view.WidgetSpans[index];};
+        right.DragDelta+=(_,_)=>
+        {
+            int shift=(int)Math.Round((Mouse.GetPosition(WidgetGrid).X-start.X)/Math.Max(40,WidgetGrid.ActualWidth/6));
+            view.WidgetSpans[index]=Math.Clamp(initialSpan+shift,index<4?1:2,4);
+            WidgetGrid.InvalidateMeasure();
+        };
+        bottom.DragStarted+=(_,_)=>{start=Mouse.GetPosition(WidgetGrid);initialHeight=slot.ActualHeight;};
+        bottom.DragDelta+=(_,_)=>WidgetGrid.ResizeRow(index,initialHeight+Mouse.GetPosition(WidgetGrid).Y-start.Y);
+        right.DragCompleted+=(_,_)=>SaveView();
+        bottom.DragCompleted+=(_,_)=>SaveView();
         move.Click+=(_,_)=>WidgetMenu(move,index);
         Point origin=default;
         move.PreviewMouseLeftButtonDown+=(_,e)=>origin=e.GetPosition(slot);
@@ -159,24 +186,42 @@ partial class Dashboard
             move.ReleaseMouseCapture();
             dragging=slot;
             try{DragDrop.DoDragDrop(move,new DataObject(WidgetDrag,titles[index]),DragDropEffects.Move);}
-            finally{dragging=null;}
+            finally
+            {
+                dragging=null;
+                WidgetGrid.Order=view.WidgetOrder;
+                WidgetGrid.InvalidateMeasure();
+                overlay.Background=Appearance.Brush("PanelFill");
+            }
         };
         slot.AllowDrop=true;
         slot.PreviewDragOver+=(_,e)=>
         {
-            bool valid=dragging!=null && dragging!=slot && dragging.Parent==WidgetGrid && e.Data.GetDataPresent(WidgetDrag);
+            bool valid=dragging?.Parent==WidgetGrid && e.Data.GetDataPresent(WidgetDrag);
+            if(valid && dragging!=slot)
+            {
+                var point=e.GetPosition(slot);
+                bool after=slot.ActualWidth>WidgetGrid.ActualWidth*0.8?point.Y>slot.ActualHeight/2:point.X>slot.ActualWidth/2;
+                WidgetGrid.Order=InsertWidget(view.WidgetOrder,(int)dragging!.Tag,index,after);
+                WidgetGrid.InvalidateMeasure();
+            }
             e.Effects=valid?DragDropEffects.Move:DragDropEffects.None;
-            overlay.Background=Appearance.Brush(valid?"NavSelected":"PanelFill");
-            move.BorderBrush=Appearance.Brush(valid?"Accent":"CardEdge");
             e.Handled=true;
         };
-        slot.DragLeave+=(_,_)=>{overlay.Background=Appearance.Brush("PanelFill");move.BorderBrush=Appearance.Brush("CardEdge");};
         slot.PreviewDrop+=(_,e)=>
         {
-            e.Handled=true;
-            if(dragging is Grid source && source!=slot && source.Parent==WidgetGrid && e.Data.GetDataPresent(WidgetDrag))
-                SwapWidgets((int)source.Tag,index);
+            if(dragging?.Parent!=WidgetGrid || !e.Data.GetDataPresent(WidgetDrag))return;
+            view.WidgetOrder=WidgetGrid.Order;
+            e.Handled=true;e.Effects=DragDropEffects.Move;
+            ArrangeBoard();SaveView();
         };
+    }
+
+    internal static int[] InsertWidget(int[] order,int source,int target,bool after)
+    {
+        var result=order.Where(i=>i!=source).ToList();
+        result.Insert(result.IndexOf(target)+(after?1:0),source);
+        return result.ToArray();
     }
 
     void SwapWidgets(int source,int target)

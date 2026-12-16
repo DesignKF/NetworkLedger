@@ -8,6 +8,24 @@ namespace NetworkLedger;
 
 partial class Dashboard
 {
+    bool editingNavigation;
+    void EditNavigationClick(object sender,RoutedEventArgs e)
+    {
+        editingNavigation=!editingNavigation;
+        if(editingNavigation && view.SidebarCollapsed) ApplySidebarState(false);
+        EditNavigationGlyph.Text=editingNavigation?"\uE73E":"\uE70F";
+        EditNavigation.ToolTip=editingNavigation?"Done rearranging":"Reorder sidebar";
+        System.Windows.Automation.AutomationProperties.SetName(EditNavigation,(string)EditNavigation.ToolTip);
+        foreach(var nav in defaultNav)
+        {
+            nav.Cursor=editingNavigation?Cursors.SizeAll:Cursors.Hand;
+            if(nav.Template.FindName("NavGlyph",nav) is TextBlock glyph)
+            {
+                if(editingNavigation) glyph.Text="⠿";
+                else glyph.ClearValue(TextBlock.TextProperty);
+            }
+        }
+    }
     RadioButton[] defaultNav=[];
     readonly Dictionary<DataGrid,Visibility[]> defaultColumns=[];
     void InitializeCustomization()
@@ -26,7 +44,16 @@ partial class Dashboard
             nav.ContextMenu=new ContextMenu();
             nav.AllowDrop=true;
             Point? start=null;
-            nav.PreviewMouseLeftButtonDown+=(_,e)=>start=e.GetPosition(NavItems);
+            nav.PreviewMouseLeftButtonDown+=(_,e)=>
+            {
+                start=e.GetPosition(NavItems);
+                if(editingNavigation){nav.CaptureMouse();e.Handled=true;}
+            };
+            nav.PreviewMouseLeftButtonUp+=(_,e)=>
+            {
+                start=null;
+                if(editingNavigation){nav.ReleaseMouseCapture();e.Handled=true;}
+            };
             nav.PreviewMouseMove+=(_,e)=>
             {
                 if(start is not {} origin || e.LeftButton!=MouseButtonState.Pressed ||

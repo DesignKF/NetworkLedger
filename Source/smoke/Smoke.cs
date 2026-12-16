@@ -194,6 +194,28 @@ static class Smoke
                 Console.WriteLine(name+" "+w.TableTitle.Text+" "+w.Programs.Items.Count);
             }
             Render("dashboard");
+            var layout=Field<ViewPreferences>("view");
+            w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!layout.CustomLayout) throw new Exception("Edit dashboard did not enable widget layout");
+            layout.WidgetSpans[4]=layout.WidgetSpans[5]=2;
+            layout.WidgetHeights=[94,94,94,94,210,210];
+            typeof(Dashboard).GetMethod("ArrangeBoard",flags)!.Invoke(w,null);
+            foreach(bool collapsed in new[]{true,false})
+            {
+                w.ApplySidebarState(collapsed,save:false);
+                Render(collapsed?"apps-narrow-sidebar":"apps-wide-sidebar");
+                int completeRows=Math.Min(w.Programs.Items.Count,(int)((w.Programs.ActualHeight-w.Programs.ColumnHeaderHeight-18)/w.Programs.RowHeight));
+                if(completeRows<2 || w.Programs.ItemContainerGenerator.ContainerFromIndex(completeRows-1) is not DataGridRow row ||
+                    row.TranslatePoint(new Point(),w.Programs).Y>=w.Programs.ActualHeight)
+                    throw new Exception("Top applications did not realize rows to the bottom");
+            }
+            w.EditNavigation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            w.EditNavigation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            layout.CustomLayout=false;
+            typeof(Dashboard).GetMethod("ArrangeBoard",flags)!.Invoke(w,null);
+            w.UpdateLayout();
+            Console.WriteLine("PASS: Top applications fills the resized dashboard with sidebar expanded and collapsed");
             if(w.Frequency.SelectedIndex!=1) throw new Exception("Expected weekly update checks by default");
             w.SettingsNav.IsChecked=true;
             w.Frequency.SelectedIndex=4;

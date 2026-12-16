@@ -14,6 +14,7 @@ const string other=@"D:\Apps\sample.exe";
 try
 {
     var ledger=new Ledger(temp);
+    await SharingRepairTests.Run(Check);
     await DeviceTests.Run(temp,Check);
     AlertTests.Run(temp,Check);
     ConnectionTests.Run(temp,Check);

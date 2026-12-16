@@ -1,0 +1,75 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+
+namespace NetworkLedger;
+
+partial class Dashboard
+{
+    // Native title-bar moves run a Windows modal loop. Preview in dashboard
+    // coordinates and commit only on exit from that loop, never on resize.
+    void EnableSnap(Window window,int source)
+    {
+        var host=(HwndSource)PresentationSource.FromVisual(window);
+        var layer=new Canvas{IsHitTestVisible=false};
+        Grid.SetRowSpan(layer,5);
+        Grid.SetColumnSpan(layer,3);
+        var highlight=new Border{CornerRadius=new CornerRadius(8),BorderThickness=new Thickness(3),Opacity=.65};
+        highlight.SetResourceReference(Border.BorderBrushProperty,"Accent");
+        highlight.SetResourceReference(Border.BackgroundProperty,"NavSelected");
+        layer.Children.Add(highlight);
+        int target=-1;
+        bool after=false,horizontal=false;
+        void Preview()
+        {
+            target=-1;
+            Board.Children.Remove(layer);
+            if(!Home || !IsVisible || WindowState==WindowState.Minimized || closed)return;
+            var cursor=System.Windows.Forms.Cursor.Position;
+            var point=Board.PointFromScreen(new Point(cursor.X,cursor.Y));
+            if(!new Rect(Board.RenderSize).Contains(point))return;
+            foreach(int i in view.WidgetOrder.Where(Docked))
+            {
+                var tile=Module(i);
+                if(!tile.IsVisible)continue;
+                var rect=new Rect(tile.TranslatePoint(new Point(),Board),tile.RenderSize);
+                if(!rect.Contains(point))continue;
+                target=i;
+                double x=(point.X-rect.X)/rect.Width,y=(point.Y-rect.Y)/rect.Height;
+                horizontal=Math.Abs(x-.5)>Math.Abs(y-.5);
+                after=(horizontal?x:y)>.5;
+                if(horizontal){rect.Width/=2;if(after)rect.X+=rect.Width;}
+                else{rect.Height/=2;if(after)rect.Y+=rect.Height;}
+                Canvas.SetLeft(highlight,rect.X);Canvas.SetTop(highlight,rect.Y);
+                highlight.Width=rect.Width;highlight.Height=rect.Height;
+                Board.Children.Add(layer);
+                break;
+            }
+        }
+        nint Hook(nint hwnd,int message,nint wParam,nint lParam,ref bool handled)
+        {
+            const int moving=0x0216,exitMove=0x0232;
+            if(message==moving)Preview();
+            if(message==exitMove && target>=0)
+            {
+                Board.Children.Remove(layer);
+                int destination=target;
+                target=-1;
+                if(System.Windows.Input.Keyboard.IsKeyDown(System.Windows.Input.Key.Escape))return 0;
+                Dispatcher.BeginInvoke(new Action(()=>
+                {
+                    if(closed || !Home || !widgets.ContainsKey(source) || !Docked(destination))return;
+                    if(!view.CustomLayout && !view.Columns)view.WidgetSpans[4]=view.WidgetSpans[5]=4;
+                    view.CustomLayout=true;
+                    view.WidgetOrder=InsertWidget(view.WidgetOrder,source,destination,after);
+                    view.WidgetSpans[source]=view.WidgetSpans[destination]=horizontal?2:4;
+                    window.Close();
+                }));
+            }
+            return 0;
+        }
+        host.AddHook(Hook);
+        window.Closed+=(_,_)=>{Board.Children.Remove(layer);if(!host.IsDisposed)host.RemoveHook(Hook);};
+    }
+}

@@ -325,60 +325,69 @@ public partial class ToolsPane : UserControl
     // ---- 2: File Sharing Troubleshooter & Auto-Fixer ----
     async void SharingScanClick(object sender,RoutedEventArgs e)=>await ScanSharingAsync();
 
+    readonly ObservableCollection<SharingCheckItem> sharingRows=new();
+    void SharingBusy(bool busy)
+    {
+        SharingScanBtn.IsEnabled=SharingFixAllBtn.IsEnabled=SharingChecksGrid.IsEnabled=!busy;
+        SharingFixAllBtn.Visibility=sharingRows.Any(row=>row.ShowFix)?Visibility.Visible:Visibility.Collapsed;
+    }
     async Task ScanSharingAsync()
     {
         var cts=BeginOp();
-        SharingScanBtn.IsEnabled=false;
+        SharingBusy(true);
+        SharingSummaryText.Text="Checking local sharing settings…";
         try
         {
             var (checks,shares)=await NetworkToolsRunner.DiagnoseFileSharingAsync(cts.Token);
-            SharingChecksGrid.ItemsSource=checks;
+            if(cts!=opCts)return;
+            sharingRows.Clear();
+            foreach(var row in checks)sharingRows.Add(row);
+            SharingChecksGrid.ItemsSource=sharingRows;
             LocalSharesGrid.ItemsSource=shares;
-            int issues=checks.Count(c=>c.Severity==ShareHealthSeverity.Issue);
-            SharingSummaryText.Text=issues==0
-                ?"All checked file sharing & network discovery services, profile, and firewall rules look healthy."
-                :$"Found {issues} issue{(issues==1?"":"s")} blocking local network file sharing. Click 'Fix All Issues' or fix individual items below.";
-            SharingFixAllBtn.IsEnabled=checks.Any(c=>c.CanFix);
+            int issues=checks.Count(c=>c.Severity!=ShareHealthSeverity.Ok);
+            SharingSummaryText.Text=issues==0?"All sharing checks passed.":$"{issues} items need attention. Review the details before making changes.";
         }
-        catch(OperationCanceledException){}
-        catch(Exception ex){ToolNotice.Show(ex.Message);}
-        finally{SharingScanBtn.IsEnabled=true;CancelIfSelf(cts);}
+        catch(Exception ex){SharingSummaryText.Text=cts.IsCancellationRequested?"Check cancelled.":ex.Message;}
+        finally{SharingBusy(false);CancelIfSelf(cts);}
     }
-
     async void SharingFixOneClick(object sender,RoutedEventArgs e)
     {
-        if(((Button)sender).DataContext is not SharingCheckItem item || !item.CanFix) return;
-        var cts=BeginOp();
-        try
-        {
-            var msg=await NetworkToolsRunner.FixSharingIssueAsync(item.Key,cts.Token);
-            ToolNotice.Show(msg,false);
-            await ScanSharingAsync();
-        }
-        catch(Exception ex){ToolNotice.Show(ex.Message);}
-        finally{CancelIfSelf(cts);}
+        if(((Button)sender).DataContext is SharingCheckItem {ShowFix:true} item)await RepairSharing([item]);
     }
+    async void SharingFixAllClick(object sender,RoutedEventArgs e)=>
+        await RepairSharing(sharingRows.Where(c=>c.ShowFix).ToList());
 
-    async void SharingFixAllClick(object sender,RoutedEventArgs e)
+    async Task RepairSharing(List<SharingCheckItem> items)
     {
-        if(SharingChecksGrid.ItemsSource is not IEnumerable<SharingCheckItem> items) return;
-        var fixable=items.Where(c=>c.CanFix).ToList();
-        if(fixable.Count==0) return;
+        if(items.Count==0 || !SharingScanBtn.IsEnabled)return;
+        var changes=items.Select(i=>i.Title+(i.Key.StartsWith("profile:")?" → Private":
+            i.Key.StartsWith("svc:")?" → Automatic and running":" → Enabled"));
+        if(MessageBox.Show(Window.GetWindow(this),"Apply these changes on a trusted network? Sharing can make this PC visible to other devices.\n\n"+
+            string.Join("\n",changes),"Confirm sharing repairs",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         var cts=BeginOp();
-        SharingFixAllBtn.IsEnabled=false;
-        int fixedCount=0;
+        SharingBusy(true);
+        int completed=0;
+        void Report(SharingCheckItem item)
+        {
+            var previous=sharingRows.First(c=>c.Key==item.Key);
+            sharingRows[sharingRows.IndexOf(previous)]=item;
+            if(item.Progress==null)completed++;
+            else SharingSummaryText.Text=$"{item.Progress} {completed+1} of {items.Count} · {item.Title}";
+        }
         try
         {
-            foreach(var item in fixable)
-            {
-                await NetworkToolsRunner.FixSharingIssueAsync(item.Key,cts.Token);
-                fixedCount++;
-            }
-            ToolNotice.Show($"Fixed {fixedCount} file sharing configuration issue{(fixedCount==1?"":"s")}.",false);
-            await ScanSharingAsync();
+            var results=await SharingRepairs.Run(items,NetworkToolsRunner.FixSharingIssueAsync,
+                async token=>(await NetworkToolsRunner.DiagnoseFileSharingAsync(token)).Checks,Report,cts.Token);
+            int passed=results.Count(r=>r.Severity==ShareHealthSeverity.Ok);
+            SharingSummaryText.Text=$"{passed} of {items.Count} repairs verified. "+(passed==items.Count?"All requested checks passed.":"Review remaining issues below. Hover over details for the full message.");
         }
-        catch(Exception ex){ToolNotice.Show($"Fixed {fixedCount}, then hit error: {ex.Message}");}
-        finally{SharingFixAllBtn.IsEnabled=true;CancelIfSelf(cts);}
+        catch(Exception ex){SharingSummaryText.Text=cts.IsCancellationRequested?"Repair interrupted. Scan again to verify.":ex.Message;}
+        finally
+        {
+            foreach(var row in sharingRows.Where(r=>r.Progress!=null).ToArray())
+                sharingRows[sharingRows.IndexOf(row)]=row with {Progress=null,Retry=true};
+            SharingBusy(false);CancelIfSelf(cts);
+        }
     }
 
     async void TestRemoteShareClick(object sender,RoutedEventArgs e)

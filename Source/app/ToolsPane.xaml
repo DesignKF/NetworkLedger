@@ -3,6 +3,9 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:local="clr-namespace:NetworkLedger"
  Foreground="{DynamicResource Ink}">
+ <UserControl.Resources>
+  <BooleanToVisibilityConverter x:Key="SharingVisibility"/>
+ </UserControl.Resources>
  <Grid>
   <Grid.RowDefinitions>
    <RowDefinition Height="Auto"/>
@@ -140,7 +143,7 @@
     <DockPanel>
      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
       <Button x:Name="SharingScanBtn" Content="Scan Sharing Health" Click="SharingScanClick" Margin="0,0,8,0"/>
-      <Button x:Name="SharingFixAllBtn" Content="Fix All Issues" Click="SharingFixAllClick" Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}"/>
+      <Button x:Name="SharingFixAllBtn" Visibility="Collapsed" Content="Fix All Issues" Click="SharingFixAllClick" Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}"/>
      </StackPanel>
      <StackPanel VerticalAlignment="Center">
       <TextBlock Text="Windows Network Discovery &amp; SMB File Sharing Doctor" FontWeight="SemiBold"/>
@@ -151,12 +154,16 @@
    <Border Grid.Row="1" Style="{DynamicResource Panel}" Padding="6" Margin="0,0,0,12">
     <DataGrid x:Name="SharingChecksGrid" RowHeight="42" CanUserSortColumns="False">
      <DataGrid.Columns>
-      <DataGridTextColumn Header="Status" Binding="{Binding StatusLabel, Mode=OneWay}" Width="74" FontWeight="SemiBold"/>
+      <DataGridTextColumn Header="Status" Binding="{Binding StatusLabel, Mode=OneWay}" Width="94" FontWeight="SemiBold"/>
       <DataGridTextColumn Header="Component" Binding="{Binding Title, Mode=OneWay}" Width="1.3*" FontWeight="SemiBold"/>
-      <DataGridTextColumn Header="Details" Binding="{Binding Detail, Mode=OneWay}" Width="2.4*"/>
+      <DataGridTemplateColumn Header="Details" Width="2.4*">
+       <DataGridTemplateColumn.CellTemplate><DataTemplate>
+        <TextBlock Text="{Binding Detail}" ToolTip="{Binding Detail}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+       </DataTemplate></DataGridTemplateColumn.CellTemplate>
+      </DataGridTemplateColumn>
       <DataGridTemplateColumn Header="" Width="92">
        <DataGridTemplateColumn.CellTemplate><DataTemplate>
-        <Button Content="Fix" Click="SharingFixOneClick" Padding="10,4" IsEnabled="{Binding CanFix, Mode=OneWay}"/>
+        <Button Content="{Binding ButtonLabel}" Click="SharingFixOneClick" Padding="10,4" Visibility="{Binding ShowFix,Converter={StaticResource SharingVisibility}}"/>
        </DataTemplate></DataGridTemplateColumn.CellTemplate>
       </DataGridTemplateColumn>
      </DataGrid.Columns>

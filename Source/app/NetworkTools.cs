@@ -62,12 +62,56 @@ sealed record SharingCheckItem(
     string Detail,
     bool CanFix)
 {
-    public string StatusLabel=>Severity switch
+    public string? Progress {get;init;}
+    public bool Retry {get;init;}
+    public string ButtonLabel=>Retry?"Retry":"Fix";
+    public bool ShowFix=>CanFix && Severity==ShareHealthSeverity.Issue && Progress==null;
+    public string StatusLabel=>Progress??(Severity switch
     {
         ShareHealthSeverity.Ok=>"OK",
         ShareHealthSeverity.Warning=>"Check",
         _=>"Issue"
-    };
+    });
+}
+
+static class SharingRepairs
+{
+    // Re-read the same check after each command. A vanished adapter or failed
+    // inspection is not evidence that a configuration change succeeded.
+    public static async Task<List<SharingCheckItem>> Run(IEnumerable<SharingCheckItem> requested,
+        Func<string,CancellationToken,Task<string>> fix,
+        Func<CancellationToken,Task<List<SharingCheckItem>>> inspect,
+        Action<SharingCheckItem> report,CancellationToken token)
+    {
+        var results=new List<SharingCheckItem>();
+        foreach(var item in requested.Where(i=>i.ShowFix).DistinctBy(i=>i.Key))
+        {
+            token.ThrowIfCancellationRequested();
+            report(item with {Progress="Fixing…"});
+            SharingCheckItem result;
+            try
+            {
+                var message=await fix(item.Key,token);
+                token.ThrowIfCancellationRequested();
+                report(item with {Progress="Checking…"});
+                var current=(await inspect(token)).FirstOrDefault(c=>c.Key==item.Key);
+                result=current switch
+                {
+                    {Severity:ShareHealthSeverity.Ok} => current with {Detail=message+" "+current.Detail},
+                    null => item with {Retry=true,Detail="Could not verify this item. Scan again before retrying."},
+                    _ => current with {Retry=true,Detail="Still needs attention. "+current.Detail}
+                };
+            }
+            catch(Exception ex) when(!token.IsCancellationRequested)
+            {
+                result=item with {Retry=true,Detail=ex is OperationCanceledException?"Timed out. Scan again to check the current state.":ex.Message};
+            }
+            token.ThrowIfCancellationRequested();
+            results.Add(result);
+            report(result);
+        }
+        return results;
+    }
 }
 
 sealed record ShareEntry(string ShareName,string ResourcePath,string Remark);

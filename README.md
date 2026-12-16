@@ -10,15 +10,15 @@ Network Ledger shows which Windows apps are using your connection, how much data
 
 The Setup EXE, MSI and portable ZIP include the .NET 10 desktop runtime. Choose the **MSI** for a Start menu shortcut and Windows Installer support. Choose the **portable ZIP** to run without installing. Extract the complete ZIP before launching `NetworkLedger.exe`.
 
-Windows requests administrator access for network events and firewall rules. Version 3.8.0 is unsigned. Compare the SHA-256 of your download with the checksum on the release page. Closing the main window keeps the app in the tray. Use **Settings → Quit Network Ledger** before switching versions.
+Windows requests administrator access for network events and firewall rules. Version 3.8.1 is unsigned. Compare the SHA-256 of your download with the checksum on the release page. Closing the main window keeps the app in the tray. Use **Settings → Quit Network Ledger** before switching versions.
 
 ## Features
 
 - **Application access** — Select an app or use its Rules menu to block, allow or reset All, LAN, Internet or Local (loopback) traffic. A named Windows connection overrides the network category, then the global setting. Specific scopes override All at the same level. Access rules run while the administrator app is open. Separate Windows Firewall blocks and speed limits still apply.
 - **Traffic rules** — Review modified applications, including inactive and paused rules. Select an app to manage network exceptions, permanent blocks and transfer limits.
-- **Layout** — Drag sidebar pages or right-click to move them. Dashboard stays first. Drag column headers to reorder them. Right-click a header to show, hide or reset columns.
+- **Layout** — Select the sidebar pencil to rearrange pages or right-click a page to move it. Dashboard stays first. Drag column headers to reorder them. Right-click a header to show, hide or reset columns.
 
-- **Flexible dashboard & floating tools**: Resize or detach cards/charts with persisted layout bounds, toggle a floating **Mini speed bar**, switch display units (binary bytes, decimal bytes, bit/s), use **Log scale**, view **1m / 5m / 15m / 1h / 24h** intervals with an **app overlay**, and customize Fluent themes/backdrops.
+- **Flexible dashboard & floating tools**: Select **Edit** to reposition widgets and resize their widths and row heights. Choose **Done** to save. Drag floating widgets over the dashboard to dock them. Use **•••** for layout presets and floating tools, toggle a floating **Mini speed bar**, switch display units (binary bytes, decimal bytes, bit/s), use **Log scale**, view **1m / 5m / 15m / 1h / 24h** intervals with an **app overlay**, and customize Fluent themes/backdrops.
 - **History & flexible data budgets**: Inspect daily, monthly, or lazy-loaded hourly usage filtered by network adapter; configure billing-cycle reset days (1–28), 75%/90%/100% milestones, daily/weekly/metered adapter limits, automatic retention pruning, and ZIP backup export/import.
 - **Real-time connections & deep inspection**: Trace live DNS queries via ETW (`Microsoft-Windows-DNS-Client`), sort rich connection columns, view active listening ports and close TCP sockets, inspect Authenticode signatures, SHA-256 hashes, command lines, parent processes, VirusTotal hash/IP lookups, and rDNS/RDAP endpoint registration.
 - **Multi-rule traffic shaping**: Create multiple independent rules per app with pause/resume toggles, Mon–Sun schedules, Day/Week/Month quotas with progress bars & resets, network-profile scopes, and Kbps / KiB/s / MiB/s rate units.
