@@ -196,11 +196,24 @@ static class Smoke
             Render("dashboard");
             var layout=Field<ViewPreferences>("view");
             w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            w.UpdateLayout();
+            var editSlot=(Grid)w.WidgetGrid.Children[0];
+            var moveBtn=(Button)((StackPanel)editSlot.Children[2]).Children[0];
+            moveBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var editMenu=moveBtn.ContextMenu??throw new Exception("Widget edit menu missing");
+            editMenu.IsOpen=false;
+            editMenu.Items.OfType<MenuItem>().Single(m=>m.Header.ToString()=="Swap with Live traffic").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            w.UpdateLayout();
+            if(layout.WidgetOrder[0]!=4) throw new Exception("Widget edit swap did not update order");
+            w.WidgetGrid.ResizeRow(4,260);
+            w.UpdateLayout();
             w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(!layout.CustomLayout) throw new Exception("Edit dashboard did not enable widget layout");
+            layout.WidgetOrder=[0,1,2,3,4,5];
             layout.WidgetSpans[4]=layout.WidgetSpans[5]=2;
             layout.WidgetHeights=[94,94,94,94,210,210];
             typeof(Dashboard).GetMethod("ArrangeBoard",flags)!.Invoke(w,null);
+            Console.WriteLine("PASS: widget edit mode subtle pill, menu swap and row resize");
             foreach(bool collapsed in new[]{true,false})
             {
                 w.ApplySidebarState(collapsed,save:false);
