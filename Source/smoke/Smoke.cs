@@ -33,6 +33,11 @@ static class Smoke
         
         if(Environment.GetCommandLineArgs().Contains("--inspection-child")){Console.ReadLine();return;}
         var app=Program.CreateApplication();
+        if(Environment.GetCommandLineArgs().Contains("--tools-audit"))
+        {
+            ToolsAudit.Run(app);
+            return;
+        }
         if(Environment.GetCommandLineArgs().Contains("--layout"))
         {
             LayoutWorkflow.Run(app);
@@ -632,7 +637,12 @@ static class Smoke
             var nearbySmoke=NearbyDiagnostics.Evaluate(smokeAdapter,"192.168.1.50","NAS Box","SMB File Sharing (TCP 445)",445,
                 pingOk:false,pingMs:null,pingStatus:"TimedOut",tcpOpen:true,tcpRefused:false,tcpMs:3.1,tcpStatus:"Open (3 ms)",
                 [], [], isSimulated:true);
-            w.ToolsPaneView.ApplyNearbyReport(nearbySmoke);
+            w.ToolsPaneView.NearbyFixture=(ip,port,ct)=>
+            {
+                if(ip!="192.168.1.50" || port!=0) throw new Exception("Unexpected peer or service");
+                return System.Threading.Tasks.Task.FromResult(nearbySmoke);
+            };
+            w.ToolsPaneView.NearbyRunBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             w.UpdateLayout();
             if(!w.ToolsPaneView.NearbyVerdictText.Text.Contains("[Simulated check]",StringComparison.Ordinal) ||
                !w.ToolsPaneView.NearbyVerdictText.Text.Contains("discovery",StringComparison.OrdinalIgnoreCase) ||
@@ -678,6 +688,17 @@ static class Smoke
                 probeL.Start();
                 int smokePort=((System.Net.IPEndPoint)probeL.LocalEndpoint).Port;
                 probeL.Stop();
+                w.ToolsPaneView.LanSpeedPeerBox.Text="127.0.0.1";
+                w.ToolsPaneView.LanSpeedPortBox.Text=smokePort.ToString();
+                w.ToolsPaneView.LanSpeedStartBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                w.ToolsPaneView.LanSpeedCancelBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                for(int k=0;k<100 && !w.ToolsPaneView.LanSpeedStartBtn.IsEnabled;k++)
+                {
+                    w.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
+                    Thread.Sleep(20);
+                }
+                if(!w.ToolsPaneView.LanSpeedStartBtn.IsEnabled || w.ToolsPaneView.LanSpeedCancelBtn.IsEnabled)
+                    throw new Exception("LAN cancellation did not return to idle");
                 smokeRx.Start(System.Net.IPAddress.Loopback,smokePort,System.Net.IPAddress.Loopback,TimeSpan.FromSeconds(20),stopAfterTest:true,allowLoopbackForTests:true);
                 var speedSmoke=System.Threading.Tasks.Task.Run(()=>LocalSpeedClient.RunAsync(null,"127.0.0.1",smokePort,LocalSpeedDirection.Both,TimeSpan.FromMilliseconds(550),
                     "Loopback (127.0.0.1)",null,System.Threading.CancellationToken.None,isSimulated:true,maxBytesPerLeg:4_000_000)).GetAwaiter().GetResult();
@@ -697,6 +718,23 @@ static class Smoke
                !w.ToolsPaneView.LoadLatencyPlanText.Text.Contains("MB") ||
                !w.ToolsPaneView.LoadLatencyStartBtn.IsEnabled || w.ToolsPaneView.LoadLatencyCancelBtn.IsEnabled)
                 throw new Exception("Latency Under Load UI must display metered warning and pre-start usage without auto-starting");
+            w.ToolsPaneView.LoadLatencyStartBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(w.ToolsPaneView.LoadLatencyCancelBtn.IsEnabled || !w.ToolsPaneView.LoadLatencyProgressText.Text.Contains("unmetered"))
+                throw new Exception("Metered start must be blocked");
+            w.ToolsPaneView.CheckMetered=()=>false;
+            w.ToolsPaneView.LoadLatencyPathCombo.SelectedIndex=1;
+            w.ToolsPaneView.LanSpeedPeerBox.Text="127.0.0.1";
+            w.ToolsPaneView.ProbeLoadLatency=(_,_)=>System.Threading.Tasks.Task.FromResult<double?>(5);
+            w.ToolsPaneView.LoadLatencyStartBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!w.ToolsPaneView.LoadLatencyCancelBtn.IsEnabled) throw new Exception("Start did not begin idle phase");
+            w.ToolsPaneView.LoadLatencyCancelBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int k=0;k<100 && !w.ToolsPaneView.LoadLatencyStartBtn.IsEnabled;k++)
+            {
+                w.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
+                Thread.Sleep(20);
+            }
+            if(!w.ToolsPaneView.LoadLatencyStartBtn.IsEnabled || w.ToolsPaneView.LoadLatencyCancelBtn.IsEnabled)
+                throw new Exception("Load cancellation did not return to idle");
             var idleStat=LatencyUnderLoadEngine.SummarizePhase("Idle",[10,11,10],0);
             var dlStat=LatencyUnderLoadEngine.SummarizePhase("Download",[54,56,55],0,8_000_000,1.0);
             var ulStat=LatencyUnderLoadEngine.SummarizePhase("Upload",[88,92,90],0,4_000_000,1.0);

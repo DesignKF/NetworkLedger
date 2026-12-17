@@ -69,6 +69,7 @@ public partial class ToolsPane : UserControl
     {
         if(index<0 || index>=tabPanels.Length) return;
         CancelActive();
+        if(activeTab!=index && activeTab is 11 or 12) StopTransfers();
         activeTab=index;
         for(int i=0;i<tabPanels.Length;i++)
             tabPanels[i].Visibility=i==index?Visibility.Visible:Visibility.Collapsed;

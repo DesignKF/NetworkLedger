@@ -201,6 +201,16 @@ static class NetworkToolsTests
         // ====================================================================
         // 2. NEARBY DEVICE DIAGNOSTICS (simulated scenarios)
         // ====================================================================
+        var privacy=new DropRecorderSession("private.host","internal.test",TimeSpan.FromSeconds(2),TimeSpan.FromMinutes(5));
+        privacy.RecordSample(MakeProbe(0,false,false,false) with {DnsStatus="private.host at fe80::1234"});
+        privacy.RecordSample(MakeProbe(2,false,false,false,ssid:"Other"));
+        privacy.RecordSample(MakeProbe(4,false,false,false,gw:""));
+        privacy.RecordSample(MakeProbe(6,false,false,false,gw:""));
+        var safe=privacy.FormatReport(true);
+        check(!safe.Contains("private.host") && !safe.Contains("internal.test") && !safe.Contains("fe80::1234") &&
+              !safe.Contains("Other") && privacy.ConfirmedRouterEpisodes==0,
+            "Redaction omits targets and raw errors, changed networks and absent gateways break failure streaks");
+
         var sameSub=NearbyDiagnostics.CheckSubnet("192.168.1.10","255.255.255.0","192.168.1.50");
         var diffSub=NearbyDiagnostics.CheckSubnet("192.168.1.10","255.255.255.0","192.168.2.50");
         check(sameSub.Valid && sameSub.SameSubnet && diffSub.Valid && !diffSub.SameSubnet,
@@ -214,6 +224,16 @@ static class NetworkToolsTests
             new("fw_discovery","Network Discovery firewall rule",ShareHealthSeverity.Issue,"Firewall discovery rule disabled.",true)
         };
         var ledgerRuleHits=new List<string>{"Endpoint block: 192.168.1.50:445 (TCP)"};
+
+        var second=sampleAdapter with {Ipv4Addresses="10.0.0.2, 172.16.5.11",SubnetMasks="255.0.0.0, 255.255.255.0"};
+        check(NearbyDiagnostics.AdapterForPeer([sampleAdapter,second],"172.16.5.5")?.Ipv4Addresses=="172.16.5.11" &&
+              NearbyDiagnostics.IsBroadcastOrNetwork([second],"172.16.5.255") &&
+              !NearbyDiagnostics.IsPrivateOrLocalIpv4("8.8.8.8") && !NearbyDiagnostics.IsPrivateOrLocalIpv4("10.1"),
+            "Nearby matches the peer subnet and rejects public, shorthand and broadcast targets");
+        var pingOnly=NearbyDiagnostics.Evaluate(sampleAdapter,"192.168.1.50","","Ping only",0,true,2,"OK",
+            false,false,null,"",[],[]);
+        check(pingOnly.Checks.Any(c=>c.Status=="Skipped") && !pingOnly.TechnicalDetails.Contains("port=0"),
+            "Optional service skipped without a false connection result");
 
         // Peer ignores ICMP ping but accepts direct TCP service connection
         var pingIgnoredReport=NearbyDiagnostics.Evaluate(
@@ -305,6 +325,23 @@ static class NetworkToolsTests
             check(true,"Local Speed Receiver releases bound TCP port cleanly after shutdown");
         }
 
+        using(var restart=new LocalSpeedReceiver())
+        {
+            for(int i=0;i<6;i++)
+            {
+                restart.Start(IPAddress.Loopback,speedPort,IPAddress.Loopback,TimeSpan.FromSeconds(5),allowLoopbackForTests:true);
+                using var slow=new TcpClient();
+                await slow.ConnectAsync(IPAddress.Loopback,speedPort);
+                for(int wait=0;wait<100 && restart.AcceptedRequests==0;wait++) await Task.Delay(10);
+                restart.Stop();
+                using var limit=new CancellationTokenSource(1500);
+                bool closed=false;
+                try{closed=await slow.GetStream().ReadAsync(new byte[1],limit.Token)==0;}
+                catch(IOException){closed=true;}
+                check(closed && !restart.IsRunning,"Stop releases incomplete receiver request and listener");
+            }
+        }
+
         // Unavailable test peer fails cleanly with actionable message
         int closedPort=ReserveFreeLoopbackPort();
         bool unavailableCaught=false;
@@ -347,6 +384,33 @@ static class NetworkToolsTests
             DownloadCapBytes:50_000_000,UploadCapBytes:20_000_000,IsMetered:true);
         check(loadPlan.TotalSeconds==3 && loadPlan.PreStartSummary.Contains("70 MB") && loadPlan.IsMetered,
             "Latency Under Load plan reports duration, estimated data usage, and metered link flag before starting");
+
+        bool blocked=false;
+        try
+        {
+            await LatencyUnderLoadEngine.RunAsync(loadPlan,(_,_)=>throw new Exception("Unexpected probe"),
+                (_,_,_)=>throw new Exception(),(_,_,_)=>throw new Exception(),null,CancellationToken.None);
+        }
+        catch(InvalidOperationException){blocked=true;}
+        check(blocked,"Metered plans stop before probing");
+        loadPlan=loadPlan with { IsMetered=false };
+        int activeProbes=0;
+        bool transferFailed=false;
+        try
+        {
+            await LatencyUnderLoadEngine.RunAsync(loadPlan with {IdleSeconds=1},
+                async (_,token)=>{
+                    Interlocked.Increment(ref activeProbes);
+                    try{await Task.Delay(3000,token);return 1d;}
+                    finally{Interlocked.Decrement(ref activeProbes);}
+                },(_,_,_)=>throw new IOException("fixture"),(_,_,_)=>throw new Exception(),null,CancellationToken.None);
+        }
+        catch(IOException){transferFailed=true;}
+        check(transferFailed && activeProbes==0,"Failed transfer drains the outstanding probe before returning");
+        var empty=await LatencyUnderLoadEngine.RunAsync(loadPlan,(_,_)=>Task.FromResult<double?>(10),
+            (_,_,_)=>Task.FromResult((0L,0d)),(_,_,_)=>Task.FromResult((0L,0d)),null,CancellationToken.None,isSimulated:true);
+        check(empty.DownloadIncreaseMs==null && empty.UploadIncreaseMs==null && empty.PlainSummary.Contains("Insufficient"),
+            "No performance verdict for empty load phases");
 
         var observedTargets=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int phase=0; // 0=idle, 1=download, 2=upload

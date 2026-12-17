@@ -56,6 +56,11 @@ jobs:
           & $exe --feedback
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
+      - name: Exercise dashboard and Network Tools start, stop and navigation
+        run: |
+          & "Source/smoke/bin/Release/net10.0-windows10.0.19041.0/win-x64/Ledger.Smoke.exe" --tools-audit
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: Publish Release Folder
         run: dotnet publish Source/app/NetworkLedger.csproj -r win-x64 -c Release --self-contained false --no-restore -o artifacts/NetworkLedger
 

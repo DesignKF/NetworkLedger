@@ -27,20 +27,21 @@ public partial class ToolsPane
     CancellationTokenSource? speedCts;
     CancellationTokenSource? loadCts;
     bool dropPowerHooked;
-    string selectedNearbyLabel="";
+
 
     internal Func<IReadOnlyList<(string Display,string Ip,string Mac)>>? KnownDevices;
     internal Func<string,int,IReadOnlyList<string>>? CheckLedgerRules;
 
     // Injectable delegates for deterministic test verification (defaults call live Windows runners).
     internal Func<string,string,CancellationToken,Task<DropProbeInput>> CaptureDropProbe=NetworkToolsRunner.CaptureDropProbeAsync;
+    internal Func<string,int,CancellationToken,Task<NearbyDiagnosticReport>>? NearbyFixture;
     internal Func<bool> CheckMetered=NetworkToolsRunner.IsActiveConnectionMetered;
     internal Func<string,CancellationToken,Task<double?>> ProbeLoadLatency=NetworkToolsRunner.ProbeLatencyMsAsync;
 
     void InitializeWorkflowTabs()
     {
         DropTimelineGrid.ItemsSource=dropRows;
-        var services=NearbyDiagnostics.ServicePresets.Append(new NearbyServiceOption("Custom TCP port…",0)).ToList();
+        var services=NearbyDiagnostics.ServicePresets.Prepend(new NearbyServiceOption("Ping only",-1)).Append(new NearbyServiceOption("Custom TCP port…",0)).ToList();
         NearbyServiceCombo.ItemsSource=services;
         NearbyServiceCombo.SelectedIndex=0;
         speedReceiver.StatusChanged+=msg=>Dispatcher.BeginInvoke(()=>
@@ -49,15 +50,19 @@ public partial class ToolsPane
             LanReceiverStartBtn.IsEnabled=!speedReceiver.IsRunning;
             LanReceiverStopBtn.IsEnabled=speedReceiver.IsRunning;
         });
-        RefreshLoadLatencyPlan();
+    }
+
+    internal void StopTransfers()
+    {
+        CancelLanSpeed();
+        CancelLoadLatency();
+        speedReceiver.Stop();
     }
 
     void StopWorkflowTabs()
     {
         StopDropRecorder();
-        CancelLanSpeed();
-        CancelLoadLatency();
-        speedReceiver.Dispose();
+        StopTransfers();
     }
 
     void OnWorkflowTabSelected(int index)
@@ -84,7 +89,7 @@ public partial class ToolsPane
     {
         SelectTab(10);
         RefreshNearbyKnownDevices();
-        selectedNearbyLabel=label;
+        NearbyDeviceCombo.SelectedIndex=0;
         NearbyIpBox.Text=ip;
         if(NearbyDeviceCombo.ItemsSource is IEnumerable<KnownDeviceOption> opts)
         {
@@ -120,7 +125,7 @@ public partial class ToolsPane
         StopDropRecorder();
         dropRows.Clear();
         dropSession=new DropRecorderSession(target,dnsDomain,interval,duration,isSimulated);
-        dropCts=new CancellationTokenSource(duration);
+        var sessionCts=dropCts=new CancellationTokenSource(duration);
         var token=dropCts.Token;
 
         DropStartBtn.IsEnabled=false;
@@ -138,12 +143,13 @@ public partial class ToolsPane
 
         try
         {
-            while(!token.IsCancellationRequested)
+            while(!token.IsCancellationRequested && dropSession.SampleCount<1800 && dropSession.Entries.Count<7200 &&
+                  DateTimeOffset.Now-dropSession.StartedAt<duration)
             {
                 DropProbeInput probe;
                 try
                 {
-                    probe=await CaptureDropProbe(target,dnsDomain,token);
+                    probe=await Task.Run(()=>CaptureDropProbe(target,dnsDomain,token),token);
                 }
                 catch(OperationCanceledException){break;}
                 if(token.IsCancellationRequested || dropSession==null) break;
@@ -161,16 +167,23 @@ public partial class ToolsPane
         catch(Exception ex){ToolNotice.Show("Drop recorder stopped: "+ex.Message);}
         finally
         {
-            FinishDropRecorder(token.IsCancellationRequested && dropCts==null?"Recording stopped by user.":"Recording finished.");
+            if(dropCts==sessionCts)
+            {
+                dropCts=null;
+                sessionCts.Dispose();
+                FinishDropRecorder("Recording finished.");
+            }
         }
     }
 
     void DropPowerModeChanged(object sender,PowerModeChangedEventArgs e)
     {
         if(e.Mode is not (PowerModes.Suspend or PowerModes.Resume)) return;
+        var current=dropCts;
         Dispatcher.BeginInvoke(()=>
         {
-            if(dropSession==null || dropCts==null) return;
+            if(dropSession==null || dropCts==null || dropCts!=current) return;
+            if(dropSession.Entries.Count>=7200){StopDropRecorder();return;}
             string reason=e.Mode==PowerModes.Suspend
                 ?"PC entering sleep — recording paused (gap)."
                 :"PC resumed from sleep — samples during sleep are marked as a gap.";
@@ -186,11 +199,9 @@ public partial class ToolsPane
     {
         var cts=dropCts;
         dropCts=null;
-        if(cts!=null)
-        {
-            try{cts.Cancel();}catch{}
-            cts.Dispose();
-        }
+        if(cts==null) return;
+        cts.Cancel();
+        cts.Dispose();
         FinishDropRecorder("Recording stopped.");
     }
 
@@ -267,7 +278,7 @@ public partial class ToolsPane
         if(NearbyDeviceCombo.SelectedItem is KnownDeviceOption opt && !string.IsNullOrWhiteSpace(opt.Ip))
         {
             NearbyIpBox.Text=opt.Ip;
-            selectedNearbyLabel=opt.Display;
+
         }
     }
 
@@ -290,16 +301,16 @@ public partial class ToolsPane
     async void NearbyRunClick(object sender,RoutedEventArgs e)
     {
         string targetIp=NearbyIpBox.Text.Trim();
-        if(!NetworkTools.ValidIPv4(targetIp))
+        if(!NearbyDiagnostics.IsPrivateOrLocalIpv4(targetIp))
         {
             ToolNotice.Show("Enter a valid local IPv4 address (e.g. 192.168.1.50).");
             return;
         }
         int port;
         string svcLabel;
-        if(NearbyServiceCombo.SelectedItem is NearbyServiceOption opt && opt.Port>0)
+        if(NearbyServiceCombo.SelectedItem is NearbyServiceOption opt && opt.Port!=0)
         {
-            port=opt.Port;
+            port=Math.Max(0,opt.Port);
             svcLabel=opt.Label;
         }
         else
@@ -313,16 +324,27 @@ public partial class ToolsPane
         }
 
         var cts=BeginOp();
+        var token=cts.Token;
+        var label=NearbyDeviceCombo.SelectedItem is KnownDeviceOption device && device.Ip==targetIp?device.Display:"";
         NearbyRunBtn.IsEnabled=false;
         NearbyVerdictText.Text=$"Running read-only check against {targetIp} ({svcLabel})…";
         try
         {
-            RefreshAdapters();
-            var active=adapters.FirstOrDefault(a=>a.Status=="Up" && a.Gateways!="—")??adapters.FirstOrDefault(a=>a.Status=="Up");
-            var pingTask=NetworkToolsRunner.PingOnceDetailedAsync(targetIp,1500,cts.Token);
-            var portTask=NetworkToolsRunner.CheckPortsAsync(targetIp,[port],cts.Token);
-            var shareTask=NetworkToolsRunner.DiagnoseFileSharingAsync(cts.Token);
+            if(NearbyFixture!=null)
+            {
+                ApplyNearbyReport(await NearbyFixture(targetIp,port,token));
+                return;
+            }
+            var available=await Task.Run(NetworkToolsRunner.GetAdapters,token);
+            token.ThrowIfCancellationRequested();
+            var active=NearbyDiagnostics.AdapterForPeer(available,targetIp);
+            if(NearbyDiagnostics.IsBroadcastOrNetwork(available,targetIp))
+                throw new ArgumentException("Choose a single device address.");
+            var pingTask=NetworkToolsRunner.PingOnceDetailedAsync(targetIp,1500,token);
+            var portTask=port==0?Task.FromResult(new List<PortCheckRow>()):NetworkToolsRunner.CheckPortsAsync(targetIp,[port],token);
+            var shareTask=Task.Run(()=>NetworkToolsRunner.DiagnoseFileSharingAsync(token,profileAndFirewallOnly:true),token);
             await Task.WhenAll(pingTask,portTask,shareTask);
+            token.ThrowIfCancellationRequested();
 
             var ping=pingTask.Result;
             var portRow=portTask.Result.FirstOrDefault();
@@ -331,15 +353,15 @@ public partial class ToolsPane
             var ledgerHits=CheckLedgerRules?.Invoke(targetIp,port)??[];
 
             var report=NearbyDiagnostics.Evaluate(
-                active,targetIp,selectedNearbyLabel,svcLabel,port,
+                active,targetIp,label,svcLabel,port,
                 ping.Ok,ping.Ms,ping.Status,
                 tcpOpen,tcpRefused,portRow?.LatencyMs,portRow?.Status??"No response",
                 shareTask.Result.Checks,ledgerHits,isSimulated:false);
 
             ApplyNearbyReport(report);
         }
-        catch(OperationCanceledException){}
-        catch(Exception ex){ToolNotice.Show("Nearby diagnostic failed: "+ex.Message);}
+        catch(OperationCanceledException){NearbyVerdictText.Text="Diagnostic canceled.";}
+        catch(Exception ex){NearbyVerdictText.Text="Diagnostic stopped.";ToolNotice.Show("Nearby diagnostic failed: "+ex.Message);}
         finally{NearbyRunBtn.IsEnabled=true;CancelIfSelf(cts);}
     }
 
@@ -404,7 +426,8 @@ public partial class ToolsPane
         }
         var iface=LanSpeedInterfaceCombo.SelectedItem as PrivateInterfaceOption;
         IPAddress? bindIp=iface!=null && !peer.StartsWith("127.",StringComparison.Ordinal) && IPAddress.TryParse(iface.Ip,out var bip)?bip:null;
-        string ifaceLabel=iface?.ToString()??(peer.StartsWith("127.",StringComparison.Ordinal)?"Loopback (127.0.0.1)":"Active interface");
+        string ifaceLabel=bindIp==null?"Loopback":iface!.ToString();
+        if(bindIp==null && !IPAddress.IsLoopback(IPAddress.Parse(peer))){ToolNotice.Show("Select a private interface.");return;}
         var dir=LanSpeedDirectionCombo.SelectedIndex switch
         {
             1=>LocalSpeedDirection.ThisPcToPeer,
@@ -413,7 +436,7 @@ public partial class ToolsPane
         };
         int secs=LanSpeedDurationCombo.SelectedIndex switch{0=>5,2=>15,_=>8};
 
-        CancelLanSpeed();
+        if(speedCts!=null || loadCts!=null){ToolNotice.Show("A transfer is already running. Wait for it to finish.");return;}
         speedCts=new CancellationTokenSource();
         var token=speedCts.Token;
         LanSpeedStartBtn.IsEnabled=false;
@@ -475,14 +498,7 @@ public partial class ToolsPane
 
     void CancelLanSpeed()
     {
-        var cts=speedCts;
-        speedCts=null;
-        if(cts!=null)
-        {
-            try{cts.Cancel();}catch{}
-            cts.Dispose();
-        }
-        LanSpeedStartBtn.IsEnabled=true;
+        speedCts?.Cancel();
         LanSpeedCancelBtn.IsEnabled=false;
     }
 
@@ -507,6 +523,11 @@ public partial class ToolsPane
         int mins=LanReceiverTimeoutBox.SelectedIndex switch{0=>2,2=>10,_=>5};
         try
         {
+            var available=NetworkToolsRunner.GetAdapters();
+            var selected=available.FirstOrDefault(a=>a.Status=="Up" && a.Ipv4Addresses.Split(',',StringSplitOptions.TrimEntries).Contains(iface.Ip));
+            if(selected==null || NearbyDiagnostics.IsBroadcastOrNetwork(available,allowText) ||
+               !NetworkToolsRunner.IsPrivateProfile(selected.Id))
+                throw new InvalidOperationException("Select an active Windows Private network and a single peer.");
             speedReceiver.Start(bindIp,port,allowIp,TimeSpan.FromMinutes(mins),LanReceiverAutoStopAfterCheck.IsChecked==true);
             LanReceiverStartBtn.IsEnabled=false;
             LanReceiverStopBtn.IsEnabled=true;
@@ -524,7 +545,7 @@ public partial class ToolsPane
         string target=LoadLatencyTargetBox?.Text.Trim()??"1.1.1.1";
         if(string.IsNullOrWhiteSpace(target)) target="1.1.1.1";
         bool useLocal=LoadLatencyPathCombo?.SelectedIndex==1;
-        bool metered=!useLocal && CheckMetered();
+        bool metered=CheckMetered();
         string pathLabel=useLocal
             ?$"Local Speed Peer ({(string.IsNullOrWhiteSpace(LanSpeedPeerBox?.Text)?"configure peer in LAN Speed tab":LanSpeedPeerBox.Text.Trim())})"
             :"Internet HTTPS (Cloudflare, capped)";
@@ -536,7 +557,7 @@ public partial class ToolsPane
 
     void RefreshLoadLatencyPlan()
     {
-        if(LoadLatencyPlanText==null) return;
+        if(!IsInitialized || LoadLatencyPlanText==null || activeTab!=12) return;
         var plan=BuildLoadLatencyPlan();
         LoadLatencyPlanText.Text=plan.PreStartSummary;
         LoadLatencyMeteredBanner.Visibility=plan.IsMetered?Visibility.Visible:Visibility.Collapsed;
@@ -548,6 +569,8 @@ public partial class ToolsPane
     async void LoadLatencyStartClick(object sender,RoutedEventArgs e)
     {
         var plan=BuildLoadLatencyPlan();
+        LoadLatencyMeteredBanner.Visibility=plan.IsMetered?Visibility.Visible:Visibility.Collapsed;
+        if(plan.IsMetered){LoadLatencyProgressText.Text="An unmetered connection is required.";return;}
         if(!NetworkTools.ValidHostOrIp(plan.LatencyTarget))
         {
             ToolNotice.Show("Enter a valid latency target (IP or hostname).");
@@ -556,14 +579,14 @@ public partial class ToolsPane
         bool useLocal=LoadLatencyPathCombo.SelectedIndex==1;
         string localPeer=LanSpeedPeerBox.Text.Trim();
         int localPort=int.TryParse(LanSpeedPortBox.Text.Trim(),out int lp) && lp is >=1 and <=65535?lp:LocalSpeedPeerInstructions.DefaultPort;
-        if(useLocal && !NearbyDiagnostics.IsPrivateOrLocalIpv4(localPeer,allowLoopback:true))
+        if(useLocal && (!NearbyDiagnostics.IsPrivateOrLocalIpv4(localPeer,allowLoopback:true) || (!localPeer.StartsWith("127.",StringComparison.Ordinal) && LanSpeedInterfaceCombo.SelectedItem==null)))
         {
             ToolNotice.Show("Configure a local peer IP in the LAN Speed tab first, or switch Load path to Internet HTTPS.");
             return;
         }
 
-        CancelLoadLatency();
-        loadCts=new CancellationTokenSource();
+        if(speedCts!=null || loadCts!=null){ToolNotice.Show("A transfer is already running. Wait for it to finish.");return;}
+        loadCts=new CancellationTokenSource(TimeSpan.FromSeconds(plan.TotalSeconds+10));
         var token=loadCts.Token;
         LoadLatencyStartBtn.IsEnabled=false;
         LoadLatencyCancelBtn.IsEnabled=true;
@@ -595,6 +618,12 @@ public partial class ToolsPane
             }
 
             var progress=new Progress<string>(msg=>LoadLatencyProgressText.Text=msg);
+            // Resolve once so DNS rotation cannot change the measured endpoint between phases.
+            if(!IPAddress.TryParse(plan.LatencyTarget,out _))
+            {
+                var addresses=await Dns.GetHostAddressesAsync(plan.LatencyTarget,token);
+                plan=plan with { LatencyTarget=addresses.First().ToString() };
+            }
             var result=await LatencyUnderLoadEngine.RunAsync(plan,ProbeLoadLatency,dlLoad,ulLoad,progress,token);
             ApplyLoadLatencyResult(result);
         }
@@ -637,14 +666,7 @@ public partial class ToolsPane
 
     void CancelLoadLatency()
     {
-        var cts=loadCts;
-        loadCts=null;
-        if(cts!=null)
-        {
-            try{cts.Cancel();}catch{}
-            cts.Dispose();
-        }
-        LoadLatencyStartBtn.IsEnabled=true;
+        loadCts?.Cancel();
         LoadLatencyCancelBtn.IsEnabled=false;
     }
 }

@@ -651,7 +651,7 @@
         </WrapPanel>
        </DockPanel>
        <TextBlock x:Name="LanSpeedStatusText" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
-                  Text="Measures local throughput using generated test data (never personal files) without an internet speed-test server."/>
+                  Text="Generated data only. Up to 500 MB per direction, limited by the selected duration."/>
       </StackPanel>
      </Border>
 
@@ -705,7 +705,7 @@
         <ComboBox x:Name="LanReceiverTimeoutBox" Width="92" Margin="0,0,12,0" AutomationProperties.Name="Receiver auto-stop timeout">
          <ComboBoxItem Content="2 min"/><ComboBoxItem Content="5 min" IsSelected="True"/><ComboBoxItem Content="10 min"/>
         </ComboBox>
-        <CheckBox x:Name="LanReceiverAutoStopAfterCheck" Content="Stop automatically after test finishes" IsChecked="True" VerticalAlignment="Center"/>
+        <CheckBox x:Name="LanReceiverAutoStopAfterCheck" Content="Stop after two transfer legs" IsChecked="True" VerticalAlignment="Center"/>
        </WrapPanel>
        <TextBlock x:Name="LanReceiverStatusText" FontSize="12.5" Foreground="{DynamicResource Muted}" Text="Receiver is OFF."/>
       </StackPanel>
@@ -759,7 +759,7 @@
        </DockPanel>
        <Border x:Name="LoadLatencyMeteredBanner" Visibility="Collapsed" Background="{DynamicResource WarnFill}" CornerRadius="6" Padding="10,7" Margin="0,0,0,8">
         <TextBlock x:Name="LoadLatencyMeteredText" Foreground="{DynamicResource WarnInk}" TextWrapping="Wrap"
-                   Text="Metered connection detected. This test never runs automatically or silently; review the estimated data usage below before starting."/>
+                   Text="Metered connection or unknown network cost. This test requires an unmetered connection."/>
        </Border>
        <TextBlock x:Name="LoadLatencyPlanText" TextWrapping="Wrap" FontSize="12.5" Foreground="{DynamicResource Muted}"/>
        <TextBlock x:Name="LoadLatencyProgressText" Margin="0,6,0,0" FontWeight="SemiBold" TextWrapping="Wrap"
