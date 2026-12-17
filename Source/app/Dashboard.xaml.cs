@@ -91,8 +91,46 @@ partial class Dashboard : Window
                 else Quit();
             }
         };
+        Devices.OpenNearbyDiagnostics=(ip,label)=>
+        {
+            ToolsNav.IsChecked=true;
+            ToolsPaneView.OnActivated();
+            ToolsPaneView.OpenNearbyForDevice(ip,label);
+        };
+        ToolsPaneView.KnownDevices=()=>Devices.KnownClientsSnapshot();
+        ToolsPaneView.CheckLedgerRules=DescribeLedgerRulesForPeer;
         ready=true;
         HomeNav.IsChecked=true;
+    }
+
+    IReadOnlyList<string> DescribeLedgerRulesForPeer(string ip,int port)
+    {
+        var hits=new List<string>();
+        try
+        {
+            var eps=firewall!=null?firewall.ReadEndpointRules():endpointRules;
+            string portText=port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            foreach(var ep in eps)
+            {
+                bool ipMatch=!string.IsNullOrWhiteSpace(ep.RemoteAddress) && ep.RemoteAddress.Contains(ip,StringComparison.OrdinalIgnoreCase);
+                bool portMatch=!string.IsNullOrWhiteSpace(ep.RemotePort) && ep.RemotePort.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).Contains(portText);
+                if(ipMatch || portMatch) hits.Add($"Endpoint block: {ep.TargetSummary}");
+            }
+        }
+        catch{}
+        foreach(var rule in access)
+        {
+            if(rule.Block && rule.Scope is AccessScope.Lan or AccessScope.All && rule.IsActiveAt(DateTime.Now))
+                hits.Add($"App {rule.ScopeName} block: {Path.GetFileName(rule.Path)} ({rule.Target})");
+        }
+        foreach(var cap in bandwidth.Limits)
+        {
+            if(!cap.Enabled) continue;
+            bool ipMatch=!string.IsNullOrWhiteSpace(cap.Address) && cap.Address.Contains(ip,StringComparison.OrdinalIgnoreCase);
+            bool portMatch=cap.RemotePort==port;
+            if(ipMatch || portMatch) hits.Add($"Traffic rule on {cap.Name}: Down {cap.Describe(false)}, Up {cap.Describe(true)}");
+        }
+        return hits.Distinct().Take(8).ToList();
     }
 
     void ThemeChanged(object sender,Microsoft.Win32.UserPreferenceChangedEventArgs e)

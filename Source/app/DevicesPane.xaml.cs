@@ -35,8 +35,14 @@ partial class DevicesPane : UserControl
     internal Func<List<NetworkView>> Networks=LocalNetwork.Read;
     internal Func<NetworkView,IEnumerable<string>,CancellationToken,Task<List<Observation>>> VerifyNeighbors=LocalNetwork.VerifyNeighborsAsync;
     internal Action<List<NetworkView>>? CheckGateways;
+    internal Action<string,string>? OpenNearbyDiagnostics;
     internal bool AlertsEnabled {get;set;}=true;
     internal SecretVault? Vault=>vault;
+    internal IReadOnlyList<(string Display,string Ip,string Mac)> KnownClientsSnapshot()=>
+        saved.Values.Append(book).Distinct().SelectMany(b=>b.Clients)
+            .Where(c=>!string.IsNullOrWhiteSpace(c.Ip))
+            .OrderByDescending(c=>c.Recent).ThenBy(c=>c.Display,StringComparer.CurrentCultureIgnoreCase)
+            .Select(c=>(c.Display,c.Ip,c.Mac)).ToList();
     string Store=>Path.Combine(directory,network!.Key+".json");
     static Visibility VisibleIf(bool active)=>active?Visibility.Visible:Visibility.Collapsed;
     static readonly int[] days=[0,7,30,90,180,365];

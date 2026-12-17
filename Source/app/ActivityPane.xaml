@@ -181,19 +181,51 @@
                 SelectionUnit="FullRow"
                 RowHeight="38"
                 HeadersVisibility="Column"
+                Background="{DynamicResource PanelFill}"
+                RowBackground="Transparent"
+                AlternatingRowBackground="Transparent"
+                BorderThickness="0"
+                GridLinesVisibility="Horizontal"
+                HorizontalGridLinesBrush="{DynamicResource RulesLine}"
                 Foreground="{DynamicResource Ink}"
                 Sorting="ActivityGridSorting"
                 SelectionChanged="ActivityGridSelectionChanged"
                 PreviewKeyDown="ActivityGridKeyDown"
                 MouseDoubleClick="ActivityGridDoubleClick">
        <DataGrid.RowStyle>
-        <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+        <Style TargetType="DataGridRow">
+         <Setter Property="BorderThickness" Value="1"/>
+         <Setter Property="BorderBrush" Value="Transparent"/>
+         <Setter Property="Background" Value="{DynamicResource PanelFill}"/>
+         <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
          <Setter Property="ToolTip" Value="{Binding RowToolTip}"/>
+         <Setter Property="Template">
+          <Setter.Value>
+           <ControlTemplate TargetType="DataGridRow">
+            <Grid Background="Transparent" SnapsToDevicePixels="True">
+             <Border x:Name="Hover" CornerRadius="9" Margin="3,2" Background="Transparent"/>
+             <local:SelectionSurface x:Name="Selection" Active="{TemplateBinding IsSelected}" CornerRadius="9" Margin="3,2"
+                BorderThickness="1" BorderBrush="{DynamicResource Accent}" Background="{DynamicResource RowSelected}"/>
+             <DataGridCellsPresenter x:Name="PART_CellsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" SnapsToDevicePixels="True"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Background" Value="{DynamicResource HoverFill}"/></Trigger>
+            </ControlTemplate.Triggers>
+           </ControlTemplate>
+          </Setter.Value>
+         </Setter>
+         <Style.Triggers>
+          <Trigger Property="IsSelected" Value="True">
+           <Setter Property="Background" Value="{DynamicResource RowSelected}"/>
+           <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+           <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+          </Trigger>
+         </Style.Triggers>
         </Style>
        </DataGrid.RowStyle>
        <DataGrid.Columns>
         <!-- Activity Name / Hierarchy Column -->
-        <DataGridTemplateColumn Header="Activity" SortMemberPath="Name" Width="2.1*" MinWidth="190">
+        <DataGridTemplateColumn Header="Activity" SortMemberPath="Name" Width="2.0*" MinWidth="185">
          <DataGridTemplateColumn.CellTemplate>
           <DataTemplate>
            <DockPanel Margin="{Binding IndentMargin}" VerticalAlignment="Center">
@@ -226,13 +258,25 @@
         </DataGridTemplateColumn>
 
         <!-- Observed Host / Summary -->
-        <DataGridTextColumn Header="Host" Binding="{Binding Hostname}" Width="1.15*" MinWidth="96"/>
+        <DataGridTemplateColumn Header="Host" SortMemberPath="Hostname" Width="1.15*" MinWidth="96">
+         <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate>
+           <TextBlock Text="{Binding Hostname}" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Hostname}"/>
+          </DataTemplate>
+         </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
 
         <!-- Estimated Country / Local / Unknown -->
-        <DataGridTextColumn Header="Country" Binding="{Binding Country}" SortMemberPath="Country" Width="74" MinWidth="60"/>
+        <DataGridTemplateColumn Header="Country" SortMemberPath="Country" Width="78" MinWidth="62">
+         <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate>
+           <TextBlock Text="{Binding Country}" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Country}"/>
+          </DataTemplate>
+         </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
 
         <!-- Live Download Rate -->
-        <DataGridTemplateColumn Header="Download" SortMemberPath="Down" Width="92" MinWidth="78">
+        <DataGridTemplateColumn Header="Download" SortMemberPath="Down" Width="104" MinWidth="92">
          <DataGridTemplateColumn.CellTemplate>
           <DataTemplate>
            <TextBlock Text="{Binding DownRateText}" Foreground="{Binding DownRateBrush}"
@@ -242,7 +286,7 @@
         </DataGridTemplateColumn>
 
         <!-- Live Upload Rate -->
-        <DataGridTemplateColumn Header="Upload" SortMemberPath="Up" Width="86" MinWidth="74">
+        <DataGridTemplateColumn Header="Upload" SortMemberPath="Up" Width="98" MinWidth="86">
          <DataGridTemplateColumn.CellTemplate>
           <DataTemplate>
            <TextBlock Text="{Binding UpRateText}" Foreground="{Binding UpRateBrush}"

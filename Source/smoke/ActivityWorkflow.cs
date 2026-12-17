@@ -98,12 +98,29 @@ static class ActivityWorkflow
             var grid=pane.ActivityGrid;
             Check(pane.IsVisible && pane.Rows.Count==20,"Activity view opens with 20 top-level apps");
 
-            // Test Light & Dark themes on Activity view
+            // Test Light & Dark themes on Activity view (verify DataGrid & rows use themed surface, never white in Dark mode)
             for(int t=0;t<2;t++)
             {
                 w.ThemeChoice.SelectedIndex=t;
                 Pump(w);
                 Check(Appearance.Dark==(t==1),$"Activity theme switch {(t==0?"Light":"Dark")}");
+                var expectedPanel=(SolidColorBrush)w.FindResource("PanelFill");
+                var gridBg=grid.Background as SolidColorBrush;
+                var row0=grid.ItemContainerGenerator.ContainerFromIndex(0) as DataGridRow;
+                var rowBg=row0?.Background as SolidColorBrush;
+                if(t==1)
+                {
+                    int lum=rowBg==null?255:(rowBg.Color.R+rowBg.Color.G+rowBg.Color.B)/3;
+                    Check(gridBg!=null && gridBg.Color==expectedPanel.Color &&
+                          rowBg!=null && rowBg.Color==expectedPanel.Color && lum<80,
+                        "ActivityGrid and DataGridRow use dark themed background (not white) in Dark mode");
+                }
+                else
+                {
+                    Check(gridBg!=null && gridBg.Color==expectedPanel.Color &&
+                          rowBg!=null && rowBg.Color==expectedPanel.Color,
+                        "ActivityGrid and DataGridRow match Light theme PanelFill");
+                }
                 Capture(w,t==0?"activity-light":"activity-dark");
             }
 

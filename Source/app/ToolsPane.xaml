@@ -24,6 +24,10 @@
    <Button x:Name="TabWhois" Content="WHOIS &amp; Info" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="6"/>
    <Button x:Name="TabPortsDns" Content="Ports &amp; DNS" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="7"/>
    <Button x:Name="TabWifi" Content="Wi-Fi &amp; MTU" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="8"/>
+   <Button x:Name="TabDropRecorder" Content="Drop Recorder" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="9"/>
+   <Button x:Name="TabNearby" Content="Nearby Device" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="10"/>
+   <Button x:Name="TabLanSpeed" Content="LAN Speed" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="11"/>
+   <Button x:Name="TabLoadLatency" Content="Load Latency" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="12"/>
   </WrapPanel>
 
   <local:InlineNotice x:Name="ToolNotice" Grid.Row="1" Margin="0,0,0,8"/>
@@ -477,6 +481,333 @@
      <TextBlock x:Name="MtuResultText" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Text="Checks for packet fragmentation across VPNs, PPPoE, and Wi-Fi links (standard Ethernet = 1500)."/>
     </StackPanel>
    </Border>
+  </Grid>
+
+  <!-- 9: Connection Drop Recorder -->
+  <Grid x:Name="DropRecorderPanel" Grid.Row="2" Visibility="Collapsed">
+   <Grid.RowDefinitions>
+    <RowDefinition Height="Auto"/>
+    <RowDefinition Height="Auto"/>
+    <RowDefinition/>
+    <RowDefinition Height="Auto"/>
+   </Grid.RowDefinitions>
+   <Border Style="{DynamicResource Panel}" Padding="14" Margin="0,0,0,10">
+    <StackPanel>
+     <DockPanel>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+       <Button x:Name="DropStartBtn" Content="Start recording" Click="DropStartClick" Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}" Margin="0,0,8,0"/>
+       <Button x:Name="DropStopBtn" Content="Stop" Click="DropStopClick" IsEnabled="False" Margin="0,0,8,0"/>
+       <Button x:Name="DropExportBtn" Content="Export report…" Style="{DynamicResource Flat}" Click="DropExportClick" IsEnabled="False"/>
+      </StackPanel>
+      <WrapPanel VerticalAlignment="Center">
+       <TextBlock Text="Duration" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+       <ComboBox x:Name="DropDurationBox" Width="96" Margin="0,0,10,0" AutomationProperties.Name="Drop recorder duration">
+        <ComboBoxItem Content="2 min"/><ComboBoxItem Content="5 min" IsSelected="True"/><ComboBoxItem Content="15 min"/><ComboBoxItem Content="30 min"/><ComboBoxItem Content="60 min"/>
+       </ComboBox>
+       <TextBlock Text="Internet" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+       <TextBox x:Name="DropTargetBox" Width="118" Text="1.1.1.1" Margin="0,0,10,0" AutomationProperties.Name="Drop recorder internet endpoint"/>
+       <TextBlock Text="DNS" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+       <TextBox x:Name="DropDnsBox" Width="136" Text="cloudflare.com" Margin="0,0,10,0" AutomationProperties.Name="Drop recorder DNS domain"/>
+       <CheckBox x:Name="DropRedactCheck" Content="Redact names &amp; IPs on export" VerticalAlignment="Center"/>
+      </WrapPanel>
+     </DockPanel>
+     <TextBlock x:Name="DropStatusText" Margin="0,8,0,0" FontWeight="SemiBold" TextWrapping="Wrap"
+                Text="Ready. Click Start recording for a time-limited session that tracks adapter/Wi-Fi changes, gateway, internet, and DNS side by side. No packet contents, uploads, or automatic repairs."/>
+    </StackPanel>
+   </Border>
+   <Border Grid.Row="1" Style="{DynamicResource Panel}" Padding="12,10" Margin="0,0,0,10">
+    <TextBlock x:Name="DropSummaryText" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
+               Text="Single missed pings are not treated as proof of a disconnect. Sleep and missing samples are marked as gaps."/>
+   </Border>
+   <Border Grid.Row="2" Style="{DynamicResource Panel}" Padding="6">
+    <DataGrid x:Name="DropTimelineGrid" RowHeight="38" CanUserSortColumns="False" AutomationProperties.Name="Connection drop timeline">
+     <DataGrid.Columns>
+      <DataGridTextColumn Header="Time" Binding="{Binding TimeText, Mode=OneWay}" Width="74"/>
+      <DataGridTextColumn Header="Type" Binding="{Binding KindLabel, Mode=OneWay}" Width="84" FontWeight="SemiBold"/>
+      <DataGridTextColumn Header="Gateway" Binding="{Binding GatewayText, Mode=OneWay}" Width="106"/>
+      <DataGridTextColumn Header="Internet" Binding="{Binding InternetText, Mode=OneWay}" Width="106"/>
+      <DataGridTextColumn Header="DNS" Binding="{Binding DnsText, Mode=OneWay}" Width="106"/>
+      <DataGridTextColumn Header="Adapter / Wi-Fi" Binding="{Binding NetworkText, Mode=OneWay}" Width="136"/>
+      <DataGridTemplateColumn Header="Summary" Width="2*">
+       <DataGridTemplateColumn.CellTemplate><DataTemplate>
+        <TextBlock Text="{Binding Summary}" ToolTip="{Binding TechnicalDetail}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+       </DataTemplate></DataGridTemplateColumn.CellTemplate>
+      </DataGridTemplateColumn>
+     </DataGrid.Columns>
+    </DataGrid>
+   </Border>
+   <Border Grid.Row="3" Style="{DynamicResource Panel}" Padding="10,8" Margin="0,10,0,0">
+    <Expander Header="Technical details" x:Name="DropTechExpander">
+     <TextBox x:Name="DropTechBox" Margin="0,6,0,0" IsReadOnly="True" AcceptsReturn="True" BorderThickness="0" Background="Transparent"
+              TextWrapping="Wrap" MaxHeight="140" VerticalScrollBarVisibility="Auto" FontFamily="Consolas, Cascadia Mono, Segoe UI" FontSize="12"/>
+    </Expander>
+   </Border>
+  </Grid>
+
+  <!-- 10: Nearby Device Diagnostics -->
+  <Grid x:Name="NearbyPanel" Grid.Row="2" Visibility="Collapsed">
+   <ScrollViewer Style="{DynamicResource PageScroll}" VerticalScrollBarVisibility="Auto">
+    <StackPanel>
+     <Border Style="{DynamicResource Panel}" Padding="14" Margin="0,0,0,10">
+      <StackPanel>
+       <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+         <Button x:Name="NearbyRunBtn" Content="Run diagnostic" Click="NearbyRunClick" Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}" Margin="0,0,8,0"/>
+         <Button Content="Refresh devices" Style="{DynamicResource Flat}" Click="NearbyRefreshDevicesClick"/>
+        </StackPanel>
+        <WrapPanel VerticalAlignment="Center">
+         <TextBlock Text="Known device" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,4"/>
+         <ComboBox x:Name="NearbyDeviceCombo" Width="210" Margin="0,0,10,4" SelectionChanged="NearbyDeviceSelected" AutomationProperties.Name="Known nearby device"/>
+         <TextBlock Text="Local IP" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,4"/>
+         <TextBox x:Name="NearbyIpBox" Width="136" Margin="0,0,10,4" ToolTip="Enter a local IPv4 address (e.g. 192.168.1.50)" AutomationProperties.Name="Nearby target IP"/>
+         <TextBlock Text="Service" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,4"/>
+         <ComboBox x:Name="NearbyServiceCombo" Width="196" Margin="0,0,8,4" SelectionChanged="NearbyServiceChanged" AutomationProperties.Name="Nearby service check"/>
+         <TextBox x:Name="NearbyCustomPortBox" Width="64" Margin="0,0,0,4" Visibility="Collapsed" Text="8080" ToolTip="Custom TCP port (1–65535)" AutomationProperties.Name="Custom nearby TCP port"/>
+        </WrapPanel>
+       </DockPanel>
+       <TextBlock x:Name="NearbyAdapterText" Margin="0,6,0,0" FontSize="12.5" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
+                  Text="Read-only single-target check. No broad scanning, firewall edits, or automatic fixes."/>
+      </StackPanel>
+     </Border>
+
+     <Border Style="{DynamicResource Panel}" Padding="14" Margin="0,0,0,10">
+      <StackPanel>
+       <TextBlock Text="Plain-language result" FontWeight="SemiBold" Margin="0,0,0,4"/>
+       <TextBlock x:Name="NearbyVerdictText" TextWrapping="Wrap"
+                  Text="Choose a known device or enter a local IP, select a service, and click Run diagnostic."/>
+      </StackPanel>
+     </Border>
+
+     <Grid Margin="0,0,0,10">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Border Style="{DynamicResource Panel}" Padding="10">
+       <StackPanel>
+        <TextBlock Text="Verified checks" FontWeight="SemiBold" Margin="4,0,0,6"/>
+        <DataGrid x:Name="NearbyChecksGrid" RowHeight="40" MaxHeight="260" CanUserSortColumns="False" AutomationProperties.Name="Nearby diagnostic checks">
+         <DataGrid.Columns>
+          <DataGridTextColumn Header="Check" Binding="{Binding Category, Mode=OneWay}" Width="148" FontWeight="SemiBold"/>
+          <DataGridTextColumn Header="Status" Binding="{Binding Status, Mode=OneWay}" Width="106" FontWeight="SemiBold"/>
+          <DataGridTemplateColumn Header="Details" Width="*">
+           <DataGridTemplateColumn.CellTemplate><DataTemplate>
+            <TextBlock Text="{Binding PlainDetail}" ToolTip="{Binding PlainDetail}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+           </DataTemplate></DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+         </DataGrid.Columns>
+        </DataGrid>
+       </StackPanel>
+      </Border>
+      <Border Grid.Column="2" Style="{DynamicResource Panel}" Padding="10">
+       <StackPanel>
+        <TextBlock Text="Quick Share &amp; discovery checklist" FontWeight="SemiBold" Margin="4,0,0,6"/>
+        <DataGrid x:Name="NearbyQuickShareGrid" RowHeight="48" MaxHeight="260" CanUserSortColumns="False" AutomationProperties.Name="Quick Share checklist">
+         <DataGrid.Columns>
+          <DataGridTextColumn Header="Item" Binding="{Binding Category, Mode=OneWay}" Width="138" FontWeight="SemiBold"/>
+          <DataGridTextColumn Header="Check type" Binding="{Binding Status, Mode=OneWay}" Width="104" FontWeight="SemiBold"/>
+          <DataGridTemplateColumn Header="Guidance" Width="*">
+           <DataGridTemplateColumn.CellTemplate><DataTemplate>
+            <TextBlock Text="{Binding PlainDetail}" ToolTip="{Binding PlainDetail}" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center"/>
+           </DataTemplate></DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+         </DataGrid.Columns>
+        </DataGrid>
+       </StackPanel>
+      </Border>
+     </Grid>
+
+     <Border Style="{DynamicResource Panel}" Padding="10,8">
+      <Expander Header="Technical details" x:Name="NearbyTechExpander">
+       <TextBox x:Name="NearbyTechBox" Margin="0,6,0,0" IsReadOnly="True" AcceptsReturn="True" BorderThickness="0" Background="Transparent"
+                TextWrapping="Wrap" MaxHeight="160" VerticalScrollBarVisibility="Auto" FontFamily="Consolas, Cascadia Mono, Segoe UI" FontSize="12"/>
+      </Expander>
+     </Border>
+    </StackPanel>
+   </ScrollViewer>
+  </Grid>
+
+  <!-- 11: Local Network Speed Test -->
+  <Grid x:Name="LanSpeedPanel" Grid.Row="2" Visibility="Collapsed">
+   <ScrollViewer Style="{DynamicResource PageScroll}" VerticalScrollBarVisibility="Auto">
+    <StackPanel>
+     <Border Style="{DynamicResource Panel}" Padding="14" Margin="0,0,0,10">
+      <StackPanel>
+       <DockPanel Margin="0,0,0,8">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+         <Button x:Name="LanSpeedStartBtn" Content="Start LAN test" Click="LanSpeedStartClick" Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}" Margin="0,0,8,0"/>
+         <Button x:Name="LanSpeedCancelBtn" Content="Cancel" Click="LanSpeedCancelClick" IsEnabled="False"/>
+        </StackPanel>
+        <WrapPanel VerticalAlignment="Center">
+         <TextBlock Text="Interface" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,4"/>
+         <ComboBox x:Name="LanSpeedInterfaceCombo" Width="210" Margin="0,0,10,4" SelectionChanged="LanSpeedInterfaceChanged" AutomationProperties.Name="Local speed test interface"/>
+         <TextBlock Text="Peer IP" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,4"/>
+         <TextBox x:Name="LanSpeedPeerBox" Width="134" Margin="0,0,10,4" ToolTip="Local IPv4 of the second device running the peer script or Receiver" AutomationProperties.Name="Local speed test peer IP"/>
+         <TextBlock Text="Port" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,4"/>
+         <TextBox x:Name="LanSpeedPortBox" Width="62" Text="5209" Margin="0,0,10,4" AutomationProperties.Name="Local speed test port"/>
+         <ComboBox x:Name="LanSpeedDirectionCombo" Width="148" Margin="0,0,8,4" AutomationProperties.Name="Transfer direction">
+          <ComboBoxItem Content="Both directions" IsSelected="True"/><ComboBoxItem Content="This PC → Peer"/><ComboBoxItem Content="Peer → This PC"/>
+         </ComboBox>
+         <ComboBox x:Name="LanSpeedDurationCombo" Width="80" Margin="0,0,0,4" AutomationProperties.Name="Duration per direction">
+          <ComboBoxItem Content="5 s"/><ComboBoxItem Content="8 s" IsSelected="True"/><ComboBoxItem Content="15 s"/>
+         </ComboBox>
+        </WrapPanel>
+       </DockPanel>
+       <TextBlock x:Name="LanSpeedStatusText" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
+                  Text="Measures local throughput using generated test data (never personal files) without an internet speed-test server."/>
+      </StackPanel>
+     </Border>
+
+     <UniformGrid Columns="3" Margin="-5,0,-5,10">
+      <Border Style="{DynamicResource Panel}" Padding="14,12" Margin="5,0">
+       <StackPanel>
+        <TextBlock Text="This PC → Peer" FontSize="12" Foreground="{DynamicResource Muted}"/>
+        <TextBlock x:Name="LanSpeedUpValue" Text="—" FontSize="22" FontWeight="SemiBold" Margin="0,2,0,2"/>
+        <TextBlock x:Name="LanSpeedUpMeta" Text="Not tested" FontSize="12" Foreground="{DynamicResource Muted}"/>
+       </StackPanel>
+      </Border>
+      <Border Style="{DynamicResource Panel}" Padding="14,12" Margin="5,0">
+       <StackPanel>
+        <TextBlock Text="Peer → This PC" FontSize="12" Foreground="{DynamicResource Muted}"/>
+        <TextBlock x:Name="LanSpeedDownValue" Text="—" FontSize="22" FontWeight="SemiBold" Margin="0,2,0,2"/>
+        <TextBlock x:Name="LanSpeedDownMeta" Text="Not tested" FontSize="12" Foreground="{DynamicResource Muted}"/>
+       </StackPanel>
+      </Border>
+      <Border Style="{DynamicResource Panel}" Padding="14,12" Margin="5,0">
+       <StackPanel>
+        <TextBlock Text="Interface used" FontSize="12" Foreground="{DynamicResource Muted}"/>
+        <TextBlock x:Name="LanSpeedIfaceValue" Text="—" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,2"/>
+        <TextBlock Text="Path-specific measurement" FontSize="12" Foreground="{DynamicResource Muted}"/>
+       </StackPanel>
+      </Border>
+     </UniformGrid>
+
+     <Border Style="{DynamicResource Panel}" Padding="12,10" Margin="0,0,0,10">
+      <TextBlock x:Name="LanSpeedCaveatText" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
+                 Text="These results describe only the tested path between this PC’s selected interface and the chosen peer — not every link, Wi-Fi hop, switch, or internet connection on your network."/>
+     </Border>
+
+     <!-- Opt-in Receiver Mode (Off by default, restricted to selected private interface & allowed peer, auto-stops) -->
+     <Border Style="{DynamicResource Panel}" Padding="14" Margin="0,0,0,10">
+      <StackPanel>
+       <DockPanel Margin="0,0,0,6">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+         <Button x:Name="LanReceiverStartBtn" Content="Start Receiver" Click="LanReceiverStartClick" Margin="0,0,8,0"/>
+         <Button x:Name="LanReceiverStopBtn" Content="Stop Receiver" Click="LanReceiverStopClick" IsEnabled="False"/>
+        </StackPanel>
+        <StackPanel>
+         <TextBlock Text="Optional Receiver Mode (Off by default)" FontWeight="SemiBold"/>
+         <TextBlock Text="Lets another device test speed against this PC. Binds only to the selected private interface, accepts only the allowed peer IP, and shuts down automatically."
+                    FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,2,10,0"/>
+        </StackPanel>
+       </DockPanel>
+       <WrapPanel Margin="0,4,0,6">
+        <TextBlock Text="Allowed peer IP" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+        <TextBox x:Name="LanReceiverAllowIpBox" Width="136" Margin="0,0,12,0" ToolTip="Only this local IPv4 peer will be allowed to connect" AutomationProperties.Name="Allowed receiver peer IP"/>
+        <TextBlock Text="Auto-stop" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+        <ComboBox x:Name="LanReceiverTimeoutBox" Width="92" Margin="0,0,12,0" AutomationProperties.Name="Receiver auto-stop timeout">
+         <ComboBoxItem Content="2 min"/><ComboBoxItem Content="5 min" IsSelected="True"/><ComboBoxItem Content="10 min"/>
+        </ComboBox>
+        <CheckBox x:Name="LanReceiverAutoStopAfterCheck" Content="Stop automatically after test finishes" IsChecked="True" VerticalAlignment="Center"/>
+       </WrapPanel>
+       <TextBlock x:Name="LanReceiverStatusText" FontSize="12.5" Foreground="{DynamicResource Muted}" Text="Receiver is OFF."/>
+      </StackPanel>
+     </Border>
+
+     <Border Style="{DynamicResource Panel}" Padding="10,8" Margin="0,0,0,10">
+      <Expander Header="Interoperable peer setup instructions (macOS, Linux, Windows, Raspberry Pi, Android Termux)" x:Name="LanPeerHelpExpander">
+       <StackPanel Margin="0,6,0,0">
+        <DockPanel Margin="0,0,0,6">
+         <Button DockPanel.Dock="Right" Content="Copy peer command" Style="{DynamicResource Flat}" Click="LanCopyPeerScriptClick"/>
+         <TextBlock Text="Run this zero-dependency Python 3 peer on the second device (generated test data only; no Network Ledger install required):"
+                    Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+        </DockPanel>
+        <TextBox x:Name="LanPeerScriptBox" IsReadOnly="True" AcceptsReturn="True" BorderThickness="1" BorderBrush="{DynamicResource CardEdge}"
+                 Background="{DynamicResource BaseFill}" Padding="8" MaxHeight="160" VerticalScrollBarVisibility="Auto"
+                 TextWrapping="Wrap" FontFamily="Consolas, Cascadia Mono, Segoe UI" FontSize="11.5"/>
+       </StackPanel>
+      </Expander>
+     </Border>
+
+     <Border Style="{DynamicResource Panel}" Padding="10,8">
+      <Expander Header="Technical details" x:Name="LanSpeedTechExpander">
+       <TextBox x:Name="LanSpeedTechBox" Margin="0,6,0,0" IsReadOnly="True" AcceptsReturn="True" BorderThickness="0" Background="Transparent"
+                TextWrapping="Wrap" MaxHeight="140" VerticalScrollBarVisibility="Auto" FontFamily="Consolas, Cascadia Mono, Segoe UI" FontSize="12"/>
+      </Expander>
+     </Border>
+    </StackPanel>
+   </ScrollViewer>
+  </Grid>
+
+  <!-- 12: Latency Under Load (Opt-in Bufferbloat Test) -->
+  <Grid x:Name="LoadLatencyPanel" Grid.Row="2" Visibility="Collapsed">
+   <ScrollViewer Style="{DynamicResource PageScroll}" VerticalScrollBarVisibility="Auto">
+    <StackPanel>
+     <Border Style="{DynamicResource Panel}" Padding="14" Margin="0,0,0,10">
+      <StackPanel>
+       <DockPanel Margin="0,0,0,8">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+         <Button x:Name="LoadLatencyStartBtn" Content="Start opt-in test" Click="LoadLatencyStartClick" Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}" Margin="0,0,8,0"/>
+         <Button x:Name="LoadLatencyCancelBtn" Content="Cancel" Click="LoadLatencyCancelClick" IsEnabled="False"/>
+        </StackPanel>
+        <WrapPanel VerticalAlignment="Center">
+         <TextBlock Text="Latency target" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,4"/>
+         <TextBox x:Name="LoadLatencyTargetBox" Width="136" Text="1.1.1.1" Margin="0,0,10,4" TextChanged="LoadLatencyPlanChanged" AutomationProperties.Name="Latency under load target"/>
+         <TextBlock Text="Load path" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,4"/>
+         <ComboBox x:Name="LoadLatencyPathCombo" Width="210" Margin="0,0,8,4" SelectionChanged="LoadLatencyPathChanged" AutomationProperties.Name="Latency under load path">
+          <ComboBoxItem Content="Internet HTTPS (Cloudflare)" IsSelected="True"/>
+          <ComboBoxItem Content="Local Speed Peer (LAN tab)"/>
+         </ComboBox>
+        </WrapPanel>
+       </DockPanel>
+       <Border x:Name="LoadLatencyMeteredBanner" Visibility="Collapsed" Background="{DynamicResource WarnFill}" CornerRadius="6" Padding="10,7" Margin="0,0,0,8">
+        <TextBlock x:Name="LoadLatencyMeteredText" Foreground="{DynamicResource WarnInk}" TextWrapping="Wrap"
+                   Text="Metered connection detected. This test never runs automatically or silently; review the estimated data usage below before starting."/>
+       </Border>
+       <TextBlock x:Name="LoadLatencyPlanText" TextWrapping="Wrap" FontSize="12.5" Foreground="{DynamicResource Muted}"/>
+       <TextBlock x:Name="LoadLatencyProgressText" Margin="0,6,0,0" FontWeight="SemiBold" TextWrapping="Wrap"
+                  Text="Opt-in test: measures idle latency, then download-loaded and upload-loaded latency separately using the same target."/>
+      </StackPanel>
+     </Border>
+
+     <UniformGrid Columns="3" Margin="-5,0,-5,10">
+      <Border Style="{DynamicResource Panel}" Padding="14,12" Margin="5,0">
+       <StackPanel>
+        <TextBlock Text="Idle latency" FontSize="12" Foreground="{DynamicResource Muted}"/>
+        <TextBlock x:Name="LoadIdleMsText" Text="—" FontSize="22" FontWeight="SemiBold" Margin="0,2,0,2"/>
+        <TextBlock x:Name="LoadIdleMetaText" Text="Baseline (unloaded)" FontSize="12" Foreground="{DynamicResource Muted}"/>
+       </StackPanel>
+      </Border>
+      <Border Style="{DynamicResource Panel}" Padding="14,12" Margin="5,0">
+       <StackPanel>
+        <TextBlock Text="During download" FontSize="12" Foreground="{DynamicResource Muted}"/>
+        <TextBlock x:Name="LoadDlMsText" Text="—" FontSize="22" FontWeight="SemiBold" Margin="0,2,0,2"/>
+        <TextBlock x:Name="LoadDlDeltaText" Text="Increase over idle: —" FontSize="12" Foreground="{DynamicResource Muted}"/>
+       </StackPanel>
+      </Border>
+      <Border Style="{DynamicResource Panel}" Padding="14,12" Margin="5,0">
+       <StackPanel>
+        <TextBlock Text="During upload" FontSize="12" Foreground="{DynamicResource Muted}"/>
+        <TextBlock x:Name="LoadUlMsText" Text="—" FontSize="22" FontWeight="SemiBold" Margin="0,2,0,2"/>
+        <TextBlock x:Name="LoadUlDeltaText" Text="Increase over idle: —" FontSize="12" Foreground="{DynamicResource Muted}"/>
+       </StackPanel>
+      </Border>
+     </UniformGrid>
+
+     <Border Style="{DynamicResource Panel}" Padding="14" Margin="0,0,0,10">
+      <StackPanel>
+       <TextBlock x:Name="LoadLatencySummaryText" FontWeight="SemiBold" TextWrapping="Wrap"
+                  Text="Click Start opt-in test to measure idle vs loaded latency."/>
+       <TextBlock x:Name="LoadLatencyCaveatText" Margin="0,6,0,0" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
+                  Text="Higher latency under load may make voice/video calls stutter or online games lag, but this test does not prove which specific device, Wi-Fi hop, router, or upstream link is responsible."/>
+      </StackPanel>
+     </Border>
+
+     <Border Style="{DynamicResource Panel}" Padding="10,8">
+      <Expander Header="Technical details" x:Name="LoadLatencyTechExpander">
+       <TextBox x:Name="LoadLatencyTechBox" Margin="0,6,0,0" IsReadOnly="True" AcceptsReturn="True" BorderThickness="0" Background="Transparent"
+                TextWrapping="Wrap" MaxHeight="160" VerticalScrollBarVisibility="Auto" FontFamily="Consolas, Cascadia Mono, Segoe UI" FontSize="12"/>
+      </Expander>
+     </Border>
+    </StackPanel>
+   </ScrollViewer>
   </Grid>
  </Grid>
 </UserControl>
