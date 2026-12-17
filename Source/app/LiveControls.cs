@@ -33,7 +33,7 @@ partial class Dashboard
                 ApplySidebarState(!view.SidebarCollapsed,save:true,animate:true);
                 e.Handled=true;return;
             }
-            RadioButton[] pages=[HomeNav,FlowNav,DevicesNav,ToolsNav,AppsNav,LimitsNav,HistoryNav,RulesNav,AlertNav,SettingsNav];
+            RadioButton[] pages=[HomeNav,ActivityNav,FlowNav,DevicesNav,ToolsNav,AppsNav,LimitsNav,HistoryNav,RulesNav,AlertNav,SettingsNav];
             if(e.Key>=Key.D1 && e.Key<=Key.D9)
             {
                 pages[e.Key-Key.D1].IsChecked=true;
@@ -46,6 +46,10 @@ partial class Dashboard
             }
             if(e.Key==Key.F)
             {
+                if(ActivityNav.IsChecked==true)
+                {
+                    ActivityPaneView.ActivityQuery.Focus();ActivityPaneView.ActivityQuery.SelectAll();e.Handled=true;return;
+                }
                 if(DevicesNav.IsChecked==true && Devices.Query.IsVisible)
                 {
                     Devices.Query.Focus();Devices.Query.SelectAll();e.Handled=true;return;

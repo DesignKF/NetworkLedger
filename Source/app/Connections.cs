@@ -22,7 +22,11 @@ sealed record Flow(FlowKey Key,DateTimeOffset Start,DateTimeOffset Last,bool Out
     [JsonIgnore] public string Host {get;set;}="";
     [JsonIgnore] public string Country {get;set;}="";
     [JsonIgnore] public long RateBytes {get;set;}
+    [JsonIgnore] public long DownRateBytes {get;set;}
+    [JsonIgnore] public long UpRateBytes {get;set;}
     [JsonIgnore] public string Rate=>Usage.Rate(RateBytes);
+    [JsonIgnore] public string DownRate=>Usage.Rate(DownRateBytes);
+    [JsonIgnore] public string UpRate=>Usage.Rate(UpRateBytes);
     [JsonIgnore] public uint AddressOrder=>IPAddress.TryParse(Key.Ip,out var ip) && ip.GetAddressBytes() is {Length:4} bytes?
         System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes):0;
 
@@ -93,12 +97,15 @@ sealed class FlowBook
                 old=new(key,now,now,counter.Outgoing,0,0,Usage.IsLocal(ip));
             long delta=counter.Up+counter.Down;
             var flow=old with{Last=now,Sent=old.Sent+counter.Up,Received=old.Received+counter.Down,
-                RateBytes=(long)Math.Round(delta/seconds)};
+                RateBytes=(long)Math.Round(delta/seconds),
+                DownRateBytes=(long)Math.Round(counter.Down/seconds),
+                UpRateBytes=(long)Math.Round(counter.Up/seconds)};
             records[key]=flow;
             updated.Add(flow);
         }
         foreach(var (k,f) in records)
-            if(!activeKeys.Contains(k) && f.RateBytes!=0) f.RateBytes=0;
+            if(!activeKeys.Contains(k) && (f.RateBytes!=0 || f.DownRateBytes!=0 || f.UpRateBytes!=0))
+                f.RateBytes=f.DownRateBytes=f.UpRateBytes=0;
         dirty|=updated.Count>0;
         if(records.Count>Max)
             foreach(var item in records.Values.OrderBy(f=>f.Last).Take(records.Count-Max+500).ToList()) records.Remove(item.Key);

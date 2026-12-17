@@ -33,5 +33,6 @@
     <Compile Include="../app/NetworkTools.cs" Link="NetworkTools.cs"/>
     <Compile Include="../app/SetupPayload.cs" Link="SetupPayload.cs"/>
     <Compile Include="../app/SetupModels.cs" Link="SetupModels.cs"/>
+    <Compile Include="../app/ActivityModel.cs" Link="ActivityModel.cs"/>
   </ItemGroup>
 </Project>

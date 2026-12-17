@@ -20,6 +20,7 @@ try
     ConnectionTests.Run(temp,Check);
     await VirusTotalTests.Run(temp,Check);
     await UpdateTests.Run(temp,Check);
+    ActivityTests.Run(temp,Check);
     LedgerAdvancedTests.Run(temp,Check);
     RuleEngineTests.Run(temp,Check);
     await RouterProviderTests.Run(Check);
