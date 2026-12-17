@@ -323,11 +323,11 @@ static class NetworkToolsTests
         using(var cancelRx=new LocalSpeedReceiver())
         {
             cancelRx.Start(IPAddress.Loopback,cancelPort,IPAddress.Loopback,TimeSpan.FromMilliseconds(1200),stopAfterTest:false,allowLoopbackForTests:true);
-            using var cancelCts=new CancellationTokenSource(TimeSpan.FromMilliseconds(220));
+            using var cancelCts=new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
             bool canceled=false;
             try
             {
-                await LocalSpeedClient.RunAsync(null,"127.0.0.1",cancelPort,LocalSpeedDirection.Both,TimeSpan.FromSeconds(10),"Loopback",null,cancelCts.Token,isSimulated:true);
+                await LocalSpeedClient.RunAsync(null,"127.0.0.1",cancelPort,LocalSpeedDirection.Both,TimeSpan.FromSeconds(10),"Loopback",null,cancelCts.Token,isSimulated:true,maxBytesPerLeg:2_000_000_000);
             }
             catch(OperationCanceledException){canceled=true;}
             check(canceled,"Local Speed Test honors cancellation promptly during transfer");

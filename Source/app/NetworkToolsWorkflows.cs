@@ -1071,6 +1071,7 @@ static class LocalSpeedClient
                 sent+=n;
                 onSent(sent);
             }
+            cancel.ThrowIfCancellationRequested();
             await stream.FlushAsync(cancel).ConfigureAwait(false);
         }
         protected override bool TryComputeLength(out long length){length=0;return false;}
@@ -1130,6 +1131,7 @@ static class LocalSpeedClient
             using var content=new TimedGeneratedContent(dur,maxBytesPerLeg,ct,b=>sent=b);
             using var req=new HttpRequestMessage(HttpMethod.Post,baseUrl+"/upload"){Content=content};
             using var resp=await http.SendAsync(req,HttpCompletionOption.ResponseContentRead,ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             sw.Stop();
             if(!resp.IsSuccessStatusCode)
                 throw new IOException($"Upload leg failed with HTTP {(int)resp.StatusCode}.");
@@ -1157,6 +1159,7 @@ static class LocalSpeedClient
                 received+=n;
                 if(received>=maxBytesPerLeg) break;
             }
+            ct.ThrowIfCancellationRequested();
             sw.Stop();
             double secs=Math.Max(0.05,sw.Elapsed.TotalSeconds);
             double mbps=received*8d/secs/1_000_000d;
