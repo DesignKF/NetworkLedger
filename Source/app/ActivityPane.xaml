@@ -182,8 +182,6 @@
                 RowHeight="38"
                 HeadersVisibility="Column"
                 Background="{DynamicResource PanelFill}"
-                RowBackground="Transparent"
-                AlternatingRowBackground="Transparent"
                 BorderThickness="0"
                 GridLinesVisibility="Horizontal"
                 HorizontalGridLinesBrush="{DynamicResource RulesLine}"
