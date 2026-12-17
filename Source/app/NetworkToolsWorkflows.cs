@@ -597,7 +597,11 @@ sealed record LocalSpeedLeg(
     double DurationSeconds,
     long BytesTransferred,
     string InterfaceUsed,
-    string Status);
+    string Status)
+{
+    public string DurationText=>DurationSeconds<0.001?"<1 ms":
+        DurationSeconds<1?$"{DurationSeconds*1000:F1} ms":$"{DurationSeconds:F2} s";
+}
 
 sealed record LocalSpeedResult(
     string PeerEndpoint,
@@ -1187,7 +1191,7 @@ static class LocalSpeedClient
                 throw new IOException("Peer did not confirm the uploaded byte count.");
             double secs=Math.Max(0.000001,sw.Elapsed.TotalSeconds);
             double mbps=sent*8d/secs/1_000_000d;
-            uploadLeg=new("This PC → Peer",true,Math.Round(mbps,2),Math.Round(secs,2),sent,iface,"Completed");
+            uploadLeg=new("This PC → Peer",true,Math.Round(mbps,2),secs,sent,iface,"Completed");
         }
 
         if(direction is LocalSpeedDirection.Both or LocalSpeedDirection.PeerToThisPc)
@@ -1214,18 +1218,18 @@ static class LocalSpeedClient
             if(received==0) throw new IOException("No download payload received.");
             double secs=Math.Max(0.000001,sw.Elapsed.TotalSeconds);
             double mbps=received*8d/secs/1_000_000d;
-            downloadLeg=new("Peer → This PC",true,Math.Round(mbps,2),Math.Round(secs,2),received,iface,"Completed");
+            downloadLeg=new("Peer → This PC",true,Math.Round(mbps,2),secs,received,iface,"Completed");
         }
 
         var parts=new List<string>();
-        if(uploadLeg!=null) parts.Add($"This PC → Peer: {uploadLeg.Mbps:F1} Mbps ({uploadLeg.DurationSeconds:F1} s)");
-        if(downloadLeg!=null) parts.Add($"Peer → This PC: {downloadLeg.Mbps:F1} Mbps ({downloadLeg.DurationSeconds:F1} s)");
+        if(uploadLeg!=null) parts.Add($"This PC → Peer: {uploadLeg.Mbps:F1} Mbps ({uploadLeg.DurationText})");
+        if(downloadLeg!=null) parts.Add($"Peer → This PC: {downloadLeg.Mbps:F1} Mbps ({downloadLeg.DurationText})");
         string summary=(isSimulated?"[Simulated check] ":"")+string.Join("  ·  ",parts)+$"  ·  Interface: {iface}";
         var tech=new StringBuilder();
         tech.AppendLine($"Mode: {(isSimulated?"Simulated / Loopback":"Live LAN peer test")}");
         tech.AppendLine($"Peer: {baseUrl}  ·  Local bind: {bindLocalIp?.ToString()??"OS default"} ({iface})");
-        if(uploadLeg!=null) tech.AppendLine($"This PC → Peer: {uploadLeg.Mbps:F2} Mbps · {uploadLeg.BytesTransferred:N0} B in {uploadLeg.DurationSeconds:F2} s");
-        if(downloadLeg!=null) tech.AppendLine($"Peer → This PC: {downloadLeg.Mbps:F2} Mbps · {downloadLeg.BytesTransferred:N0} B in {downloadLeg.DurationSeconds:F2} s");
+        if(uploadLeg!=null) tech.AppendLine($"This PC → Peer: {uploadLeg.Mbps:F2} Mbps · {uploadLeg.BytesTransferred:N0} B in {uploadLeg.DurationText}");
+        if(downloadLeg!=null) tech.AppendLine($"Peer → This PC: {downloadLeg.Mbps:F2} Mbps · {downloadLeg.BytesTransferred:N0} B in {downloadLeg.DurationText}");
         tech.AppendLine("Data: generated in-memory test chunks only (no personal files read or sent).");
 
         return new(baseUrl,iface,uploadLeg,downloadLeg,summary,LocalSpeedPeerInstructions.PathCaveat,tech.ToString().TrimEnd(),isSimulated);
