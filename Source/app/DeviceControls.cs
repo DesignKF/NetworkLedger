@@ -47,40 +47,116 @@ partial class DevicesPane
         if(!AlertsEnabled && book.Notify) Notice("Turn on device notifications in Notification settings to receive Windows notifications.");
         else if(!remembered) Notice("This preference applies to this session. Save history to remember it on this network.");
     }
+    bool EnsureSavedBook(DeviceBook target)
+    {
+        if(saved.ContainsValue(target)) return true;
+        if(target!=book || network==null || !Remember.IsEnabled)
+        {Notice("Saving needs a stable, readable network identity. Refresh and try again.");return false;}
+        RememberClick(Remember,new RoutedEventArgs());
+        return saved.ContainsValue(target);
+    }
     void ResetName(object sender,RoutedEventArgs e)=>SaveLabel("");
     void SaveName(object sender,RoutedEventArgs e)
     {
         var editor=QuickEdit.IsVisible?QuickName:Alias;
-        SaveLabel(editor.Text==(string?)editor.Tag?selected?.Label??"":editor.Text.Trim());
+        string raw=editor.Text==(string?)editor.Tag?selected?.Label??"":editor.Text.Trim();
+        if(string.Equals(raw,Client.UnnamedLabel,StringComparison.OrdinalIgnoreCase)) raw="";
+        SaveLabel(raw);
     }
     void SaveLabel(string name)
     {
         if(selected is not Client client) return;
         var target=client.Owner;
-        if(!saved.ContainsValue(target))
-        {
-            if(target!=book || network==null || !Remember.IsEnabled)
-            {Notice("Saving needs a stable, readable network identity. Refresh and try again.");return;}
-            RememberClick(Remember,new RoutedEventArgs());
-            if(!saved.ContainsValue(target)) return;
-        }
-        var previous=(client.Label,client.Trusted,client.CustomType);
+        if(!EnsureSavedBook(target)) return;
+        var previous=(client.Label,client.Trusted);
         client.Label=name;
-        if(!QuickEdit.IsVisible)
-        {
-            client.Trusted=Known.IsChecked==true;
-            client.CustomType=TypeChoice.SelectedItem is string type && type!="Automatic"?type:"";
-        }
+        if(!QuickEdit.IsVisible) client.Trusted=Known.IsChecked==true;
         client.Log(DateTimeOffset.Now,"Label saved · "+client.Status);
         if(!Persist(target))
         {
-            (client.Label,client.Trusted,client.CustomType)=previous;
+            (client.Label,client.Trusted)=previous;
             client.Events.RemoveAt(0);
             return;
         }
         QuickEdit.Visibility=Visibility.Collapsed;
         Known.IsChecked=client.Trusted;
         Alias.Tag=Alias.Text=client.Display;
+        ShowList(client);
+    }
+    void SaveTypeClick(object sender,RoutedEventArgs e)
+    {
+        if(selected is not Client client || TypeChoice.SelectedItem is not string chosen) return;
+        string normalized=Client.NormalizeKnownType(chosen);
+        if(normalized=="") return;
+        var target=client.Owner;
+        if(!EnsureSavedBook(target)) return;
+        string previous=client.CustomType;
+        client.CustomType=normalized;
+        target.Changed();
+        if(!Persist(target))
+        {
+            client.CustomType=previous;
+            return;
+        }
+        ShowList(client);
+    }
+    void ResetTypeClick(object sender,RoutedEventArgs e)
+    {
+        if(selected is not Client client || client.CustomType=="") return;
+        var target=client.Owner;
+        if(!EnsureSavedBook(target)) return;
+        string previous=client.CustomType;
+        client.CustomType="";
+        target.Changed();
+        if(!Persist(target))
+        {
+            client.CustomType=previous;
+            return;
+        }
+        ShowList(client);
+    }
+    void ModelEditorChanged(object sender,TextChangedEventArgs e)
+    {
+        if(ModelHint!=null) ModelHint.Visibility=VisibleIf(ModelEditor.Text.Length==0);
+    }
+    void ModelKey(object sender,System.Windows.Input.KeyEventArgs e)
+    {
+        if(e.Key==System.Windows.Input.Key.Enter){e.Handled=true;SaveModelClick(sender,e);}
+    }
+    void SaveModelClick(object sender,RoutedEventArgs e)
+    {
+        if(selected is not Client client) return;
+        string model=ModelEditor.Text.Trim();
+        if(string.Equals(model,Client.SourceUnknown,StringComparison.OrdinalIgnoreCase)) model="";
+        var target=client.Owner;
+        if(!EnsureSavedBook(target)) return;
+        string previous=client.CustomModel;
+        client.CustomModel=model;
+        target.Changed();
+        if(!Persist(target))
+        {
+            client.CustomModel=previous;
+            return;
+        }
+        ModelEditor.Text=client.CustomModel;
+        ModelHint.Visibility=VisibleIf(ModelEditor.Text.Length==0);
+        ShowList(client);
+    }
+    void ResetModelClick(object sender,RoutedEventArgs e)
+    {
+        if(selected is not Client client || client.CustomModel=="") return;
+        var target=client.Owner;
+        if(!EnsureSavedBook(target)) return;
+        string previous=client.CustomModel;
+        client.CustomModel="";
+        target.Changed();
+        if(!Persist(target))
+        {
+            client.CustomModel=previous;
+            return;
+        }
+        ModelEditor.Text="";
+        ModelHint.Visibility=Visibility.Visible;
         ShowList(client);
     }
     void CopyMac(object sender,RoutedEventArgs e)
@@ -141,6 +217,7 @@ partial class DevicesPane
             var discovered=await LocalNetwork.ScanSubnetAsync(current,CancellationToken.None);
             if(stopped || suspended || network?.Key!=current.Key) return;
             var fresh=book.Update(current,discovered.Concat(snapshot?.Devices??[]),DateTimeOffset.Now);
+            InvalidateChangedIps(book);
             UpdateAccessStates();
             if(remembered && book.Dirty) Persist();
             Notice($"Scan complete · {discovered.Count} online device{(discovered.Count==1?"":"s")} found{(fresh.Count>0?$" ({fresh.Count} new)":"")}.");
@@ -195,10 +272,13 @@ partial class DevicesPane
                 row.Event.Time.ToString("O",CultureInfo.InvariantCulture),row.Event.Kind,row.Name,row.Mac,row.Network,row.Event.Text}.Select(Usage.Csv)));
             return;
         }
-        writer.WriteLine("Name,IPv4,MAC,Evidence,Trust,First recorded,Last confirmed,Network,Detected name,Type,Manufacturer / model,Status,First seen,Last seen network");
-        foreach(var c in GridClients.Items.Cast<Client>()) writer.WriteLine(string.Join(",",new[]{c.Display,c.Ip,c.Mac,c.Evidence,c.Status,
-            c.First.ToString("O",CultureInfo.InvariantCulture),c.LastConfirmed?.ToString("O",CultureInfo.InvariantCulture)??"",
-            c.Network,c.Detected,c.DeviceType,c.HardwareInfo,c.Connection,c.FirstConfirmed?.ToString("O",CultureInfo.InvariantCulture)??"",c.LastSeenNetwork}.Select(Usage.Csv)));
+        writer.WriteLine("Device Name,Type,Model,Status,IP Address,Last Seen,MAC Address,Last Seen Network,Trust,Detected Name,Name Source,Type Source,Model Source,Manufacturer,First Seen,First Recorded");
+        foreach(var c in GridClients.Items.Cast<Client>()) writer.WriteLine(string.Join(",",new[]{
+            c.Display,c.TypeLabel,c.ModelDisplay,c.Connection,c.Ip,
+            c.LastConfirmed?.ToString("O",CultureInfo.InvariantCulture)??"",c.Mac,c.LastSeenNetwork,c.Status,
+            c.Detected,c.NameIdentity.Source,c.TypeIdentity.Source,c.ModelIdentity.Source,c.Maker,
+            c.FirstConfirmed?.ToString("O",CultureInfo.InvariantCulture)??"",
+            c.First.ToString("O",CultureInfo.InvariantCulture)}.Select(Usage.Csv)));
     }
 
     void StartImport(object sender,RoutedEventArgs e)

@@ -91,7 +91,7 @@ static class SecurityAndDiscoveryTests
 
         // LAN discovery SSDP / UPnP XML / Apple model / NetBIOS parsers
         var ssdp=LanDiscovery.ParseSsdpPacket("NOTIFY * HTTP/1.1\r\nSERVER: Linux/4.0 UPnP/1.0 Epson Printer/2.1\r\nLOCATION: http://192.168.1.80:80/desc.xml\r\nUSN: uuid:1\r\n",IPAddress.Parse("192.168.1.80"));
-        check(ssdp!=null && ssdp.DeviceType=="Printer" && LanDiscovery.ExtractSsdpLocation("LOCATION: http://192.168.1.80:80/desc.xml")=="http://192.168.1.80:80/desc.xml","SSDP parser infers category and extracts LOCATION URL");
+        check(ssdp!=null && ssdp.DeviceType=="Printer" && ssdp.Model=="" && ssdp.TypeSource==Client.SourceLocalService && LanDiscovery.ExtractSsdpLocation("LOCATION: http://192.168.1.80:80/desc.xml")=="http://192.168.1.80:80/desc.xml","SSDP parser infers category without treating SERVER boilerplate as exact model");
 
         string upnpXml="""
             <root xmlns="urn:schemas-upnp-org:device-1-0">
@@ -104,15 +104,73 @@ static class SecurityAndDiscoveryTests
             </root>
             """;
         var upnp=LanDiscovery.ParseUpnpDeviceXml(upnpXml,IPAddress.Parse("192.168.1.81"));
-        check(upnp!=null && upnp.Hostname=="Office LaserJet" && upnp.Manufacturer=="HP Inc" && upnp.Model=="LaserJet Pro M404" && upnp.DeviceType=="Printer","UPnP XML parser extracts friendly name, manufacturer, model, and type");
+        check(upnp!=null && upnp.FriendlyName=="Office LaserJet" && upnp.FriendlyNameSource==Client.SourceDevice &&
+            upnp.Manufacturer=="HP Inc" && upnp.Model=="LaserJet Pro M404" && upnp.ModelSource==Client.SourceDevice &&
+            upnp.DeviceType=="Printer" && upnp.TypeSource==Client.SourceDevice,
+            "UPnP XML parser extracts device-reported friendly name, manufacturer, model, and type");
+        string vendorOnlyUpnp="""
+            <root xmlns="urn:schemas-upnp-org:device-1-0">
+              <device>
+                <deviceType>urn:schemas-upnp-org:device:Basic:1</deviceType>
+                <manufacturer>Samsung Electronics</manufacturer>
+                <modelName>Samsung</modelName>
+              </device>
+            </root>
+            """;
+        var vendorOnlyHint=LanDiscovery.ParseUpnpDeviceXml(vendorOnlyUpnp,IPAddress.Parse("192.168.1.83"));
+        check(vendorOnlyHint!=null && vendorOnlyHint.Model=="" && vendorOnlyHint.DeviceType=="",
+            "UPnP XML rejects vendor-only model and does not guess type from vendor alone");
         check(LanDiscovery.ParseUpnpDeviceXml("<!DOCTYPE foo [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><root><device><friendlyName>&xxe;</friendlyName></device></root>",IPAddress.Parse("192.168.1.82"))==null,"UPnP XML parser rejects DTD/XXE payloads");
-        check(LanDiscovery.MapModelName("iPhone15,2")=="iPhone 14 Pro" && LanDiscovery.MapModelName("MacBookPro18,1")=="MacBook Pro" && LanDiscovery.MapModelName("AppleTV14,1")=="Apple TV","Apple mDNS model codes map to readable names");
+        check(LanDiscovery.MapModelName("iPhone17,1")=="iPhone 16 Pro" && LanDiscovery.MapModelName("iPhone15,2")=="iPhone 14 Pro" && LanDiscovery.MapModelName("MacBookPro18,1")=="MacBook Pro" && LanDiscovery.MapModelName("AppleTV14,1")=="Apple TV","Apple mDNS model codes map to readable names");
 
         byte[] nbPacket=new byte[57+18];
         nbPacket[56]=1;
         Encoding.ASCII.GetBytes("NAS-SERVER     ").CopyTo(nbPacket,57);
         nbPacket[57+15]=0x00;
         check(LanDiscovery.ParseNetBiosResponse(nbPacket)=="NAS-SERVER","NetBIOS NBSTAT parser extracts workstation name");
+
+        // mDNS response parser: separates friendly name, .local hostname, mapped exact model, and service type
+        {
+            static void WriteDnsName(MemoryStream ms,string name)
+            {
+                foreach(var label in name.Split('.',StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var b=Encoding.UTF8.GetBytes(label);
+                    ms.WriteByte((byte)b.Length);
+                    ms.Write(b);
+                }
+                ms.WriteByte(0);
+            }
+            static void WriteU16(MemoryStream ms,ushort v){ms.WriteByte((byte)(v>>8));ms.WriteByte((byte)(v&0xFF));}
+            static void WriteU32(MemoryStream ms,uint v){ms.WriteByte((byte)(v>>24));ms.WriteByte((byte)(v>>16));ms.WriteByte((byte)(v>>8));ms.WriteByte((byte)(v&0xFF));}
+            using var ms=new MemoryStream();
+            WriteU16(ms,0); WriteU16(ms,0x8400); WriteU16(ms,0); WriteU16(ms,3); WriteU16(ms,0); WriteU16(ms,0);
+            // RR 1: A record for host
+            WriteDnsName(ms,"office-mac.local"); WriteU16(ms,1); WriteU16(ms,1); WriteU32(ms,120); WriteU16(ms,4);
+            ms.Write([192,168,1,77]);
+            // RR 2: PTR record with RAOP MAC prefix stripped to friendly name
+            using var ptrData=new MemoryStream();
+            WriteDnsName(ptrData,"AABBCCDDEEFF@Studio MacBook._raop._tcp.local");
+            WriteDnsName(ms,"_raop._tcp.local"); WriteU16(ms,12); WriteU16(ms,1); WriteU32(ms,120); WriteU16(ms,(ushort)ptrData.Length);
+            ms.Write(ptrData.ToArray());
+            // RR 3: TXT record with am=MacBookPro18,1 and fn=Studio MacBook Pro
+            using var txtData=new MemoryStream();
+            foreach(var kv in new[]{"am=MacBookPro18,1","fn=Studio MacBook Pro"})
+            {
+                var b=Encoding.UTF8.GetBytes(kv);
+                txtData.WriteByte((byte)b.Length);
+                txtData.Write(b);
+            }
+            WriteDnsName(ms,"Studio._device-info._tcp.local"); WriteU16(ms,16); WriteU16(ms,1); WriteU32(ms,120); WriteU16(ms,(ushort)txtData.Length);
+            ms.Write(txtData.ToArray());
+
+            var mdns=LanDiscovery.ParseMdnsPacket(ms.ToArray(),IPAddress.Parse("192.168.1.77"));
+            check(mdns!=null && mdns.FriendlyName=="Studio MacBook Pro" && mdns.FriendlyNameSource==Client.SourceDevice &&
+                mdns.Hostname=="office-mac" && mdns.HostnameSource==Client.SourceDevice &&
+                mdns.Model=="MacBook Pro" && mdns.ModelSource==Client.SourceDevice &&
+                mdns.DeviceType=="Laptop" && mdns.TypeSource==Client.SourceDevice,
+                "mDNS parser separates friendly name, hostname, exact model, and derived type with device provenance");
+        }
 
         // HealthStats jitter, packet loss, and outage closure
         var hs=new HealthStats();

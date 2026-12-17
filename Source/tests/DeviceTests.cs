@@ -49,7 +49,7 @@ static class DeviceTests
         imported.Label="My device";
         imported.CustomType="Camera";
         check(reloaded.Import(router,"Living room TV,192.168.1.9,02:33:44:55:66:AA",now)==1 &&
-            imported.Detected=="Living room TV" && imported.Display=="My device" && imported.DeviceType=="Camera (yours)",
+            imported.Detected=="Living room TV" && imported.Display=="My device" && imported.DeviceType=="Camera (Set by you)",
             "router list enriches a known MAC while preserving name and type overrides");
         imported.CustomType="";
         check(imported.TypeLabel=="TV" && imported.Icon!="","automatic type and icon resume");
@@ -66,20 +66,26 @@ static class DeviceTests
         check(pc.Connection=="Blocked","AccessState overrides pill status to Blocked");
         pc.AccessState="";
         fresh.Update(router,[alice with {Reachable=true,Ip="192.168.1.72"}],now.AddSeconds(10));
-        check(pc.TypeLabel=="Device" && pc.Display.Contains("000004") && !pc.Display.Contains("Local MAC"),"IP change drops transient hints and uses friendly Private Wi-Fi label");
+        check(pc.TypeLabel=="Unknown" && pc.Display=="Unnamed device" && pc.ModelDisplay=="Unknown","IP change drops transient hints and falls back honestly to Unnamed device / Unknown");
         fresh.Update(router,[alice with {Mac="02:00:00:00:00:0A",Ip=pc.Ip,Reachable=true}],now.AddSeconds(15));
-        check(fresh.Clients.Count==2 && fresh.Clients.Last().Display!=pc.Display,"private MAC labels remain separate");
+        check(fresh.Clients.Count==2 && fresh.Clients.Last().Mac!=pc.Mac && fresh.ChangedIps.Contains(pc.Ip),"private MAC rotation creates a separate identity and flags IP ownership change");
         check(Client.CleanVendor("Samsung Electronics Co.,Ltd")=="Samsung" &&
             Client.CleanVendor("Hewlett-Packard")=="HP" &&
-            Client.InferType("","Brother Industries")=="Printer" &&
+            Client.InferType("","Brother Industries")=="" &&
+            Client.InferType("","Apple Inc.")=="" &&
             Client.InferType("Dell OptiPlex 7010","Dell")=="Desktop" &&
-            Client.InferType("Lenovo ThinkPad T14","Lenovo")=="Laptop","vendor cleaning and device type inference work cleanly");
+            Client.InferType("Lenovo ThinkPad T14","Lenovo")=="Laptop","vendor cleaning works and vendor-only evidence does not guess device type");
         File.WriteAllText(file,"""
             {"Initialized":true,"Notify":true,"Clients":[{"Mac":"02:00:00:00:00:04","Ip":"192.168.1.4","Label":"Legacy",
-            "Trusted":true,"RouterName":"Desk","First":"2025-01-01T01:00:00Z","LastConfirmed":"2025-01-02T01:00:00Z",
+            "Trusted":true,"RouterName":"Desk","Model":"OptiPlex 7010","ReportedType":"Desktop","First":"2025-01-01T01:00:00Z","LastConfirmed":"2025-01-02T01:00:00Z",
             "Events":[{"Time":"2025-01-01T01:00:00Z","Text":"First observed · 192.168.1.4"}]}]}
             """);
         var legacy=DeviceBook.Load(file);
+        var legacyClient=legacy.Clients.Single();
+        check(legacyClient.NameIdentity.Source==Client.SourceUser &&
+            legacyClient.TypeIdentity.Value=="Desktop" && legacyClient.TypeIdentity.IsLegacyMissingSource && legacyClient.TypeIdentity.Reason.Contains("Older record") &&
+            legacyClient.ModelIdentity.Value=="OptiPlex 7010" && legacyClient.ModelIdentity.IsLegacyMissingSource && legacyClient.ModelIdentity.Reason.Contains("Older record"),
+            "older records without source metadata report missing source info honestly");
         legacy.Update(router,[alice with {Reachable=true}],now);
         legacy.Save(file);
         var migrated=DeviceBook.Load(file);
@@ -88,6 +94,186 @@ static class DeviceTests
         File.WriteAllText(file,"{bad");
         try{DeviceBook.Load(file);throw new Exception("Corrupt history accepted");}
         catch(System.Text.Json.JsonException){check(File.ReadAllText(file)=="{bad","unreadable device history retained");}
+
+        // Name fallback order (Label -> detected friendly name -> hostname -> Unnamed device; never model or IP)
+        {
+            var idBook=new DeviceBook();
+            var devObs=new Observation("02:55:66:77:88:01","192.168.1.88",true);
+            idBook.Update(router,[devObs],now);
+            var dev=idBook.Clients.Single();
+            check(dev.Display=="Unnamed device" && dev.TypeLabel=="Unknown" && dev.ModelDisplay=="Unknown" &&
+                dev.NameIdentity.Source==Client.SourceUnknown && dev.TypeIdentity.Source==Client.SourceUnknown && dev.ModelIdentity.Source==Client.SourceUnknown,
+                "unidentified device uses Unnamed device and Unknown with Unknown sources");
+
+            // Model alone must NEVER be used as device name; vendor alone must NEVER be used as exact model or type
+            dev.Manufacturer="Apple Inc.";
+            check(dev.Display=="Unnamed device" && dev.TypeLabel=="Unknown" && dev.ModelDisplay=="Unknown" &&
+                dev.ModelIdentity.Reason.Contains("manufacturer",StringComparison.OrdinalIgnoreCase),
+                "vendor-only evidence never fabricates exact model or type");
+
+            dev.ApplyDetectedEvidence(model:"iPhone 16 Pro",modelSource:Client.SourceDevice,modelReason:"mDNS advertisement",persist:true);
+            check(dev.ModelDisplay=="iPhone 16 Pro" && dev.Display=="Unnamed device" && dev.TypeLabel=="Mobile" &&
+                dev.TypeIdentity.Source==Client.SourceDevice,
+                "exact model never becomes device name and derives supported Mobile type");
+
+            // Hostname used when no friendly name exists
+            dev.ApplyDetectedEvidence(hostname:"johns-iphone.local",hostnameSource:Client.SourceDevice,hostnameReason:"mDNS hostname",persist:true);
+            check(dev.Display=="johns-iphone.local" && dev.NameIdentity.Source==Client.SourceDevice,"hostname used when no friendly name is set");
+
+            // IP address is rejected as a name
+            dev.ApplyDetectedEvidence(friendlyName:"192.168.1.88",friendlySource:Client.SourceDevice,friendlyReason:"UPnP device description",persist:true);
+            check(dev.Display=="johns-iphone.local","IP address is never used as a device name");
+
+            // Detected friendly name beats hostname
+            dev.ApplyDetectedEvidence(friendlyName:"John's iPhone",friendlySource:Client.SourceDevice,friendlyReason:"mDNS advertisement",persist:true);
+            check(dev.Display=="John's iPhone" && dev.NameIdentity.Source==Client.SourceDevice,"detected friendly name beats hostname");
+
+            // Saved friendly name (Label) beats detected friendly name
+            dev.Label="Work Phone";
+            check(dev.Display=="Work Phone" && dev.NameIdentity.Source==Client.SourceUser && dev.NameIdentity.DetectedValue=="John's iPhone",
+                "saved friendly name beats detected friendly name and preserves detected value");
+        }
+
+        // Device-reported vs inferred & conflicting evidence
+        {
+            var conflictBook=new DeviceBook();
+            var obs=new Observation("02:55:66:77:88:02","192.168.1.89",true,"tv-1234",true,"Streaming","Sony","Sony");
+            conflictBook.Update(router,[obs],now);
+            var tv=conflictBook.Clients.Single();
+            // Vendor-only Model="Sony" from router must be rejected!
+            check(tv.ModelDisplay=="Unknown" && tv.Display=="tv-1234" && tv.NameIdentity.Source==Client.SourceLocalService &&
+                tv.TypeLabel=="Streaming" && tv.TypeIdentity.Source==Client.SourceLocalService,
+                "router vendor-only model rejected and router link labeled Inferred from a local service");
+
+            // Explicit device-reported UPnP identity beats weaker local service / router inference
+            tv.ApplyDetectedEvidence(
+                friendlyName:"Living Room BRAVIA",friendlySource:Client.SourceDevice,friendlyReason:"UPnP device description",
+                model:"BRAVIA XR-65A80L",modelSource:Client.SourceDevice,modelReason:"UPnP device description",
+                deviceType:"TV",typeSource:Client.SourceDevice,typeReason:"UPnP device description",
+                manufacturer:"Sony Corporation",persist:true);
+            check(tv.Display=="Living Room BRAVIA" && tv.NameIdentity.Source==Client.SourceDevice &&
+                tv.TypeLabel=="TV" && tv.TypeIdentity.Source==Client.SourceDevice &&
+                tv.ModelDisplay=="BRAVIA XR-65A80L" && tv.ModelIdentity.Source==Client.SourceDevice,
+                "explicit device-reported identity overrides weaker inferred router/service identity");
+
+            // A later weaker local service hint must NOT overwrite stronger device-reported identity
+            tv.ApplyDetectedEvidence(
+                friendlyName:"generic-cast",friendlySource:Client.SourceLocalService,friendlyReason:"Windows DNS cache",
+                deviceType:"Streaming",typeSource:Client.SourceLocalService,typeReason:"Local service port",
+                model:"Generic Cast",modelSource:Client.SourceLocalService,modelReason:"Local service port",
+                persist:true);
+            check(tv.Display=="Living Room BRAVIA" && tv.TypeLabel=="TV" && tv.ModelDisplay=="BRAVIA XR-65A80L",
+                "weaker local service evidence does not overwrite device-reported identity");
+
+            // Reliable MAC-bound identity survives going offline and restarts; different MAC reusing IP gets clean identity
+            conflictBook.Update(router,[],now.AddMinutes(5));
+            check(!tv.Recent && tv.Connection=="Offline" && tv.Display=="Living Room BRAVIA" && tv.TypeLabel=="TV" && tv.ModelDisplay=="BRAVIA XR-65A80L",
+                "offline device retains reliable MAC-bound friendly name, type, and exact model");
+
+            var newMacSameIp=new Observation("02:55:66:77:88:99","192.168.1.89",true);
+            conflictBook.Update(router,[newMacSameIp],now.AddMinutes(6));
+            var intruder=conflictBook.Clients.Single(c=>c.Mac==newMacSameIp.Mac);
+            check(conflictBook.ChangedIps.Contains("192.168.1.89") &&
+                intruder.Display=="Unnamed device" && intruder.TypeLabel=="Unknown" && intruder.ModelDisplay=="Unknown" &&
+                tv.Display=="Living Room BRAVIA" && tv.ModelDisplay=="BRAVIA XR-65A80L",
+                "different device reusing an IP never inherits the previous device's identity");
+        }
+
+        // Independent manual Type and Model overrides, persistence across rescans/restarts, background detection underneath, independent reset
+        {
+            var ovBook=new DeviceBook();
+            var ovObs=new Observation("02:66:77:88:99:01","192.168.1.95",true);
+            ovBook.Update(router,[ovObs],now);
+            var d=ovBook.Clients.Single();
+            d.Label="Studio Box";
+            d.Trusted=true;
+            int eventCountBefore=d.Events.Count;
+
+            // Edit Type and Model independently even when detected is Unknown
+            d.CustomType="Server";
+            d.CustomModel="Intel NUC 13 Pro";
+            check(d.TypeLabel=="Server" && d.TypeIdentity.Source==Client.SourceUser && d.TypeIdentity.DetectedValue=="Unknown" &&
+                d.ModelDisplay=="Intel NUC 13 Pro" && d.ModelIdentity.Source==Client.SourceUser && d.ModelIdentity.DetectedValue=="Unknown" &&
+                d.Label=="Studio Box" && d.Trusted && d.Events.Count==eventCountBefore,
+                "manual Type and Model overrides work from Unknown without altering name, trust, or history");
+
+            // Background detection updates underlying detected values without overwriting user edits
+            d.ApplyDetectedEvidence(
+                model:"OptiPlex Micro 7010",modelSource:Client.SourceDevice,modelReason:"UPnP device description",
+                deviceType:"Desktop",typeSource:Client.SourceDevice,typeReason:"UPnP device description",
+                persist:true);
+            check(d.TypeLabel=="Server" && d.TypeIdentity.Source==Client.SourceUser && d.TypeIdentity.DetectedValue=="Desktop" &&
+                d.ModelDisplay=="Intel NUC 13 Pro" && d.ModelIdentity.Source==Client.SourceUser && d.ModelIdentity.DetectedValue=="OptiPlex Micro 7010",
+                "background detection updates detected values underneath without overwriting manual edits");
+
+            // Rescan + restart preserve both overrides keyed by MAC (even after IP change!)
+            ovBook.Update(router,[ovObs with {Ip="192.168.1.195"}],now.AddMinutes(2));
+            string ovFile=Path.Combine(temp,"devices-overrides.json");
+            ovBook.Save(ovFile);
+            var ovReloaded=DeviceBook.Load(ovFile);
+            var d2=ovReloaded.Clients.Single();
+            check(d2.CustomType=="Server" && d2.CustomModel=="Intel NUC 13 Pro" &&
+                d2.TypeLabel=="Server" && d2.ModelDisplay=="Intel NUC 13 Pro" &&
+                d2.Label=="Studio Box" && d2.Trusted,
+                "manual Type and Model overrides persist by MAC across IP change, rescan, and restart");
+
+            // Resetting Type removes ONLY Type override, reveals latest detected Type, and leaves Model override intact
+            int eventsAfterReload=d2.Events.Count;
+            d2.CustomType="";
+            check(d2.TypeLabel=="Desktop" && d2.TypeIdentity.Source==Client.SourceDevice &&
+                d2.ModelDisplay=="Intel NUC 13 Pro" && d2.ModelIdentity.Source==Client.SourceUser &&
+                d2.Label=="Studio Box" && d2.Trusted && d2.Events.Count==eventsAfterReload,
+                "resetting Type reveals latest detected value while preserving Model override, name, trust, and history");
+
+            // Resetting Model removes ONLY Model override and reveals latest detected Model
+            d2.CustomModel="";
+            check(d2.ModelDisplay=="OptiPlex Micro 7010" && d2.ModelIdentity.Source==Client.SourceDevice &&
+                d2.TypeLabel=="Desktop" && d2.Label=="Studio Box" && d2.Trusted && d2.Events.Count==eventsAfterReload,
+                "resetting Model reveals latest detected value without altering name, trust, or history");
+        }
+
+        // LanDiscoveryCache scopes by (NetworkKey, Mac, Ip) and invalidates on IP reuse
+        {
+            var cache=new LanDiscoveryCache();
+            var h=new LanHint("192.168.1.40",FriendlyName:"Office Printer",Model:"LaserJet M404",DeviceType:"Printer",Source:"UPnP");
+            cache.Set("net1","02:AA:BB:CC:DD:01","192.168.1.40",h,now);
+            check(cache.TryGet("net1","02:AA:BB:CC:DD:01","192.168.1.40",now.AddMinutes(1),out var hit) && hit?.Model=="LaserJet M404",
+                "LanDiscoveryCache returns cached hint for same (Network, MAC, IP)");
+            check(!cache.TryGet("net1","02:AA:BB:CC:DD:02","192.168.1.40",now.AddMinutes(1),out _),
+                "LanDiscoveryCache refuses to transfer cached IP hint to a different MAC");
+            cache.InvalidateIp("192.168.1.40");
+            check(!cache.TryGet("net1","02:AA:BB:CC:DD:01","192.168.1.40",now.AddMinutes(1),out _),
+                "LanDiscoveryCache InvalidateIp clears stale IP entries");
+        }
+
+        // Saved layout migration removes obsolete Device / Model column and preserves unrelated preferences
+        {
+            var colOrder=new Dictionary<string,int[]>
+            {
+                ["GridClients"]=[0,1,2,3,4,5,6,7,8],
+                ["Programs"]=[2,0,1]
+            };
+            var visCols=new Dictionary<string,int[]>
+            {
+                ["GridClients"]=[0,1,2,4,7,8],
+                ["Programs"]=[0,1,2]
+            };
+            int ver=0;
+            check(DevicesLayoutMigration.Migrate(colOrder,visCols,ref ver) && ver==DevicesLayoutMigration.CurrentVersion &&
+                !colOrder.ContainsKey("GridClients") &&
+                visCols["GridClients"].SequenceEqual([0,1,2,3,4,7,8]) &&
+                colOrder["Programs"].SequenceEqual([2,0,1]) && visCols["Programs"].SequenceEqual([0,1,2]),
+                "layout migration adopts new default order, splits Device/Model visibility into Device Name + Model, and preserves other grids");
+
+            var customOrder=new Dictionary<string,int[]> { ["GridClients"]=[1,4,0,2,3,5,6,7,8] };
+            var customVis=new Dictionary<string,int[]> { ["GridClients"]=[1,4,2] };
+            int ver2=0;
+            check(DevicesLayoutMigration.Migrate(customOrder,customVis,ref ver2) &&
+                customOrder["GridClients"].SequenceEqual([0,4,1,3,2,5,6,7,8]) &&
+                customVis["GridClients"].SequenceEqual([0,2,3,4]) &&
+                !DevicesLayoutMigration.Migrate(customOrder,customVis,ref ver2),
+                "layout migration remaps custom user column order once and is idempotent");
+        }
 
         using var fake=new FakeRouter();
         using var api=new RouterLink("https://home.test","test-token",fake);
@@ -125,7 +311,8 @@ static class DeviceTests
         var liveObs2=new Observation("02:44:55:66:77:03","192.168.10.22",true,"Phone",true);
         wifiBook.Update(home24g,[liveObs2],now.AddMinutes(1));
         var phoneClient=wifiBook.Clients.Single(c=>c.Mac==liveObs2.Mac);
-        check(liveClient.LastSeenNetwork=="Home_5G" && phoneClient.LastSeenNetwork=="Home_2.4G","devices remember their individual last seen Wi-Fi");
+        check(liveClient.LastSeenNetwork=="Home_5G" && !liveClient.Recent && phoneClient.LastSeenNetwork=="Home_2.4G",
+            "devices remember their individual last seen network even when offline");
         string wifiFile=Path.Combine(temp,"devices-wifi.json");
         wifiBook.Save(wifiFile);
         var reloadedWifi=DeviceBook.Load(wifiFile);

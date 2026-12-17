@@ -67,6 +67,7 @@ sealed class ViewPreferences
     public double DeviceWidth {get;set;}=335;
     public bool SidebarCollapsed {get;set;}
     public bool AutoStartProvisioned {get;set;}
+    public int DevicesColumnLayoutVersion {get;set;}
 }
 
 partial class Dashboard
@@ -83,6 +84,7 @@ partial class Dashboard
     bool Docked(int i)=>!widgets.ContainsKey(i);
     void InitializeView()
     {
+        bool migratedDevicesLayout=false;
         try
         {
             if(File.Exists(ViewFile))
@@ -106,11 +108,21 @@ partial class Dashboard
                     saved.WidgetSpans=[1,1,1,1,2,2];
                 saved.WidgetBounds??=new();
                 saved.MiniBarPos??=[];
+                saved.ColumnOrder??=new();
+                saved.VisibleColumns??=new();
                 if(!HealthRunner.ValidTarget(saved.HealthTarget)) saved.HealthTarget="1.1.1.1";
+                int ver=saved.DevicesColumnLayoutVersion;
+                migratedDevicesLayout=DevicesLayoutMigration.Migrate(saved.ColumnOrder,saved.VisibleColumns,ref ver);
+                saved.DevicesColumnLayoutVersion=ver;
                 view=saved;
+            }
+            else
+            {
+                view.DevicesColumnLayoutVersion=DevicesLayoutMigration.CurrentVersion;
             }
         }
         catch(Exception e){invalidView=true;viewError="Check view.json. "+e.Message;}
+        if(migratedDevicesLayout) SaveView();
         Usage.Units=(UnitMode)view.Units;
         Graph.LogScale=view.LogScale;
         LogScaleCheck.IsChecked=view.LogScale;

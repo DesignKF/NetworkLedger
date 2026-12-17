@@ -296,6 +296,7 @@ partial class DevicesPane : UserControl
                 }
             }
             var fresh=book.Update(view,observations,DateTimeOffset.Now);
+            InvalidateChangedIps(book);
             UpdateAccessStates();
             RefreshHints(view,networks);
             int onlineCount=book.Clients.Count(c=>c.Connection=="Online");
@@ -426,15 +427,17 @@ partial class DevicesPane : UserControl
         finally{updating=false;}
     }
 
+    static string FormatIdReason(IdentityField field)=>
+        field.IsUserOverride?$"{field.Reason} · Detected: {field.DetectedValue}":field.Reason;
+
     void ShowDetail(Client? client)
     {
         if(client!=selected) QuickEdit.Visibility=Visibility.Collapsed;
         DetailCard.Visibility=VisibleIf(client!=null && !inTimeline && QuickEdit.Visibility!=Visibility.Visible);
         RenameButton.IsEnabled=client!=null;
-        if(client!=selected && client!=null)
+        bool switched=client!=selected;
+        if(switched && client!=null)
         {
-            string custom=client.CustomType==""?"Automatic":Client.NormalizeType(client.CustomType);
-            TypeChoice.SelectedItem=Client.TypeChoices.Contains(custom)?custom:"Automatic";
             Alias.Tag=Alias.Text=client.Display;
             Known.IsChecked=client.Trusted;
             Detail.ScrollToTop();
@@ -444,17 +447,48 @@ partial class DevicesPane : UserControl
         if(Alias.Text==(string?)Alias.Tag && !Alias.IsKeyboardFocused) Alias.Tag=Alias.Text=client.Display;
         LookupButton.Visibility=VisibleIf(Active(client) && client.Recent);
         LookupButton.IsEnabled=!lookingUp;
+
+        var nameId=client.NameIdentity;
+        IdNameValue.Text=nameId.Value;
+        IdNameSource.Text=nameId.Source;
+        IdNameBadge.Tag=nameId.Source;
+        IdNameReason.Text=FormatIdReason(nameId);
+
+        var typeId=client.TypeIdentity;
+        IdTypeValue.Text=typeId.Value;
+        IdTypeSource.Text=typeId.Source;
+        IdTypeBadge.Tag=typeId.Source;
+        IdTypeReason.Text=FormatIdReason(typeId);
+        ResetTypeButton.Visibility=VisibleIf(typeId.IsUserOverride);
+        if(switched || !TypeChoice.IsDropDownOpen)
+        {
+            string? desiredType=client.CustomType!=""?Client.NormalizeType(client.CustomType)
+                :(typeId.DetectedValue!=Client.SourceUnknown?typeId.DetectedValue:null);
+            TypeChoice.SelectedItem=desiredType!=null && Client.TypeChoices.Contains(desiredType)?desiredType:null;
+        }
+
+        var modelId=client.ModelIdentity;
+        IdModelValue.Text=modelId.Value;
+        IdModelSource.Text=modelId.Source;
+        IdModelBadge.Tag=modelId.Source;
+        IdModelReason.Text=FormatIdReason(modelId);
+        ResetModelButton.Visibility=VisibleIf(modelId.IsUserOverride);
+        if(switched || !ModelEditor.IsKeyboardFocused)
+        {
+            ModelEditor.Text=client.CustomModel;
+            ModelHint.Visibility=VisibleIf(ModelEditor.Text.Length==0);
+        }
+
         Hardware.Text="MAC  "+client.Mac;
         var first=client.FirstConfirmed?.ToLocalTime().ToString("g")??"Unknown";
         var lastBase=client.Recent?"Online now":client.LastConfirmed?.ToLocalTime().ToString("g")??"Unknown";
         var last=client.LastSeenNetwork!=""?$"{lastBase} on {client.LastSeenNetwork}":lastBase;
-        var source=client.NameSource==""?"":$" ({client.NameSource})";
         var macNote=client.IsPrivateMac?"\nAddress type   Private Wi-Fi address (randomized MAC)":"";
-        Info.Text=$"Detected name   {client.Detected}{source}\nType   {client.DeviceType}\nModel   {client.ModelDisplay}\n"+
-            $"Status   {client.StatusDetail}\nIP   {client.Ip}"+
+        Info.Text=$"Status   {client.StatusDetail}\nIP   {client.Ip}"+
             (client.Ipv6==""?"":$"\nIPv6   {client.Ipv6}")+
+            $"\nManufacturer   {client.Maker}"+
             macNote+
-            $"\nNetwork   {client.Network}\n"+
+            $"\nLast seen network   {client.LastSeenNetworkDisplay}\n"+
             $"First seen   {first}\nLast seen   {last}"+(client.FirstConfirmed!=client.First?$"\nFirst recorded   {client.First.ToLocalTime():g}":"");
         Timeline.ItemsSource=client.Owner.History(client).ToArray();
         ShowAccess(client);
@@ -471,18 +505,35 @@ partial class DevicesPane : UserControl
     void Pick(object sender,SelectionChangedEventArgs e){if(!updating) ShowDetail(GridClients.SelectedItem as Client);}
     void ColumnsClick(object sender,RoutedEventArgs e)=>FitColumns();
     void FitColumns(object sender,SizeChangedEventArgs e)=>FitColumns();
+    double lastFitWidth;
+    int lastFitCount=-1;
     internal Action? CustomColumns;
     internal void FitColumns()
     {
-        // Keep core Fing-style columns (Type, Device/Model, Status, Model, IP) scroll-free.
+        // Keep Device Name, Type, and Model always visible with visual priority and fit cleanly without a horizontal scrollbar.
         double available=GridClients.ActualWidth;
-        int count=AllColumns.IsChecked==true?GridClients.Columns.Count:available switch
+        bool showAll=AllColumns.IsChecked==true;
+        int count=showAll?GridClients.Columns.Count:available switch
         {
-            >=920=>6, >=740=>5, >=580=>4, _=>3
+            >=900=>6, >=750=>5, >=630=>4, _=>3
         };
         for(int i=3;i<GridClients.Columns.Count;i++)
             GridClients.Columns[i].Visibility=VisibleIf(i<count);
-        if(AllColumns.IsChecked!=true) CustomColumns?.Invoke();
+        if(!showAll) CustomColumns?.Invoke();
+        if(!showAll && available>0 && (count!=lastFitCount || available<lastFitWidth-2))
+        {
+            foreach(var col in GridClients.Columns)
+            {
+                if(col.Visibility==Visibility.Visible && col.Width.IsStar)
+                {
+                    double weight=col.Width.Value;
+                    col.Width=new DataGridLength(col.MinWidth);
+                    col.Width=new DataGridLength(weight,DataGridLengthUnitType.Star);
+                }
+            }
+        }
+        lastFitWidth=available;
+        lastFitCount=count;
     }
     void ChangePage(object sender,RoutedEventArgs e)
     {
