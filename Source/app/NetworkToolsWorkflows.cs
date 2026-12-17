@@ -641,7 +641,9 @@ static class LocalSpeedPeerInstructions
                             line=self.rfile.readline()
                             if not line: break
                             sz=int(line.strip(),16)
-                            if sz==0: break
+                            if sz==0:
+                                self.rfile.readline()
+                                break
                             rem=sz
                             while rem>0:
                                 d=self.rfile.read(min(65536,rem))
@@ -735,7 +737,7 @@ sealed class LocalSpeedReceiver : IDisposable
                             {
                                 await using var ns=rejected.GetStream();
                                 await ns.WriteAsync("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray(),CancellationToken.None).ConfigureAwait(false);
-                                await ns.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                                await GracefulCloseAsync(rejected,ns).ConfigureAwait(false);
                             }
                             catch{}
                         }
@@ -813,6 +815,7 @@ sealed class LocalSpeedReceiver : IDisposable
                 byte[] resp=Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n");
                 await stream.WriteAsync(resp,token).ConfigureAwait(false);
                 await stream.WriteAsync(body,token).ConfigureAwait(false);
+                await GracefulCloseAsync(client,stream).ConfigureAwait(false);
                 return false;
             }
 
@@ -834,6 +837,7 @@ sealed class LocalSpeedReceiver : IDisposable
                     }
                     catch{break;}
                 }
+                await GracefulCloseAsync(client,stream).ConfigureAwait(false);
                 return true;
             }
 
@@ -874,12 +878,27 @@ sealed class LocalSpeedReceiver : IDisposable
                 byte[] resp=Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {json.Length}\r\nConnection: close\r\n\r\n");
                 await stream.WriteAsync(resp,token).ConfigureAwait(false);
                 await stream.WriteAsync(json,token).ConfigureAwait(false);
+                await GracefulCloseAsync(client,stream).ConfigureAwait(false);
                 return true;
             }
 
             await stream.WriteAsync("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray(),token).ConfigureAwait(false);
+            await GracefulCloseAsync(client,stream).ConfigureAwait(false);
             return false;
         }
+    }
+
+    static async Task GracefulCloseAsync(TcpClient client,NetworkStream stream)
+    {
+        try
+        {
+            await stream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+            client.Client.Shutdown(SocketShutdown.Send);
+            using var drainCts=new CancellationTokenSource(250);
+            byte[] drain=new byte[256];
+            while(await stream.ReadAsync(drain,drainCts.Token).ConfigureAwait(false)>0){}
+        }
+        catch{}
     }
 
     static int FindHeaderEnd(ReadOnlySpan<byte> buf)
@@ -919,20 +938,28 @@ sealed class LocalSpeedReceiver : IDisposable
         byte[] buf=new byte[65536];
         var line=new List<byte>(32);
         byte[] one=new byte[1];
-        while(!token.IsCancellationRequested)
+        async Task<bool> ReadLineAsync()
         {
             line.Clear();
             while(true)
             {
                 int r=await stream.ReadAsync(one,token).ConfigureAwait(false);
-                if(r<=0) return total;
-                if(one[0]=='\n') break;
+                if(r<=0) return false;
+                if(one[0]=='\n') return true;
                 if(one[0]!='\r') line.Add(one[0]);
-                if(line.Count>32) return total;
+                if(line.Count>64) return false;
             }
+        }
+        while(!token.IsCancellationRequested)
+        {
+            if(!await ReadLineAsync().ConfigureAwait(false)) return total;
             string hex=Encoding.ASCII.GetString(line.ToArray()).Split(';',2)[0].Trim();
             if(!int.TryParse(hex,NumberStyles.HexNumber,CultureInfo.InvariantCulture,out int chunkSize) || chunkSize<=0)
+            {
+                // Consume trailing headers & final empty CRLF so no unread bytes remain on the socket
+                while(await ReadLineAsync().ConfigureAwait(false) && line.Count>0){}
                 return total;
+            }
             int rem=chunkSize;
             while(rem>0)
             {
@@ -941,8 +968,14 @@ sealed class LocalSpeedReceiver : IDisposable
                 rem-=n;
                 total+=n;
             }
-            // consume trailing CRLF
-            await stream.ReadAsync(buf.AsMemory(0,2),token).ConfigureAwait(false);
+            // Consume exact trailing CRLF after chunk payload
+            int crlf=0;
+            while(crlf<2)
+            {
+                int n=await stream.ReadAsync(buf.AsMemory(crlf,2-crlf),token).ConfigureAwait(false);
+                if(n<=0) return total;
+                crlf+=n;
+            }
         }
         return total;
     }
