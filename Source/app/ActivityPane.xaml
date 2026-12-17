@@ -1,0 +1,452 @@
+<UserControl x:Class="NetworkLedger.ActivityPane"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:local="clr-namespace:NetworkLedger"
+ Foreground="{DynamicResource Ink}">
+ <UserControl.Resources>
+  <Style x:Key="RulePillBtn" TargetType="Button">
+   <Setter Property="Padding" Value="6,2"/>
+   <Setter Property="Margin" Value="0,0,4,0"/>
+   <Setter Property="FontSize" Value="11.5"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Focusable" Value="False"/>
+   <Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+              BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+       </Trigger>
+       <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Opacity" Value="0.45"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="ChevronBtn" TargetType="Button">
+   <Setter Property="Width" Value="20"/>
+   <Setter Property="Height" Value="20"/>
+   <Setter Property="Padding" Value="0"/>
+   <Setter Property="Margin" Value="0,0,4,0"/>
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="BorderThickness" Value="0"/>
+   <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Focusable" Value="False"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="4">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HoverFill}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+ </UserControl.Resources>
+
+ <Grid>
+  <Grid.RowDefinitions>
+   <RowDefinition Height="Auto"/>
+   <RowDefinition Height="Auto"/>
+   <RowDefinition Height="*"/>
+  </Grid.RowDefinitions>
+
+  <!-- Top Toolbar -->
+  <Border Style="{DynamicResource Panel}" Padding="12,10" Margin="0,0,0,10">
+   <StackPanel>
+    <DockPanel>
+     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+      <CheckBox x:Name="ActivityActiveOnly" Content="Active only" VerticalAlignment="Center" Margin="10,0,10,0"
+                Click="FilterChanged" ToolTip="Show connections active in the last 15 seconds"/>
+      <Button x:Name="ExpandAllButton" Content="Expand all" Style="{StaticResource Flat}" Padding="8,4" Margin="0,0,4,0" Click="ExpandAllClick"/>
+      <Button x:Name="CollapseAllButton" Content="Collapse all" Style="{StaticResource Flat}" Padding="8,4" Click="CollapseAllClick"/>
+     </StackPanel>
+     <Grid MinWidth="220">
+      <TextBox x:Name="ActivityQuery" Padding="9,5" TextChanged="QueryChanged"
+               AutomationProperties.Name="Filter activity"
+               ToolTip="Search by application, PID, host, IP, port, protocol, or country"/>
+      <TextBlock x:Name="ActivityQueryHint" Text="Search app, PID, host, IP, port or country"
+                 Foreground="{DynamicResource Muted}" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+     </Grid>
+    </DockPanel>
+    <TextBlock x:Name="ActivitySummary" Margin="2,7,0,0" FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+   </StackPanel>
+  </Border>
+
+  <!-- Inline Feedback Banner -->
+  <local:InlineNotice x:Name="ActivityNotice" Grid.Row="1" Margin="0,0,0,8"/>
+
+  <!-- Main Split: Activity Tree-Grid (left) + Resizable Splitter + Right-Hand Inspector -->
+  <Grid Grid.Row="2">
+   <Grid.ColumnDefinitions>
+    <ColumnDefinition Width="*" MinWidth="420"/>
+    <ColumnDefinition Width="14"/>
+    <ColumnDefinition x:Name="InspectorCol" Width="372" MinWidth="310" MaxWidth="540"/>
+   </Grid.ColumnDefinitions>
+
+   <!-- Left Pane: Tree-Grid + Compact Inline Quick Rule Editor -->
+   <Grid Grid.Column="0">
+    <Grid.RowDefinitions>
+     <RowDefinition Height="Auto"/>
+     <RowDefinition Height="*"/>
+    </Grid.RowDefinitions>
+
+    <!-- Themed Inline Quick Editor (No advanced options; stays inside Activity view) -->
+    <Border x:Name="InlineEditorCard" Grid.Row="0" Visibility="Collapsed"
+            Background="{DynamicResource PanelFill}" BorderBrush="{DynamicResource Accent}"
+            BorderThickness="1.5" CornerRadius="9" Padding="12,10" Margin="0,0,0,8"
+            PreviewKeyDown="InlineEditorKeyDown">
+     <StackPanel>
+      <DockPanel Margin="0,0,0,6">
+       <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" Padding="6,2" Content="✕"
+               Click="InlineCancelClick" ToolTip="Close quick editor (Esc)" AutomationProperties.Name="Close quick editor"/>
+       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <TextBlock x:Name="InlineEditorTitle" FontWeight="SemiBold" FontSize="13"/>
+        <Border Background="{DynamicResource NavSelected}" CornerRadius="5" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+         <TextBlock x:Name="InlineEditorScopeBadge" FontSize="11" Foreground="{DynamicResource Blue}" FontWeight="SemiBold"/>
+        </Border>
+       </StackPanel>
+      </DockPanel>
+
+      <TextBlock x:Name="InlineEditorHint" Visibility="Collapsed" FontSize="12" Foreground="{DynamicResource WarnInk}"
+                 Background="{DynamicResource WarnFill}" Padding="8,5" Margin="0,0,0,6" TextWrapping="Wrap"/>
+
+      <Grid x:Name="InlineEditorFields">
+       <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="10"/>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="10"/>
+        <ColumnDefinition Width="86"/>
+       </Grid.ColumnDefinitions>
+       <StackPanel Grid.Column="0">
+        <TextBlock x:Name="InlineDownLabel" Text="Download limit (In)" FontSize="11.5" Foreground="{DynamicResource Muted}" Margin="0,0,0,3"/>
+        <TextBox x:Name="InlineDownBox" MaxLength="9" AutomationProperties.Name="Quick download limit"/>
+        <CheckBox x:Name="InlineBlockDown" Content="Block In" FontSize="12" Margin="0,5,0,0"
+                  Checked="InlineDirectionToggle" Unchecked="InlineDirectionToggle"/>
+       </StackPanel>
+       <StackPanel Grid.Column="2">
+        <TextBlock x:Name="InlineUpLabel" Text="Upload limit (Out)" FontSize="11.5" Foreground="{DynamicResource Muted}" Margin="0,0,0,3"/>
+        <TextBox x:Name="InlineUpBox" MaxLength="9" AutomationProperties.Name="Quick upload limit"/>
+        <CheckBox x:Name="InlineBlockUp" Content="Block Out" FontSize="12" Margin="0,5,0,0"
+                  Checked="InlineDirectionToggle" Unchecked="InlineDirectionToggle"/>
+       </StackPanel>
+       <StackPanel Grid.Column="4">
+        <TextBlock Text="Unit" FontSize="11.5" Foreground="{DynamicResource Muted}" Margin="0,0,0,3"/>
+        <ComboBox x:Name="InlineUnitBox" SelectionChanged="InlineUnitChanged" AutomationProperties.Name="Quick limit unit"/>
+        <CheckBox x:Name="InlineEnabledCheck" Content="Active" IsChecked="True" FontSize="12" Margin="0,5,0,0"
+                  ToolTip="Uncheck to pause this rule without deleting it"/>
+       </StackPanel>
+      </Grid>
+
+      <DockPanel Margin="0,8,0,0">
+       <Button x:Name="InlineRemoveBtn" DockPanel.Dock="Left" Content="Remove rule" Style="{StaticResource Flat}"
+               Foreground="{DynamicResource BadInk}" Padding="6,4" Click="InlineRemoveClick" Visibility="Collapsed"/>
+       <Button x:Name="InlineGoToParentBtn" DockPanel.Dock="Left" Content="Go to rule" Style="{StaticResource Flat}"
+               Padding="6,4" Click="GoToInheritedRuleClick" Visibility="Collapsed"/>
+       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button Content="Cancel" Style="{StaticResource Flat}" Padding="8,4" Margin="0,0,6,0" Click="InlineCancelClick"/>
+        <Button x:Name="InlineSaveBtn" Content="Save" Padding="12,4"
+                Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}" Click="InlineSaveClick"/>
+       </StackPanel>
+      </DockPanel>
+     </StackPanel>
+    </Border>
+
+    <!-- Hierarchical Activity Grid -->
+    <Border Grid.Row="1" Style="{DynamicResource Panel}" Padding="4">
+     <Grid>
+      <DataGrid x:Name="ActivityGrid"
+                AutoGenerateColumns="False"
+                IsReadOnly="True"
+                CanUserAddRows="False"
+                CanUserDeleteRows="False"
+                CanUserSortColumns="True"
+                CanUserResizeColumns="True"
+                SelectionMode="Single"
+                SelectionUnit="FullRow"
+                RowHeight="38"
+                HeadersVisibility="Column"
+                Foreground="{DynamicResource Ink}"
+                Sorting="ActivityGridSorting"
+                SelectionChanged="ActivityGridSelectionChanged"
+                PreviewKeyDown="ActivityGridKeyDown"
+                MouseDoubleClick="ActivityGridDoubleClick">
+       <DataGrid.RowStyle>
+        <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+         <Setter Property="ToolTip" Value="{Binding RowToolTip}"/>
+        </Style>
+       </DataGrid.RowStyle>
+       <DataGrid.Columns>
+        <!-- Activity Name / Hierarchy Column -->
+        <DataGridTemplateColumn Header="Activity" SortMemberPath="Name" Width="2.1*" MinWidth="190">
+         <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate>
+           <DockPanel Margin="{Binding IndentMargin}" VerticalAlignment="Center">
+            <Button DockPanel.Dock="Left" Style="{StaticResource ChevronBtn}"
+                    Visibility="{Binding ChevronVisibility}" Click="ToggleExpandClick"
+                    ToolTip="Expand or collapse (Right / Left arrows)">
+             <TextBlock Text="{Binding ChevronGlyph}" FontSize="11"/>
+            </Button>
+            <!-- Connection direction + protocol pills -->
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Visibility="{Binding ConnectionBadgeVisibility}" VerticalAlignment="Center" Margin="0,0,6,0">
+             <Border Background="{DynamicResource NavSelected}" CornerRadius="4" Padding="5,1" Margin="0,0,4,0">
+              <TextBlock Text="{Binding DirectionLabel}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Blue}"/>
+             </Border>
+             <Border Background="{DynamicResource MainFill}" BorderBrush="{DynamicResource CardEdge}" BorderThickness="1" CornerRadius="4" Padding="4,1">
+              <TextBlock Text="{Binding Protocol}" FontSize="10.5" Foreground="{DynamicResource Muted}"/>
+             </Border>
+            </StackPanel>
+            <!-- Process liveness indicator dot -->
+            <Ellipse DockPanel.Dock="Left" Width="7" Height="7" Margin="2,0,6,0" VerticalAlignment="Center"
+                     Visibility="{Binding ProcessDotVisibility}" Fill="{Binding ProcessDotBrush}"/>
+            <StackPanel VerticalAlignment="Center">
+             <TextBlock Text="{Binding DisplayName}" FontWeight="{Binding TitleWeight}" Foreground="{Binding TitleBrush}"
+                        TextTrimming="CharacterEllipsis"/>
+             <TextBlock Text="{Binding SecondaryLabel}" FontSize="11" Foreground="{DynamicResource Muted}"
+                        TextTrimming="CharacterEllipsis" Visibility="{Binding SecondaryVisibility}"/>
+            </StackPanel>
+           </DockPanel>
+          </DataTemplate>
+         </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+
+        <!-- Observed Host / Summary -->
+        <DataGridTextColumn Header="Host" Binding="{Binding Hostname}" Width="1.15*" MinWidth="96"/>
+
+        <!-- Estimated Country / Local / Unknown -->
+        <DataGridTextColumn Header="Country" Binding="{Binding Country}" SortMemberPath="Country" Width="74" MinWidth="60"/>
+
+        <!-- Live Download Rate -->
+        <DataGridTemplateColumn Header="Download" SortMemberPath="Down" Width="92" MinWidth="78">
+         <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate>
+           <TextBlock Text="{Binding DownRateText}" Foreground="{Binding DownRateBrush}"
+                      FontWeight="{Binding DownRateWeight}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,6,0"/>
+          </DataTemplate>
+         </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+
+        <!-- Live Upload Rate -->
+        <DataGridTemplateColumn Header="Upload" SortMemberPath="Up" Width="86" MinWidth="74">
+         <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate>
+           <TextBlock Text="{Binding UpRateText}" Foreground="{Binding UpRateBrush}"
+                      FontWeight="{Binding UpRateWeight}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,6,0"/>
+          </DataTemplate>
+         </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+
+        <!-- Compact Clickable Rule Status Column -->
+        <DataGridTemplateColumn Header="Rules" SortMemberPath="Rules" Width="174" MinWidth="136">
+         <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate>
+           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Button Style="{StaticResource RulePillBtn}"
+                    Background="{Binding BlockPillFill}" BorderBrush="{Binding BlockPillEdge}"
+                    Foreground="{Binding BlockPillInk}"
+                    Click="RowBlockClick" ToolTip="{Binding BlockPillTip}"
+                    AutomationProperties.Name="{Binding BlockPillA11y}">
+             <StackPanel Orientation="Horizontal">
+              <TextBlock Text="⊘" FontSize="11" Margin="0,0,2,0" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding CompactBlockLabel}" Visibility="{Binding BlockLabelVisibility}" VerticalAlignment="Center"/>
+             </StackPanel>
+            </Button>
+            <Button Style="{StaticResource RulePillBtn}"
+                    Background="{Binding LimitPillFill}" BorderBrush="{Binding LimitPillEdge}"
+                    Foreground="{Binding LimitPillInk}"
+                    Click="RowLimitClick" ToolTip="{Binding LimitPillTip}"
+                    AutomationProperties.Name="{Binding LimitPillA11y}">
+             <StackPanel Orientation="Horizontal">
+              <TextBlock Text="⇵" FontSize="11" Margin="0,0,2,0" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding CompactLimitLabel}" Visibility="{Binding LimitLabelVisibility}" VerticalAlignment="Center"/>
+             </StackPanel>
+            </Button>
+            <Button Style="{StaticResource RulePillBtn}"
+                    Visibility="{Binding ExtraPillVisibility}"
+                    Background="{DynamicResource NavSelected}" BorderBrush="{DynamicResource CardEdge}"
+                    Foreground="{DynamicResource Blue}"
+                    Content="{Binding CompactExtraLabel}"
+                    Click="RowExtraClick" ToolTip="{Binding ExtraPillTip}"/>
+           </StackPanel>
+          </DataTemplate>
+         </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+       </DataGrid.Columns>
+      </DataGrid>
+      <TextBlock x:Name="ActivityEmptyText" Text="No observed network activity matches the current filter."
+                 Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                 TextWrapping="Wrap" Margin="20" Visibility="Collapsed" IsHitTestVisible="False"/>
+     </Grid>
+    </Border>
+   </Grid>
+
+   <!-- Splitter -->
+   <Thumb x:Name="ActivityInspectorGrip" Grid.Column="1" Style="{StaticResource PaneGrip}"
+          DragDelta="InspectorGripDelta" MouseDoubleClick="InspectorGripReset"
+          PreviewKeyDown="InspectorGripKeyDown"
+          AutomationProperties.Name="Resize activity inspector"/>
+
+   <!-- Right-Hand Inspector + Live Chart (updates without leaving the list) -->
+   <Border x:Name="ActivityInspectorPanel" Grid.Column="2" Style="{DynamicResource Panel}" Padding="14,12,8,12">
+    <ScrollViewer Style="{StaticResource PageScroll}" VerticalScrollBarVisibility="Auto">
+     <StackPanel>
+      <!-- Empty prompt when nothing selected -->
+      <TextBlock x:Name="InspectorEmptyText" Text="Select an application, process, or connection to inspect its properties, live traffic chart, and rules."
+                 Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,8"/>
+
+      <!-- Active Selection Inspector -->
+      <StackPanel x:Name="InspectorBody" Visibility="Collapsed">
+       <!-- Header -->
+       <TextBlock x:Name="InspTitle" Style="{DynamicResource Heading}" TextTrimming="CharacterEllipsis"/>
+       <WrapPanel Margin="0,5,0,8">
+        <Border Background="{DynamicResource NavSelected}" CornerRadius="5" Padding="7,2" Margin="0,0,6,4">
+         <TextBlock x:Name="InspScopePill" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Blue}"/>
+        </Border>
+        <Border x:Name="InspStateBadge" Background="{DynamicResource MainFill}" BorderBrush="{DynamicResource CardEdge}" BorderThickness="1" CornerRadius="5" Padding="7,2" Margin="0,0,6,4">
+         <TextBlock x:Name="InspStateText" FontSize="11.5" FontWeight="SemiBold"/>
+        </Border>
+       </WrapPanel>
+
+       <!-- Small Live Traffic Chart -->
+       <Border Background="{DynamicResource MainFill}" BorderBrush="{DynamicResource CardEdge}" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,10">
+        <StackPanel>
+         <DockPanel Margin="0,0,0,4">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+           <TextBlock x:Name="InspChartDown" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Download}" Margin="0,0,8,0"/>
+           <TextBlock x:Name="InspChartUp" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Upload}"/>
+          </StackPanel>
+          <TextBlock x:Name="InspChartLabel" Text="Live traffic (60s)" FontSize="11.5" Foreground="{DynamicResource Muted}"/>
+         </DockPanel>
+         <local:TrafficChart x:Name="ActivityChart" Height="96" ClipToBounds="True"/>
+        </StackPanel>
+       </Border>
+
+       <!-- SECTION 1: Connection / Selection Properties (distinct from Rules) -->
+       <Border Background="{DynamicResource MainFill}" BorderBrush="{DynamicResource CardEdge}" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,10">
+        <StackPanel>
+         <TextBlock x:Name="PropertiesHeading" Text="Connection Properties" FontWeight="SemiBold" FontSize="13" Margin="0,0,0,6"/>
+         <StackPanel x:Name="PropertiesList"/>
+        </StackPanel>
+       </Border>
+
+       <!-- SECTION 2: Rules (distinct from Connection Properties) -->
+       <Border Background="{DynamicResource MainFill}" BorderBrush="{DynamicResource CardEdge}" BorderThickness="1" CornerRadius="8" Padding="10,8">
+        <StackPanel>
+         <DockPanel Margin="0,0,0,6">
+          <Button x:Name="OpenTrafficRulesBtn" DockPanel.Dock="Right" Content="Traffic Rules ↗" Style="{StaticResource Flat}"
+                  Padding="5,2" FontSize="11.5" Click="OpenTrafficRulesClick" ToolTip="Open full Traffic Rules editor for advanced schedules and filters"/>
+          <TextBlock Text="Rules" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
+         </DockPanel>
+
+         <!-- Unambiguous Scope + Direct vs Effective breakdown -->
+         <Grid Margin="0,0,0,6">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="68"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <TextBlock Grid.Row="0" Grid.Column="0" Text="Scope" FontSize="11.5" Foreground="{DynamicResource Muted}" Margin="0,0,0,3"/>
+          <TextBlock Grid.Row="0" Grid.Column="1" x:Name="RulesScopeText" FontSize="11.5" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,3"/>
+          <TextBlock Grid.Row="1" Grid.Column="0" Text="Direct" FontSize="11.5" Foreground="{DynamicResource Muted}" Margin="0,0,0,3"/>
+          <TextBlock Grid.Row="1" Grid.Column="1" x:Name="RulesDirectText" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,3"/>
+          <TextBlock Grid.Row="2" Grid.Column="0" Text="Effective" FontSize="11.5" Foreground="{DynamicResource Muted}" Margin="0,0,0,3"/>
+          <TextBlock Grid.Row="2" Grid.Column="1" x:Name="RulesEffectiveText" FontSize="11.5" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,3"/>
+          <TextBlock Grid.Row="3" Grid.Column="0" Text="Status" FontSize="11.5" Foreground="{DynamicResource Muted}"/>
+          <TextBlock Grid.Row="3" Grid.Column="1" x:Name="RulesStatusText" FontSize="11.5" TextWrapping="Wrap"/>
+         </Grid>
+
+         <!-- Inheritance Banner + Go to rule -->
+         <Border x:Name="InheritanceBanner" Visibility="Collapsed" Background="{DynamicResource NavSelected}"
+                 BorderBrush="{DynamicResource CardEdge}" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,2,0,6">
+          <DockPanel>
+           <Button x:Name="GoToRuleButton" DockPanel.Dock="Right" Content="Go to rule" Style="{StaticResource Flat}"
+                   Padding="6,2" FontSize="11.5" Margin="6,0,0,0" Click="GoToInheritedRuleClick"/>
+           <TextBlock x:Name="InheritanceText" FontSize="11.5" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+          </DockPanel>
+         </Border>
+
+         <!-- Conflicts / Caveats Banner -->
+         <Border x:Name="ConflictsBanner" Visibility="Collapsed" Background="{DynamicResource WarnFill}"
+                 BorderBrush="{DynamicResource CardEdge}" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,6">
+          <StackPanel x:Name="ConflictsList"/>
+         </Border>
+
+         <!-- Unsupported Scope Banner -->
+         <Border x:Name="UnsupportedBanner" Visibility="Collapsed" Background="{DynamicResource PanelFill}"
+                 BorderBrush="{DynamicResource CardEdge}" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,6">
+          <TextBlock x:Name="UnsupportedText" FontSize="11.5" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+         </Border>
+
+         <!-- GROUP 1: Block (In / Out) -->
+         <Separator Margin="0,4,0,8"/>
+         <TextBlock Text="Block (In / Out)" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,4"/>
+         <WrapPanel Margin="0,0,0,4">
+          <CheckBox x:Name="RuleBlockInCheck" Content="Block In (Download)" FontSize="12" Margin="0,0,12,4"
+                    Click="QuickBlockToggleClick"/>
+          <CheckBox x:Name="RuleBlockOutCheck" Content="Block Out (Upload)" FontSize="12" Margin="0,0,0,4"
+                    Click="QuickBlockToggleClick"/>
+         </WrapPanel>
+         <DockPanel x:Name="FirewallBlockRow" Margin="0,2,0,4" Visibility="Collapsed">
+          <Button x:Name="FirewallBlockBtn" DockPanel.Dock="Right" Padding="8,3" FontSize="11.5" Click="FirewallBlockToggleClick"/>
+          <TextBlock x:Name="FirewallBlockStatus" FontSize="11.5" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,6,0"/>
+         </DockPanel>
+         <TextBlock x:Name="AccessRulesNote" Visibility="Collapsed" FontSize="11.5" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,2"/>
+
+         <!-- GROUP 2: Limit (In / Out) -->
+         <Separator Margin="0,6,0,8"/>
+         <DockPanel Margin="0,0,0,4">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+           <Button x:Name="RuleLimitPauseBtn" Content="Pause" Style="{StaticResource Flat}" Padding="6,2" FontSize="11.5" Margin="0,0,2,0" Click="RuleLimitPauseClick" Visibility="Collapsed"/>
+           <Button x:Name="RuleLimitClearBtn" Content="Clear" Style="{StaticResource Flat}" Foreground="{DynamicResource BadInk}" Padding="6,2" FontSize="11.5" Margin="0,0,2,0" Click="RuleLimitClearClick" Visibility="Collapsed"/>
+           <Button x:Name="RuleLimitEditBtn" Content="Quick edit" Style="{StaticResource Flat}" Padding="6,2" FontSize="11.5" Click="RuleLimitEditClick"/>
+          </StackPanel>
+          <TextBlock Text="Limit (In / Out)" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+         </DockPanel>
+         <TextBlock x:Name="RuleLimitDetail" FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,2"/>
+
+         <!-- GROUP 3: Priority -->
+         <Separator Margin="0,6,0,8"/>
+         <DockPanel Margin="0,0,0,4">
+          <ComboBox x:Name="RulePriorityBox" DockPanel.Dock="Right" Width="118" SelectionChanged="RulePriorityChanged"
+                    AutomationProperties.Name="Traffic priority share"/>
+          <TextBlock Text="Priority" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+         </DockPanel>
+         <TextBlock x:Name="RulePriorityNote" FontSize="11.5" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,2"/>
+
+         <!-- GROUP 4: Quota -->
+         <Separator Margin="0,6,0,8"/>
+         <DockPanel Margin="0,0,0,4">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+           <Button x:Name="RuleQuotaResetBtn" Content="Reset" Style="{StaticResource Flat}" Padding="6,2" FontSize="11.5" Click="RuleQuotaResetClick" Visibility="Collapsed"/>
+           <Button x:Name="RuleQuotaSaveBtn" Content="Apply" Padding="8,2" FontSize="11.5" Click="RuleQuotaSaveClick"/>
+          </StackPanel>
+          <TextBlock Text="Quota" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+         </DockPanel>
+         <Grid Margin="0,2,0,4">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="6"/><ColumnDefinition Width="86"/></Grid.ColumnDefinitions>
+          <TextBox x:Name="RuleQuotaBox" Grid.Column="0" MaxLength="9" ToolTip="Trigger rule after this many MiB (0 = immediate)" AutomationProperties.Name="Quota MiB"/>
+          <ComboBox x:Name="RuleQuotaPeriodBox" Grid.Column="2" AutomationProperties.Name="Quota period"/>
+         </Grid>
+         <ProgressBar x:Name="RuleQuotaBar" Height="4" Minimum="0" Maximum="100" Margin="0,2,0,3" Visibility="Collapsed"/>
+         <TextBlock x:Name="RuleQuotaNote" FontSize="11.5" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+        </StackPanel>
+       </Border>
+      </StackPanel>
+     </StackPanel>
+    </ScrollViewer>
+   </Border>
+  </Grid>
+ </Grid>
+</UserControl>

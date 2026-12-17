@@ -58,6 +58,7 @@ partial class Dashboard : Window
         alerts=new NetworkAlerts(ledger.DirectoryPath,[]);
         InitializeNotifications();
         InitializeFlows();
+        InitializeActivity();
         PreviewKeyDown+=DashboardKeyDown;
         SourceInitialized+=(_,_)=>UpdateBackdrop();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged+=ThemeChanged;
@@ -136,6 +137,7 @@ partial class Dashboard : Window
         PageTitle.Text=(string)((RadioButton)sender).Content;
         AlertPage.Visibility=ShowIf(AlertNav.IsChecked==true);
         FlowPage.Visibility=ShowIf(FlowNav.IsChecked==true);
+        ActivityPaneView.Visibility=ShowIf(ActivityNav.IsChecked==true);
         ToolsPaneView.Visibility=ShowIf(toolsOpen);
         if(AlertNav.IsChecked==true) ShowNoticeOptions(false);
         FreezeButton.Visibility=ShowIf(Home);
@@ -146,9 +148,9 @@ partial class Dashboard : Window
         if(Home || Rules){sort=Rules?Ranking.App:Ranking.Total;descending=!Rules;}
         Search.Clear();
         ActiveOnly.IsChecked=false;
-        Filters.Visibility=ShowIf(UsagePage || FlowNav.IsChecked==true);
+        Filters.Visibility=ShowIf(UsagePage || FlowNav.IsChecked==true || ActivityNav.IsChecked==true);
         Devices.Visibility=ShowIf(DevicesNav.IsChecked==true);
-        RangeBox.Visibility=ShowIf(!Rules && FlowNav.IsChecked!=true);
+        RangeBox.Visibility=ShowIf(!Rules && FlowNav.IsChecked!=true && ActivityNav.IsChecked!=true);
         Scopes.Visibility=ShowIf(!Rules);
         Preferences.Visibility=ShowIf(Settings);
         SpeedPage.Visibility=ShowIf(SpeedPageOpen);
@@ -351,6 +353,7 @@ partial class Dashboard : Window
         dateError=null;
         if(SpeedPageOpen){UpdateCaps();UpdateRuleApps();}
         if(FlowNav.IsChecked==true) ShowFlows();
+        if(ActivityNav.IsChecked==true) ShowActivity();
         (DateOnly From,DateOnly To) range=default;
         if(!Rules && UsagePage)
         {

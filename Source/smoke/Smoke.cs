@@ -38,8 +38,15 @@ static class Smoke
             LayoutWorkflow.Run(app);
             return;
         }
+        if(Environment.GetCommandLineArgs().Contains("--activity"))
+        {
+            ActivityWorkflow.Run(app);
+            app.Shutdown();
+            return;
+        }
         if(Environment.GetCommandLineArgs().Contains("--feedback"))
         {
+            ActivityWorkflow.Run(app);
             FeedbackWorkflow.Run(app);
             return;
         }

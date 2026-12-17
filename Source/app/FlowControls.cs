@@ -148,7 +148,7 @@ partial class Dashboard
                 lastDnsVersion=version;
             }
         }
-        else if(ticks%20==1 && (FlowNav.IsChecked==true || threats.List.Count>0 || bandwidth.Limits.Any(c=>c.Host)))
+        else if(ticks%20==1 && (FlowNav.IsChecked==true || ActivityNav.IsChecked==true || threats.List.Count>0 || bandwidth.Limits.Any(c=>c.Host)))
             ReadDns();
         if(showingPorts && FlowNav.IsChecked==true && IsVisible && ticks%2==0)
             RefreshListeningPorts();
@@ -168,6 +168,8 @@ partial class Dashboard
             trend.Enqueue(new(lastTick,AppChart.IsChecked==true?bytes.GetValueOrDefault(chosen.Key.App):new(up,down,0,0),Math.Max(.001,elapsed)));
             while(trend.Count>61) trend.Dequeue();
         }
+        if(ActivityNav.IsChecked==true)
+            ActivityPaneView.RecordLiveSample(lastTick,elapsed);
     }
     internal void UpdateFlowPills()
     {

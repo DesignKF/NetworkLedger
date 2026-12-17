@@ -187,6 +187,7 @@
     </StackPanel>
     <ScrollViewer Style="{DynamicResource PageScroll}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="NavItems">
      <RadioButton Style="{StaticResource Nav}" x:Name="HomeNav" Tag="&#xE80F;" Content="Dashboard" GroupName="Pages" Checked="Navigate"/>
+     <RadioButton Style="{StaticResource Nav}" x:Name="ActivityNav" Tag="&#xE9D2;" Content="Activity" GroupName="Pages" Checked="Navigate"/>
      <RadioButton Style="{StaticResource Nav}" x:Name="FlowNav" Tag="&#xE774;" Content="Connections" GroupName="Pages" Checked="Navigate"/>
      <RadioButton Style="{StaticResource Nav}" x:Name="DevicesNav" Tag="&#xE701;" Content="Devices" GroupName="Pages" Checked="Navigate"/>
      <RadioButton Style="{StaticResource Nav}" x:Name="ToolsNav" Tag="&#xEC7A;" Content="Network tools" GroupName="Pages" Checked="Navigate"/>
@@ -607,6 +608,7 @@
           Style="{StaticResource PaneGrip}" Visibility="{Binding Visibility,ElementName=Inspector}" AutomationProperties.Name="Resize rule details"/>
    <local:DevicesPane x:Name="Devices" Grid.Row="2" Grid.RowSpan="4" Visibility="Collapsed"/>
    <local:ToolsPane x:Name="ToolsPaneView" Grid.Row="2" Grid.RowSpan="4" Visibility="Collapsed"/>
+   <local:ActivityPane x:Name="ActivityPaneView" Grid.Row="2" Grid.RowSpan="4" Visibility="Collapsed"/>
    <Grid Grid.Row="2" Grid.RowSpan="4" x:Name="FlowPage" Visibility="Collapsed">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <StackPanel>

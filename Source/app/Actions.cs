@@ -334,7 +334,7 @@ partial class Dashboard
         }
         if(IsVisible && WindowState!=WindowState.Minimized)
         {
-            if((Home || Apps || SpeedPageOpen || FlowNav.IsChecked==true) || ticks%5==0) Refresh();
+            if((Home || Apps || SpeedPageOpen || FlowNav.IsChecked==true || ActivityNav.IsChecked==true) || ticks%5==0) Refresh();
             else {UpdateStatus();UpdateWidgets();}
         }
         else UpdateWidgets();
