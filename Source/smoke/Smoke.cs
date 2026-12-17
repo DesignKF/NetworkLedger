@@ -617,7 +617,96 @@ static class Smoke
             w.UpdateLayout();
             if(w.ToolsPaneView.Visibility!=Visibility.Visible || w.TopTelemetryButton.Visibility!=Visibility.Visible)
                 throw new Exception("Network tools pane or persistent telemetry bar not visible");
-            for(int t=0;t<9;t++){ w.ToolsPaneView.SelectTab(t); w.UpdateLayout(); }
+            foreach(int themeIdx in new[]{0,1})
+            {
+                w.ThemeChoice.SelectedIndex=themeIdx;
+                for(int t=0;t<13;t++){ w.ToolsPaneView.SelectTab(t); w.UpdateLayout(); }
+            }
+            // Verify Devices -> Nearby Device jump, simulated workflow rendering, opt-in guardrails, and receiver cleanup
+            w.ToolsPaneView.OpenNearbyForDevice("192.168.1.50","NAS Box");
+            w.UpdateLayout();
+            if(w.ToolsPaneView.NearbyIpBox.Text!="192.168.1.50" || !w.ToolsPaneView.NearbyPanel.IsVisible)
+                throw new Exception("OpenNearbyForDevice did not switch to Nearby Device tab with target IP");
+            var smokeAdapter=new AdapterIpDetail("id-wifi","Wi-Fi","Intel Wi-Fi 6","Wireless80211","Up","AA:BB:CC:DD:EE:FF","1 Gbps",
+                "192.168.1.10","255.255.255.0","192.168.1.1","Yes","192.168.1.1","1.1.1.1","—",true);
+            var nearbySmoke=NearbyDiagnostics.Evaluate(smokeAdapter,"192.168.1.50","NAS Box","SMB File Sharing (TCP 445)",445,
+                pingOk:false,pingMs:null,pingStatus:"TimedOut",tcpOpen:true,tcpRefused:false,tcpMs:3.1,tcpStatus:"Open (3 ms)",
+                [], [], isSimulated:true);
+            w.ToolsPaneView.ApplyNearbyReport(nearbySmoke);
+            w.UpdateLayout();
+            if(!w.ToolsPaneView.NearbyVerdictText.Text.Contains("[Simulated check]",StringComparison.Ordinal) ||
+               !w.ToolsPaneView.NearbyVerdictText.Text.Contains("discovery",StringComparison.OrdinalIgnoreCase) ||
+               w.ToolsPaneView.NearbyQuickShareGrid.Items.Count<4)
+                throw new Exception("Nearby Device Diagnostics UI did not render simulated verdict and Quick Share manual checklist");
+            // Connection Drop Recorder UI check (simulated probes)
+            w.ToolsPaneView.SelectTab(9);
+            w.UpdateLayout();
+            int dropIdx=0;
+            var dropBase=DateTimeOffset.Now;
+            w.ToolsPaneView.CaptureDropProbe=(target,dns,ct)=>
+            {
+                int i=dropIdx++;
+                bool netOk=i==0;
+                return System.Threading.Tasks.Task.FromResult(new DropProbeInput(
+                    dropBase.AddSeconds(i*2),"Wi-Fi","Up","192.168.1.10","192.168.1.1","LabWiFi",86,
+                    true,2,"Success",netOk,netOk?14:null,netOk?"Success":"TimedOut",netOk,netOk?18:null,netOk?"OK":"DNS failed"));
+            };
+            var dropTask=w.ToolsPaneView.StartDropRecorderAsync("1.1.1.1","cloudflare.com",TimeSpan.FromSeconds(1),TimeSpan.FromSeconds(12),isSimulated:true);
+            for(int wait=0;wait<50 && w.ToolsPaneView.DropTimelineGrid.Items.Count<3;wait++)
+            {
+                w.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
+                System.Threading.Thread.Sleep(100);
+            }
+            w.ToolsPaneView.StopDropRecorder();
+            for(int wait=0;wait<30 && !dropTask.IsCompleted;wait++)
+            {
+                w.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
+                System.Threading.Thread.Sleep(50);
+            }
+            w.UpdateLayout();
+            if(w.ToolsPaneView.DropTimelineGrid.Items.Count<2 || !w.ToolsPaneView.DropSummaryText.Text.Contains("[Simulated check]",StringComparison.Ordinal) ||
+               !w.ToolsPaneView.DropExportBtn.IsEnabled || w.ToolsPaneView.DropStopBtn.IsEnabled)
+                throw new Exception("Connection Drop Recorder UI failed to record timeline, stop cleanly, or enable export");
+            // Local Network Speed Test UI check (receiver off by default, loopback transfer + auto-shutdown)
+            w.ToolsPaneView.SelectTab(11);
+            w.UpdateLayout();
+            if(!w.ToolsPaneView.LanReceiverStartBtn.IsEnabled || w.ToolsPaneView.LanReceiverStopBtn.IsEnabled)
+                throw new Exception("Local Speed Receiver must be off by default");
+            using(var smokeRx=new LocalSpeedReceiver())
+            {
+                using var probeL=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);
+                probeL.Start();
+                int smokePort=((System.Net.IPEndPoint)probeL.LocalEndpoint).Port;
+                probeL.Stop();
+                smokeRx.Start(System.Net.IPAddress.Loopback,smokePort,System.Net.IPAddress.Loopback,TimeSpan.FromSeconds(20),stopAfterTest:true,allowLoopbackForTests:true);
+                var speedSmoke=System.Threading.Tasks.Task.Run(()=>LocalSpeedClient.RunAsync(null,"127.0.0.1",smokePort,LocalSpeedDirection.Both,TimeSpan.FromMilliseconds(550),
+                    "Loopback (127.0.0.1)",null,System.Threading.CancellationToken.None,isSimulated:true,maxBytesPerLeg:4_000_000)).GetAwaiter().GetResult();
+                w.ToolsPaneView.ApplyLanSpeedResult(speedSmoke);
+                w.UpdateLayout();
+                if(!w.ToolsPaneView.LanSpeedUpValue.Text.Contains("Mbps") || !w.ToolsPaneView.LanSpeedDownValue.Text.Contains("Mbps") ||
+                   !w.ToolsPaneView.LanSpeedCaveatText.Text.Contains("not every link",StringComparison.OrdinalIgnoreCase))
+                    throw new Exception("Local Network Speed Test UI failed to render bidirectional Mbps and path caveat");
+                for(int k=0;k<25 && smokeRx.IsRunning;k++) System.Threading.Thread.Sleep(50);
+                if(smokeRx.IsRunning) throw new Exception("Local Speed Receiver did not auto-stop after smoke test");
+            }
+            // Latency Under Load UI check (opt-in only, metered warning shown, simulated delta rendering)
+            w.ToolsPaneView.CheckMetered=()=>true;
+            w.ToolsPaneView.SelectTab(12);
+            w.UpdateLayout();
+            if(w.ToolsPaneView.LoadLatencyMeteredBanner.Visibility!=Visibility.Visible ||
+               !w.ToolsPaneView.LoadLatencyPlanText.Text.Contains("MB") ||
+               !w.ToolsPaneView.LoadLatencyStartBtn.IsEnabled || w.ToolsPaneView.LoadLatencyCancelBtn.IsEnabled)
+                throw new Exception("Latency Under Load UI must display metered warning and pre-start usage without auto-starting");
+            var idleStat=LatencyUnderLoadEngine.SummarizePhase("Idle",[10,11,10],0);
+            var dlStat=LatencyUnderLoadEngine.SummarizePhase("Download",[54,56,55],0,8_000_000,1.0);
+            var ulStat=LatencyUnderLoadEngine.SummarizePhase("Upload",[88,92,90],0,4_000_000,1.0);
+            w.ToolsPaneView.ApplyLoadLatencyResult(new LatencyUnderLoadResult("1.1.1.1","Simulated load path",idleStat,dlStat,ulStat,45.0,80.0,
+                "[Simulated check] Noticeable latency increase under load.",LatencyUnderLoadEngine.ImpactCaveat,"Simulated tech details",true));
+            w.UpdateLayout();
+            if(!w.ToolsPaneView.LoadDlDeltaText.Text.Contains("+45.0 ms") || !w.ToolsPaneView.LoadUlDeltaText.Text.Contains("+80.0 ms") ||
+               !w.ToolsPaneView.LoadLatencyCaveatText.Text.Contains("does not prove",StringComparison.OrdinalIgnoreCase))
+                throw new Exception("Latency Under Load UI failed to display idle/download/upload increases and caveat");
+            Console.WriteLine("PASS: all 13 Network Tools tabs render in Light/Dark themes and all 4 new diagnostic workflows verified");
             Render("network-tools");
             w.SettingsNav.IsChecked=true;
             if(w.UnitChoice.Items.Count!=3 || w.HealthToggle.IsChecked==true || w.MinimizeToTrayCheck.IsChecked!=true)

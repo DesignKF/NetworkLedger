@@ -177,6 +177,11 @@ partial class DevicesPane
         catch(Exception ex){if(!stopped) Notice("Ping failed. "+ex.Message);}
         finally{PingButton.IsEnabled=true;}
     }
+    void DiagnoseDeviceClick(object sender,RoutedEventArgs e)
+    {
+        if(selected is not {} client || !System.Net.IPAddress.TryParse(client.Ip,out _)) return;
+        OpenNearbyDiagnostics?.Invoke(client.Ip,client.Display);
+    }
     void WolDeviceClick(object sender,RoutedEventArgs e)
     {
         if(selected is not {} client) return;

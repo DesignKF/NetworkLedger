@@ -209,6 +209,7 @@
        </DockPanel>
        <WrapPanel Margin="0,0,0,8">
         <Button x:Name="PingButton" Click="PingDeviceClick" Style="{DynamicResource Flat}" Content="Ping" Margin="0,0,6,4" ToolTip="Send a quick ICMP echo probe to this device"/>
+        <Button x:Name="DiagnoseButton" Click="DiagnoseDeviceClick" Style="{DynamicResource Flat}" Content="Diagnose" Margin="0,0,6,4" ToolTip="Open Nearby Device Diagnostics for this device"/>
         <Button x:Name="WolButton" Click="WolDeviceClick" Style="{DynamicResource Flat}" Content="Wake" Margin="0,0,6,4" ToolTip="Send a Wake-on-LAN magic packet to this MAC address"/>
         <Button x:Name="WebUiButton" Click="WebUiDeviceClick" Style="{DynamicResource Flat}" Content="Web UI" Margin="0,0,6,4" ToolTip="Open http://&lt;device-ip&gt; in your browser"/>
         <Button x:Name="ForgetButton" Click="ForgetDeviceClick" Style="{DynamicResource Flat}" Content="Forget" Margin="0,0,0,4" ToolTip="Remove this device from the active network history"/>

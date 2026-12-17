@@ -853,4 +853,171 @@ static class NetworkToolsRunner
             ?$"Largest non-fragmented MTU to {host.Trim()}: {p+28} bytes (payload {p})\n"+string.Join("  ·  ",log)
             :$"Could not verify non-fragmented MTU to {host.Trim()} (ICMP blocked or unreachable).\n"+string.Join("  ·  ",log);
     }
+
+    // ---- Helpers for Drop Recorder, Nearby Diagnostics, and Latency Under Load ----
+    public static async Task<(bool Ok,long? Ms,string Status)> PingOnceDetailedAsync(string host,int timeoutMs,CancellationToken ct)
+    {
+        if(!NetworkTools.ValidHostOrIp(host)) return (false,null,"Invalid host");
+        try
+        {
+            using var ping=new Ping();
+            using var reg=ct.Register(()=>ping.SendAsyncCancel());
+            var reply=await ping.SendPingAsync(host.Trim(),timeoutMs).ConfigureAwait(false);
+            return reply.Status==IPStatus.Success
+                ?(true,reply.RoundtripTime,"OK")
+                :(false,null,reply.Status.ToString());
+        }
+        catch(OperationCanceledException) when(ct.IsCancellationRequested){throw;}
+        catch(Exception ex){return (false,null,ex.InnerException?.Message??ex.Message);}
+    }
+
+    public static async Task<(bool Ok,int? Ms,string Status)> ProbeDnsResolveAsync(string domain,CancellationToken ct)
+    {
+        if(!NetworkTools.ValidHostOrIp(domain)) return (false,null,"Invalid domain");
+        string? resolver=DefaultSystemDnsIpv4();
+        var sw=Stopwatch.StartNew();
+        if(!string.IsNullOrWhiteSpace(resolver) && IPAddress.TryParse(resolver,out var srv))
+        {
+            try
+            {
+                ushort tx=(ushort)Random.Shared.Next(1000,60000);
+                byte[] req=DnsWireClient.BuildQuery(domain.Trim(),DnsQType.A,tx);
+                using var udp=new UdpClient(srv.AddressFamily);
+                udp.Connect(srv,53);
+                using var tmo=CancellationTokenSource.CreateLinkedTokenSource(ct);
+                tmo.CancelAfter(1800);
+                await udp.SendAsync(req,tmo.Token).ConfigureAwait(false);
+                var res=await udp.ReceiveAsync(tmo.Token).ConfigureAwait(false);
+                sw.Stop();
+                var (rcode,recs)=DnsWireClient.ParseResponse(res.Buffer,tx);
+                bool ok=rcode=="NOERROR" && recs.Count>0;
+                return (ok,(int)Math.Round(sw.Elapsed.TotalMilliseconds),ok?$"OK ({recs[0].Value})":rcode);
+            }
+            catch(OperationCanceledException) when(ct.IsCancellationRequested){throw;}
+            catch{}
+        }
+        try
+        {
+            sw.Restart();
+            using var tmo=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            tmo.CancelAfter(2000);
+            var ips=await Dns.GetHostAddressesAsync(domain.Trim(),tmo.Token).ConfigureAwait(false);
+            sw.Stop();
+            return ips.Length>0
+                ?(true,(int)Math.Round(sw.Elapsed.TotalMilliseconds),$"OK ({ips[0]})")
+                :(false,null,"No addresses");
+        }
+        catch(OperationCanceledException) when(ct.IsCancellationRequested){throw;}
+        catch(Exception ex){return (false,null,ex is OperationCanceledException?"Timed out":ex.Message);}
+    }
+
+    public static async Task<DropProbeInput> CaptureDropProbeAsync(string internetTarget,string dnsDomain,CancellationToken ct)
+    {
+        var adapter=GetAdapters().FirstOrDefault(a=>a.Status=="Up" && a.Gateways!="—")??GetAdapters().FirstOrDefault(a=>a.Status=="Up");
+        string localIp=adapter?.Ipv4Addresses.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).FirstOrDefault(v=>NetworkTools.ValidIPv4(v))??"";
+        string gwIp=adapter?.Gateways.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).FirstOrDefault(v=>NetworkTools.ValidIPv4(v))??ActiveGatewayIpv4()??"";
+        WifiStatus wifi=NetworkTools.ParseNetshWlan("");
+        if(adapter==null || adapter.Type.Contains("Wireless",StringComparison.OrdinalIgnoreCase) || adapter.Name.Contains("Wi-Fi",StringComparison.OrdinalIgnoreCase))
+        {
+            try{wifi=await GetWifiStatusAsync(ct).ConfigureAwait(false);}catch{}
+        }
+
+        var gwTask=string.IsNullOrWhiteSpace(gwIp)
+            ?Task.FromResult((Ok:false,Ms:(long?)null,Status:"No gateway"))
+            :PingOnceDetailedAsync(gwIp,1400,ct);
+        var netTask=PingOnceDetailedAsync(internetTarget,1600,ct);
+        var dnsTask=ProbeDnsResolveAsync(dnsDomain,ct);
+        await Task.WhenAll(gwTask,netTask,dnsTask).ConfigureAwait(false);
+
+        var gw=gwTask.Result;
+        var net=netTask.Result;
+        var dns=dnsTask.Result;
+        return new(
+            Timestamp:DateTimeOffset.Now,
+            AdapterName:adapter?.Name??"None",
+            AdapterStatus:adapter?.Status??"Down",
+            LocalIp:localIp,
+            GatewayIp:gwIp,
+            WifiSsid:wifi.Connected?wifi.Ssid:"",
+            WifiSignalPercent:wifi.Connected?wifi.SignalPercent:null,
+            GatewayOk:gw.Ok,
+            GatewayMs:gw.Ms is { } gm?(int)gm:null,
+            GatewayStatus:gw.Status,
+            InternetOk:net.Ok,
+            InternetMs:net.Ms is { } nm?(int)nm:null,
+            InternetStatus:net.Status,
+            DnsOk:dns.Ok,
+            DnsMs:dns.Ms,
+            DnsStatus:dns.Status);
+    }
+
+    public static bool IsActiveConnectionMetered()
+    {
+        if(!OperatingSystem.IsWindows()) return false;
+        try
+        {
+            var profile=Windows.Networking.Connectivity.NetworkInformation.GetInternetConnectionProfile();
+            var cost=profile?.GetConnectionCost();
+            if(cost==null) return false;
+            return cost.NetworkCostType is Windows.Networking.Connectivity.NetworkCostType.Fixed
+                or Windows.Networking.Connectivity.NetworkCostType.Variable
+                || cost.OverDataLimit || cost.ApproachingDataLimit || cost.Roaming;
+        }
+        catch{return false;}
+    }
+
+    public static async Task<double?> ProbeLatencyMsAsync(string target,CancellationToken ct)
+    {
+        var (ok,ms,_)=await PingOnceDetailedAsync(target,1500,ct).ConfigureAwait(false);
+        return ok && ms is { } v?(double)v:null;
+    }
+
+    public static async Task<(long Bytes,double Seconds)> RunInternetDownloadLoadAsync(TimeSpan duration,long capBytes,CancellationToken ct)
+    {
+        long bytes=0;
+        var sw=Stopwatch.StartNew();
+        long reqBytes=Math.Clamp(capBytes,1_000_000,100_000_000);
+        string url=$"https://speed.cloudflare.com/__down?bytes={reqBytes}";
+        using var reqCts=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        reqCts.CancelAfter(duration);
+        try
+        {
+            using var resp=await Http.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,reqCts.Token).ConfigureAwait(false);
+            resp.EnsureSuccessStatusCode();
+            await using var stream=await resp.Content.ReadAsStreamAsync(reqCts.Token).ConfigureAwait(false);
+            byte[] buf=new byte[65536];
+            while(!reqCts.IsCancellationRequested && bytes<capBytes)
+            {
+                int n=await stream.ReadAsync(buf.AsMemory(0,(int)Math.Min(buf.Length,capBytes-bytes)),reqCts.Token).ConfigureAwait(false);
+                if(n<=0) break;
+                bytes+=n;
+            }
+        }
+        catch(OperationCanceledException) when(!ct.IsCancellationRequested){}
+        sw.Stop();
+        return (bytes,Math.Max(0.1,sw.Elapsed.TotalSeconds));
+    }
+
+    public static async Task<(long Bytes,double Seconds)> RunInternetUploadLoadAsync(TimeSpan duration,long capBytes,CancellationToken ct)
+    {
+        long bytes=0;
+        var sw=Stopwatch.StartNew();
+        byte[] chunk=Enumerable.Repeat((byte)0x4E,256*1024).ToArray();
+        using var reqCts=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        reqCts.CancelAfter(duration);
+        try
+        {
+            while(!reqCts.IsCancellationRequested && bytes<capBytes)
+            {
+                int size=(int)Math.Min(chunk.Length,capBytes-bytes);
+                using var content=new ByteArrayContent(chunk,0,size);
+                using var resp=await Http.PostAsync("https://speed.cloudflare.com/__up",content,reqCts.Token).ConfigureAwait(false);
+                if(!resp.IsSuccessStatusCode) break;
+                bytes+=size;
+            }
+        }
+        catch(OperationCanceledException) when(!ct.IsCancellationRequested){}
+        sw.Stop();
+        return (bytes,Math.Max(0.1,sw.Elapsed.TotalSeconds));
+    }
 }

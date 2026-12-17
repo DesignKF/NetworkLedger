@@ -24,10 +24,11 @@ public partial class ToolsPane : UserControl
     public ToolsPane()
     {
         InitializeComponent();
-        tabButtons=[TabDns,TabIp,TabSharing,TabPrinters,TabPing,TabTrace,TabWhois,TabPortsDns,TabWifi];
-        tabPanels=[DnsPanel,IpRepairPanel,SharingPanel,PrinterPanel,PingPanel,TracePanel,WhoisPanel,PortsDnsPanel,WifiPanel];
+        tabButtons=[TabDns,TabIp,TabSharing,TabPrinters,TabPing,TabTrace,TabWhois,TabPortsDns,TabWifi,TabDropRecorder,TabNearby,TabLanSpeed,TabLoadLatency];
+        tabPanels=[DnsPanel,IpRepairPanel,SharingPanel,PrinterPanel,PingPanel,TracePanel,WhoisPanel,PortsDnsPanel,WifiPanel,DropRecorderPanel,NearbyPanel,LanSpeedPanel,LoadLatencyPanel];
         PingGrid.ItemsSource=pingRows;
         TraceGrid.ItemsSource=traceRows;
+        InitializeWorkflowTabs();
         ApplyTheme();
         SelectTab(0);
     }
@@ -41,6 +42,7 @@ public partial class ToolsPane : UserControl
             if(DnsGrid.ItemsSource==null) LoadDnsPresetTable();
             IpRefreshLog("Ready. Select any repair button above or click Auto-Fix Connectivity.");
         }
+        OnWorkflowTabSelected(activeTab);
     }
 
     public void OpenPingTab(string target)
@@ -60,6 +62,7 @@ public partial class ToolsPane : UserControl
         opCts?.Cancel();
         opCts?.Dispose();
         opCts=null;
+        StopWorkflowTabs();
     }
 
     public void SelectTab(int index)
@@ -85,6 +88,9 @@ public partial class ToolsPane : UserControl
                 break;
             case 8 when WifiSsidText.Text=="—":
                 _=RefreshWifiAsync();
+                break;
+            default:
+                OnWorkflowTabSelected(index);
                 break;
         }
     }

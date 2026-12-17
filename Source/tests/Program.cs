@@ -25,7 +25,7 @@ try
     RuleEngineTests.Run(temp,Check);
     await RouterProviderTests.Run(Check);
     SecurityAndDiscoveryTests.Run(temp,Check);
-    NetworkToolsTests.Run(temp,Check);
+    await NetworkToolsTests.Run(temp,Check);
     SetupPayloadTests.Run(temp,Check);
     Check(ledger.Read(first,current).Count==0,"blank history starts empty");
     ledger.Add(first,app,312,true,false);
