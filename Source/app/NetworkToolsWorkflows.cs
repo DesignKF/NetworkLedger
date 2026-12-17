@@ -65,7 +65,8 @@ sealed record DropTimelineEntry(
 sealed class DropRecorderSession
 {
     readonly List<DropTimelineEntry> entries=[];
-    readonly List<DropProbeInput> rawSamples=[];
+    DropProbeInput? lastSample;
+    int gatewayReplies,internetReplies,dnsReplies;
     readonly TimeSpan sampleInterval;
     readonly TimeSpan maxDuration;
     string lastAdapterSig="";
@@ -80,7 +81,7 @@ sealed class DropRecorderSession
     public DateTimeOffset StartedAt { get; }
     public DateTimeOffset? StoppedAt { get; private set; }
     public IReadOnlyList<DropTimelineEntry> Entries=>entries;
-    public int SampleCount=>rawSamples.Count;
+    public int SampleCount { get; private set; }
     public int ConfirmedRouterEpisodes { get; private set; }
     public int ConfirmedUpstreamEpisodes { get; private set; }
     public int ConfirmedDnsOnlyEpisodes { get; private set; }
@@ -156,7 +157,7 @@ sealed class DropRecorderSession
         {
             AdapterOrWifiChanges++;
             string wifiDesc=string.IsNullOrWhiteSpace(wifiSig)
-                ?$"Wi-Fi disconnected (was {lastWifiSig})."
+                ?$"Wi-Fi name unavailable (was {lastWifiSig})."
                 :$"Wi-Fi changed from {lastWifiSig} to {wifiSig}.";
             var chg=new DropTimelineEntry(
                 input.Timestamp,
@@ -169,7 +170,7 @@ sealed class DropRecorderSession
             entries.Add(chg);
             added.Add(chg);
         }
-        else if(lastWifiSig=="" && wifiSig!="" && rawSamples.Count>0)
+        else if(lastWifiSig=="" && wifiSig!="" && SampleCount>0)
         {
             AdapterOrWifiChanges++;
             var chg=new DropTimelineEntry(
@@ -183,13 +184,15 @@ sealed class DropRecorderSession
             entries.Add(chg);
             added.Add(chg);
         }
+        if(lastAdapterSig!="" && (adapterSig!=lastAdapterSig || wifiSig!=lastWifiSig))
+            gwConsecFail=netConsecFail=dnsConsecFail=0;
         lastAdapterSig=adapterSig;
         lastWifiSig=wifiSig;
 
         int prevGwFail=gwConsecFail,prevNetFail=netConsecFail,prevDnsFail=dnsConsecFail;
-        gwConsecFail=input.GatewayOk?0:gwConsecFail+1;
-        netConsecFail=input.InternetOk?0:netConsecFail+1;
-        dnsConsecFail=input.DnsOk?0:dnsConsecFail+1;
+        gwConsecFail=input.GatewayOk || input.GatewayIp==""?0:gwConsecFail+1;
+        netConsecFail=input.InternetOk || !input.GatewayOk?0:netConsecFail+1;
+        dnsConsecFail=input.DnsOk || !input.GatewayOk || !input.InternetOk?0:dnsConsecFail+1;
 
         bool recovered=(prevGwFail>=2 && input.GatewayOk) || (prevNetFail>=2 && input.InternetOk) || (prevDnsFail>=2 && input.DnsOk);
         bool singleTransientRecovery=(prevGwFail==1 && input.GatewayOk) || (prevNetFail==1 && input.InternetOk) || (prevDnsFail==1 && input.DnsOk);
@@ -202,7 +205,12 @@ sealed class DropRecorderSession
 
         string summary;
         bool hasIssue=false;
-        if(!input.GatewayOk)
+        if(input.GatewayIp=="")
+        {
+            hasIssue=true;
+            summary="Gateway unavailable for testing. See internet and DNS results separately.";
+        }
+        else if(!input.GatewayOk)
         {
             hasIssue=true;
             summary=gwConsecFail==1
@@ -244,7 +252,11 @@ sealed class DropRecorderSession
         string dnsText=input.DnsOk?(input.DnsMs is { } dm?$"{dm} ms":"OK"):$"Fail ({input.DnsStatus})";
         string tech=$"Adapter={input.AdapterName} ({input.AdapterStatus}) IP={OrDash(input.LocalIp)} GW={OrDash(input.GatewayIp)} WiFi={OrDash(input.WifiSsid)} | GW={input.GatewayStatus} ({input.GatewayMs?.ToString()??"—"}ms) | Net({InternetTarget})={input.InternetStatus} ({input.InternetMs?.ToString()??"—"}ms) | DNS({DnsDomain})={input.DnsStatus} ({input.DnsMs?.ToString()??"—"}ms)";
 
-        rawSamples.Add(input);
+        SampleCount++;
+        lastSample=input;
+        if(input.GatewayOk) gatewayReplies++;
+        if(input.InternetOk) internetReplies++;
+        if(input.DnsOk) dnsReplies++;
         var row=new DropTimelineEntry(input.Timestamp,DropEntryKind.Sample,gwText,netText,dnsText,FormatNetworkColumn(input),summary,tech,hasIssue);
         entries.Add(row);
         added.Add(row);
@@ -263,13 +275,13 @@ sealed class DropRecorderSession
     public string BuildSummaryText()
     {
         string mode=IsSimulated?"[Simulated check] ":"";
-        if(rawSamples.Count==0 && entries.Count==0)
+        if(SampleCount==0 && entries.Count==0)
             return mode+"Ready. Start a time-limited recording session to log gateway, internet, DNS, and adapter/Wi-Fi changes side by side.";
         int confirmedTotal=ConfirmedRouterEpisodes+ConfirmedUpstreamEpisodes+ConfirmedDnsOnlyEpisodes;
         string headline=confirmedTotal==0
             ?(TransientSingleMisses>0
                 ?$"No sustained disconnects recorded ({TransientSingleMisses} isolated single miss{(TransientSingleMisses==1?"":"es")} observed — not proof of a disconnect)."
-                :"No connectivity drops recorded during this session.")
+                :"No repeated probe failures recorded during this session.")
             :$"Recorded {confirmedTotal} sustained issue episode{(confirmedTotal==1?"":"s")} " +
              $"(router/local: {ConfirmedRouterEpisodes}, beyond gateway: {ConfirmedUpstreamEpisodes}, DNS-only: {ConfirmedDnsOnlyEpisodes}).";
         var notes=new List<string>{mode+headline};
@@ -281,10 +293,7 @@ sealed class DropRecorderSession
 
     public string BuildTechnicalDetails()
     {
-        int total=rawSamples.Count;
-        int gwOk=rawSamples.Count(s=>s.GatewayOk);
-        int netOk=rawSamples.Count(s=>s.InternetOk);
-        int dnsOk=rawSamples.Count(s=>s.DnsOk);
+        int total=SampleCount,gwOk=gatewayReplies,netOk=internetReplies,dnsOk=dnsReplies;
         var sb=new StringBuilder();
         sb.AppendLine($"Mode: {(IsSimulated?"Simulated":"Live Windows session")}");
         sb.AppendLine($"Started: {StartedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}  ·  Stopped: {(StoppedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz",CultureInfo.InvariantCulture)??"Running")}");
@@ -292,7 +301,7 @@ sealed class DropRecorderSession
         sb.AppendLine($"Samples: {total}  ·  Gateway OK: {gwOk}/{total}  ·  Internet OK: {netOk}/{total}  ·  DNS OK: {dnsOk}/{total}");
         sb.AppendLine($"Episodes (>=2 consecutive): Router/Local={ConfirmedRouterEpisodes}, Beyond-Gateway={ConfirmedUpstreamEpisodes}, DNS-only={ConfirmedDnsOnlyEpisodes}");
         sb.AppendLine($"Isolated single misses: {TransientSingleMisses}  ·  Adapter/Wi-Fi changes: {AdapterOrWifiChanges}  ·  Gaps: {GapCount}");
-        if(rawSamples.LastOrDefault() is { } last)
+        if(lastSample is { } last)
             sb.AppendLine($"Last network: Adapter={OrDash(last.AdapterName)} ({last.AdapterStatus}) · Local IP={OrDash(last.LocalIp)} · Gateway={OrDash(last.GatewayIp)} · Wi-Fi={OrDash(last.WifiSsid)}");
         return sb.ToString().TrimEnd();
     }
@@ -309,51 +318,27 @@ sealed class DropRecorderSession
         sb.AppendLine(BuildSummaryText());
         sb.AppendLine();
         sb.AppendLine("TECHNICAL DETAILS");
-        sb.AppendLine(BuildTechnicalDetails());
+        if(!redact) sb.AppendLine(BuildTechnicalDetails());
+        else sb.AppendLine($"Samples: {SampleCount} | Gateway OK: {gatewayReplies} | Internet OK: {internetReplies} | DNS OK: {dnsReplies}");
         sb.AppendLine();
         sb.AppendLine("TIMELINE");
         sb.AppendLine("Time      | Type        | Gateway        | Internet       | DNS            | Network            | Summary");
         sb.AppendLine(new string('-',115));
+        // Emit only known-safe fields. Targets, adapter changes and exception messages can contain identifiers.
+        var networks=new Dictionary<string,int>();
         foreach(var e in entries)
-            sb.AppendLine($"{e.TimeText,-9} | {e.KindLabel,-11} | {e.GatewayText,-14} | {e.InternetText,-14} | {e.DnsText,-14} | {e.NetworkText,-18} | {e.Summary}");
-
-        string report=sb.ToString();
-        if(!redact) return report;
-        return RedactReport(report,rawSamples);
-    }
-
-    public static string RedactReport(string text,IReadOnlyList<DropProbeInput> samples)
-    {
-        string result=text;
-        var netMap=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-        var adapterMap=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-        var gwSet=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        int netIdx=1,adpIdx=1;
-        foreach(var s in samples)
         {
-            if(!string.IsNullOrWhiteSpace(s.WifiSsid) && !netMap.ContainsKey(s.WifiSsid))
-                netMap[s.WifiSsid]=$"[REDACTED-NETWORK-{netIdx++}]";
-            if(!string.IsNullOrWhiteSpace(s.AdapterName) && !adapterMap.ContainsKey(s.AdapterName))
-                adapterMap[s.AdapterName]=$"[REDACTED-ADAPTER-{adpIdx++}]";
-            if(!string.IsNullOrWhiteSpace(s.GatewayIp))
-                gwSet.Add(s.GatewayIp);
+            if(!redact)
+            {
+                sb.AppendLine($"{e.TimeText,-9} | {e.KindLabel,-11} | {e.GatewayText,-14} | {e.InternetText,-14} | {e.DnsText,-14} | {e.NetworkText,-18} | {e.Summary}");
+                continue;
+            }
+            static string Result(string value)=>value.StartsWith("Fail",StringComparison.Ordinal)?"Miss":value;
+            if(!networks.ContainsKey(e.NetworkText)) networks[e.NetworkText]=networks.Count+1;
+            string note=e.Kind==DropEntryKind.Sample?e.Summary:e.KindLabel;
+            sb.AppendLine($"{e.TimeText,-9} | {e.KindLabel,-11} | {Result(e.GatewayText)} [REDACTED-GATEWAY] | {Result(e.InternetText)} | {Result(e.DnsText)} | [REDACTED-NETWORK-{networks[e.NetworkText]}] | {note}");
         }
-        foreach(var kv in netMap.OrderByDescending(k=>k.Key.Length))
-            result=result.Replace(kv.Key,kv.Value,StringComparison.OrdinalIgnoreCase);
-        foreach(var kv in adapterMap.OrderByDescending(k=>k.Key.Length))
-            result=result.Replace(kv.Key,kv.Value,StringComparison.OrdinalIgnoreCase);
-        foreach(var gw in gwSet)
-            result=result.Replace(gw,"[REDACTED-GATEWAY]",StringComparison.OrdinalIgnoreCase);
-
-        var ipMap=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-        int ipIdx=1;
-        result=Regex.Replace(result,@"\b(?:\d{1,3}\.){3}\d{1,3}\b",m=>
-        {
-            if(!ipMap.TryGetValue(m.Value,out var tag))
-                ipMap[m.Value]=tag=$"[REDACTED-IP-{ipIdx++}]";
-            return tag;
-        });
-        return result;
+        return sb.ToString();
     }
 }
 
@@ -397,12 +382,42 @@ static class NearbyDiagnostics
     {
         if(string.IsNullOrWhiteSpace(ipText) || !IPAddress.TryParse(ipText.Trim(),out var ip) || ip.AddressFamily!=AddressFamily.InterNetwork)
             return false;
+        if(ip.ToString()!=ipText.Trim()) return false;
         var b=ip.GetAddressBytes();
         if(b[0]==10) return true;
         if(b[0]==172 && b[1]>=16 && b[1]<=31) return true;
         if(b[0]==192 && b[1]==168) return true;
         if(b[0]==169 && b[1]==254) return true;
         if(allowLoopback && b[0]==127) return true;
+        return false;
+    }
+
+    static IEnumerable<AdapterIpDetail> Addresses(IEnumerable<AdapterIpDetail> adapters)
+    {
+        foreach(var a in adapters.Where(a=>a.Status=="Up"))
+        {
+            var ips=a.Ipv4Addresses.Split(',',StringSplitOptions.TrimEntries);
+            var masks=a.SubnetMasks.Split(',',StringSplitOptions.TrimEntries);
+            for(int i=0;i<Math.Min(ips.Length,masks.Length);i++)
+                if(NetworkTools.ValidIPv4(ips[i]) && NetworkTools.ValidIPv4(masks[i]))
+                    yield return a with { Ipv4Addresses=ips[i],SubnetMasks=masks[i] };
+        }
+    }
+
+    public static AdapterIpDetail? AdapterForPeer(IEnumerable<AdapterIpDetail> adapters,string target)=>
+        Addresses(adapters).OrderByDescending(a=>CheckSubnet(a.Ipv4Addresses,a.SubnetMasks,target).SameSubnet)
+            .ThenByDescending(a=>a.Gateways!="—").FirstOrDefault();
+
+    public static bool IsBroadcastOrNetwork(IEnumerable<AdapterIpDetail> adapters,string target)
+    {
+        var ip=IPAddress.Parse(target).GetAddressBytes();
+        foreach(var a in Addresses(adapters))
+        {
+            if(!CheckSubnet(a.Ipv4Addresses,a.SubnetMasks,target).SameSubnet) continue;
+            var mask=IPAddress.Parse(a.SubnetMasks).GetAddressBytes();
+            if(mask[3]>=254) continue;
+            if(ip.Zip(mask).All(b=>(b.First | b.Second)==255) || ip.Zip(mask).All(b=>(b.First & ~b.Second)==0)) return true;
+        }
         return false;
     }
 
@@ -477,22 +492,24 @@ static class NearbyDiagnostics
                 :$"No response on TCP port {servicePort} ({tcpStatus}). This was not confirmed; the port may be closed, filtered, or blocked.")
         };
 
+        if(servicePort==0) checks[^1]=new("Direct service","Skipped","No TCP service selected.");
+
         // Read-only local Windows Firewall & Network Profile info (no automatic fixes!)
         var profileCheck=localSharingChecks.FirstOrDefault(c=>c.Key.StartsWith("profile:",StringComparison.Ordinal));
         var fwDiscovery=localSharingChecks.FirstOrDefault(c=>c.Key=="fw_discovery");
         var fwFileshare=localSharingChecks.FirstOrDefault(c=>c.Key=="fw_fileshare");
         string fwSummary;
         string fwStatus="Verified";
-        if(localSharingChecks.Count==0)
+        if(profileCheck==null || fwDiscovery==null || fwFileshare==null || localSharingChecks.Any(c=>c.Severity==ShareHealthSeverity.Warning))
         {
             fwStatus="Unverified";
-            fwSummary="Windows Firewall and network profile status could not be read in this environment.";
+            fwSummary="Local sharing checks are incomplete. See technical details for available results.";
         }
         else
         {
             var issues=localSharingChecks.Where(c=>c.Severity==ShareHealthSeverity.Issue).Select(c=>c.Title).ToList();
             if(issues.Count==0)
-                fwSummary="Verified local Windows Firewall discovery/sharing rules and Private network profile appear enabled.";
+                fwSummary="Local sharing checks reported no issues. This does not establish the effective firewall policy for this connection.";
             else
             {
                 fwStatus="Attention";
@@ -502,13 +519,16 @@ static class NearbyDiagnostics
         checks.Add(new("Windows Firewall & Profile",fwStatus,fwSummary));
 
         string ledgerSummary=ledgerRuleHits.Count==0
-            ?$"No active Network Ledger firewall block or rate/access rule was found targeting {targetIp} or TCP {servicePort}."
-            :"Active Network Ledger rule(s) that may affect traffic: "+string.Join("; ",ledgerRuleHits)+".";
-        checks.Add(new("Network Ledger Rules",ledgerRuleHits.Count==0?"Clear":"Active rule",ledgerSummary));
+            ?$"No exact matches in available rules for {targetIp}. Other policies or ranges may apply."
+            :"Potentially relevant rules (effect on this test unconfirmed): "+string.Join("; ",ledgerRuleHits)+".";
+        checks.Add(new("Network Ledger Rules",ledgerRuleHits.Count==0?"No match":"Possible match",ledgerSummary));
 
         // Plain-language honest verdict
         string verdict;
-        if(!pingOk && tcpOpen)
+        if(servicePort==0)
+            verdict=pingOk?$"Ping replied from {targetIp}. Discovery and services were not tested."
+                :$"No ping reply from {targetIp}. This does not prove the device is offline. Discovery and services were not tested.";
+        else if(!pingOk && tcpOpen)
         {
             verdict=$"Direct service connection to {targetIp}:{servicePort} succeeded even though ping did not reply. The device is reachable on this network. If Windows or Network Ledger still cannot find it automatically, local discovery (mDNS/SSDP, Public network profile, or router AP/client isolation) may be the issue.";
         }
@@ -548,7 +568,7 @@ static class NearbyDiagnostics
         tech.AppendLine($"Adapter: {adapterText}");
         tech.AppendLine($"Subnet: {subnet.TechnicalDetail}");
         tech.AppendLine($"ICMP Ping: ok={pingOk}, rtt={pingMs?.ToString()??"—"}ms, status={pingStatus}");
-        tech.AppendLine($"Direct TCP: port={servicePort} ({serviceLabel}), open={tcpOpen}, refused={tcpRefused}, rtt={tcpMs?.ToString("F1",CultureInfo.InvariantCulture)??"—"}ms, status={tcpStatus}");
+        if(servicePort!=0) tech.AppendLine($"Direct TCP: port={servicePort} ({serviceLabel}), open={tcpOpen}, refused={tcpRefused}, rtt={tcpMs?.ToString("F1",CultureInfo.InvariantCulture)??"—"}ms, status={tcpStatus}");
         if(fwDiscovery!=null) tech.AppendLine($"Firewall Discovery: {fwDiscovery.StatusLabel} — {fwDiscovery.Detail}");
         if(fwFileshare!=null) tech.AppendLine($"Firewall File Sharing: {fwFileshare.StatusLabel} — {fwFileshare.Detail}");
         if(ledgerRuleHits.Count>0) tech.AppendLine("Network Ledger rules: "+string.Join(" | ",ledgerRuleHits));
@@ -596,8 +616,8 @@ static class LocalSpeedPeerInstructions
 
     public static string BuildPythonPeerScript(string bindIp,int port,string allowedPeerIp)
     {
-        string safeBind=string.IsNullOrWhiteSpace(bindIp)?"<PEER_LAN_IP>":bindIp.Trim();
-        string safeAllow=string.IsNullOrWhiteSpace(allowedPeerIp)?"<THIS_PC_LAN_IP>":allowedPeerIp.Trim();
+        string safeBind=!NearbyDiagnostics.IsPrivateOrLocalIpv4(bindIp)?"<PEER_LAN_IP>":bindIp.Trim();
+        string safeAllow=!NearbyDiagnostics.IsPrivateOrLocalIpv4(allowedPeerIp)?"<THIS_PC_LAN_IP>":allowedPeerIp.Trim();
         return $$"""
             # Run on any peer device (Windows, macOS, Linux, Raspberry Pi, Android Termux) with Python 3.
             # Uses generated in-memory data only (never reads personal files) and restricts access to {{safeAllow}}.
@@ -605,6 +625,11 @@ static class LocalSpeedPeerInstructions
             import http.server, time, urllib.parse, json
             BIND='{{safeBind}}'; PORT={{port}}; ALLOW='{{safeAllow}}'; CHUNK=b'\\x55'*65536
             class H(http.server.BaseHTTPRequestHandler):
+                def handle(self):
+                    self.deadline=min(end,time.monotonic()+35)
+                    super().handle()
+                def check_time(self):
+                    if time.monotonic()>=self.deadline: raise TimeoutError()
                 def _ok(self):
                     if ALLOW and self.client_address[0] != ALLOW:
                         self.send_error(403, 'Peer IP not allowed'); return False
@@ -619,9 +644,11 @@ static class LocalSpeedPeerInstructions
                         secs=min(30.0, max(1.0, float(q.get('seconds',['8'])[0])))
                         maxb=min(2000_000_000, max(65536, int(q.get('maxBytes',['500000000'])[0])))
                         self.send_response(200); self.send_header('Content-Type','application/octet-stream'); self.end_headers()
-                        end=time.monotonic()+secs; sent=0
+                        end=min(self.deadline,time.monotonic()+secs); sent=0
                         while time.monotonic()<end and sent<maxb:
-                            try: self.wfile.write(CHUNK); sent+=len(CHUNK)
+                            try:
+                                part=CHUNK[:maxb-sent]
+                                self.wfile.write(part); sent+=len(part)
                             except OSError: break
                         return
                     self.send_error(404)
@@ -632,30 +659,44 @@ static class LocalSpeedPeerInstructions
                     cl=self.headers.get('Content-Length')
                     if cl is not None:
                         rem=int(cl)
+                        if not 0<=rem<=2000000000: return
                         while rem>0:
+                            self.check_time()
                             d=self.rfile.read(min(65536,rem))
-                            if not d: break
+                            if not d: return
                             total+=len(d); rem-=len(d)
                     else:
                         while True:
-                            line=self.rfile.readline()
+                            self.check_time()
+                            line=self.rfile.readline(64)
                             if not line: break
                             sz=int(line.strip(),16)
+                            if sz<0 or total+sz>2000000000: return
                             if sz==0:
-                                self.rfile.readline()
+                                self.rfile.readline(64)
                                 break
                             rem=sz
                             while rem>0:
+                                self.check_time()
                                 d=self.rfile.read(min(65536,rem))
-                                if not d: break
+                                if not d: return
                                 total+=len(d); rem-=len(d)
                             self.rfile.read(2)
                     ms=(time.monotonic()-t0)*1000.0
                     body=json.dumps({'receivedBytes':total,'elapsedMs':round(ms,1)}).encode()
                     self.send_response(200); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
                 def log_message(self,*a): pass
-            print(f'LAN Speed Peer listening on http://{BIND}:{PORT} (allowing {ALLOW}) — Ctrl+C to stop')
-            http.server.ThreadingHTTPServer((BIND,PORT),H).serve_forever()
+            print(f'LAN Speed Peer listening on http://{BIND}:{PORT} (allowing {ALLOW}) — 5 minute limit, Ctrl+C to stop')
+            class Server(http.server.HTTPServer):
+                allow_reuse_address=False
+                def verify_request(self,sock,addr):
+                    sock.settimeout(5)
+                    return addr[0]==ALLOW
+            with Server((BIND,PORT),H) as server:
+                server.timeout=1
+                end=time.monotonic()+300
+                while time.monotonic()<end:
+                    server.handle_request()
             "
             """;
     }
@@ -667,7 +708,7 @@ sealed class LocalSpeedReceiver : IDisposable
     TcpListener? listener;
     CancellationTokenSource? cts;
     Timer? expiryTimer;
-    Task? acceptLoop;
+    TcpClient? activeClient;
     static readonly byte[] GeneratedChunk=Enumerable.Repeat((byte)0x5A,65536).ToArray();
 
     public bool IsRunning { get; private set; }
@@ -694,7 +735,8 @@ sealed class LocalSpeedReceiver : IDisposable
         lock(gate)
         {
             listener=new TcpListener(bindIp,port);
-            listener.Start(8);
+            try{listener.Start(2);}
+            catch{listener.Dispose();listener=null;throw;}
             int actualPort=((IPEndPoint)listener.LocalEndpoint).Port;
             cts=new CancellationTokenSource();
             IsRunning=true;
@@ -707,9 +749,9 @@ sealed class LocalSpeedReceiver : IDisposable
             var activeListener=listener;
             expiryTimer=new Timer(_=>
             {
-                Stop("Receiver auto-stopped after timeout.");
+                Stop("Receiver auto-stopped after timeout.",activeListener);
             },null,clampedTimeout,Timeout.InfiniteTimeSpan);
-            acceptLoop=Task.Run(()=>AcceptLoopAsync(activeListener,allowedPeerIp,stopAfterTest,token),token);
+            _=Task.Run(()=>AcceptLoopAsync(activeListener,allowedPeerIp,stopAfterTest,token),token);
         }
         StatusChanged?.Invoke($"Receiver listening on {BoundEndpoint} (restricted to peer {AllowedPeerIp}; auto-stops at {ExpiresAt:HH:mm:ss}).");
     }
@@ -723,44 +765,43 @@ sealed class LocalSpeedReceiver : IDisposable
             try
             {
                 client=await tcp.AcceptTcpClientAsync(token).ConfigureAwait(false);
+                lock(gate)
+                {
+                    if(listener!=tcp) return;
+                    activeClient=client;
+                }
                 var remoteIp=(client.Client.RemoteEndPoint as IPEndPoint)?.Address;
-                if(remoteIp==null || !remoteIp.Equals(allowedPeer))
+                using var limit=CancellationTokenSource.CreateLinkedTokenSource(token);
+                if(!allowedPeer.Equals(remoteIp))
                 {
                     RejectedPeers++;
-                    var rejected=client;
-                    client=null;
-                    _ = Task.Run(async ()=>
+                    limit.CancelAfter(500);
+                    try
                     {
-                        using(rejected)
-                        {
-                            try
-                            {
-                                await using var ns=rejected.GetStream();
-                                await ns.WriteAsync("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray(),CancellationToken.None).ConfigureAwait(false);
-                                await GracefulCloseAsync(rejected,ns).ConfigureAwait(false);
-                            }
-                            catch{}
-                        }
-                    });
+                        var ns=client.GetStream();
+                        await ns.WriteAsync("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray(),limit.Token).ConfigureAwait(false);
+                        await GracefulCloseAsync(client,ns).ConfigureAwait(false);
+                    }
+                    catch(IOException){}
+                    catch(OperationCanceledException){}
                     continue;
                 }
                 AcceptedRequests++;
-                var accepted=client;
-                client=null;
-                _ = Task.Run(async ()=>
-                {
-                    bool dataLeg=await HandleClientAsync(accepted,token).ConfigureAwait(false);
-                    if(dataLeg && stopAfterTest && Interlocked.Increment(ref completedDataLegs)>=2)
-                    {
-                        await Task.Delay(350,CancellationToken.None).ConfigureAwait(false);
-                        Stop("Receiver automatically shut down after test completed.");
-                    }
-                },token);
+                limit.CancelAfter(TimeSpan.FromSeconds(35));
+                bool dataLeg=await HandleClientAsync(client,limit.Token).ConfigureAwait(false);
+                if(dataLeg && stopAfterTest && ++completedDataLegs>=2)
+                    Stop("Receiver automatically shut down after test completed.",tcp);
             }
-            catch(OperationCanceledException){break;}
-            catch(ObjectDisposedException){break;}
-            catch(SocketException){if(token.IsCancellationRequested) break;}
-            finally{client?.Dispose();}
+            catch(Exception)
+            {
+                Stop("Receiver closed after a connection error or timeout.",tcp);
+                return;
+            }
+            finally
+            {
+                lock(gate) if(activeClient==client) activeClient=null;
+                client?.Dispose();
+            }
         }
     }
 
@@ -848,6 +889,8 @@ sealed class LocalSpeedReceiver : IDisposable
                 var sw=Stopwatch.StartNew();
                 long received=0;
                 byte[] sink=new byte[65536];
+                if(contentLength is <0 or >2_000_000_000 || (contentLength.HasValue==isChunked))
+                    throw new InvalidDataException("Invalid upload length.");
                 if(contentLength is { } cl)
                 {
                     received=Math.Min(cl,buffered);
@@ -862,16 +905,6 @@ sealed class LocalSpeedReceiver : IDisposable
                 {
                     using var readerStream=new PrefixedStream(headerBuf.AsMemory(bodyStart,buffered),stream);
                     received=await DrainChunkedAsync(readerStream,token).ConfigureAwait(false);
-                }
-                else
-                {
-                    received=buffered;
-                    while(!token.IsCancellationRequested)
-                    {
-                        int n=await stream.ReadAsync(sink,token).ConfigureAwait(false);
-                        if(n<=0) break;
-                        received+=n;
-                    }
                 }
                 sw.Stop();
                 byte[] json=Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new{receivedBytes=received,elapsedMs=Math.Round(sw.Elapsed.TotalMilliseconds,1)}));
@@ -960,6 +993,7 @@ sealed class LocalSpeedReceiver : IDisposable
                 while(await ReadLineAsync().ConfigureAwait(false) && line.Count>0){}
                 return total;
             }
+            if(chunkSize>2_000_000_000-total) throw new InvalidDataException("Upload limit exceeded.");
             int rem=chunkSize;
             while(rem>0)
             {
@@ -1006,12 +1040,17 @@ sealed class LocalSpeedReceiver : IDisposable
         public override void Write(byte[] buffer,int offset,int count)=>throw new NotSupportedException();
     }
 
-    public void Stop(string? reason=null)
+    public void Stop(string? reason=null)=>Stop(reason,null);
+
+    void Stop(string? reason,TcpListener? expected)
     {
         bool wasRunning;
         lock(gate)
         {
+            if(expected!=null && listener!=expected) return;
             wasRunning=IsRunning;
+            activeClient?.Dispose();
+            activeClient=null;
             IsRunning=false;
             expiryTimer?.Dispose();
             expiryTimer=null;
@@ -1037,6 +1076,8 @@ static class LocalSpeedClient
         var handler=new SocketsHttpHandler
         {
             AllowAutoRedirect=false,
+            UseProxy=false,
+            MaxResponseHeadersLength=16,
             UseCookies=false,
             ConnectTimeout=TimeSpan.FromSeconds(4),
             ConnectCallback=async (ctx,ct)=>
@@ -1055,7 +1096,7 @@ static class LocalSpeedClient
                 }
             }
         };
-        return new HttpClient(handler){Timeout=TimeSpan.FromSeconds(45)};
+        return new HttpClient(handler){Timeout=TimeSpan.FromSeconds(45),MaxResponseContentBufferSize=4096};
     }
 
     sealed class TimedGeneratedContent(TimeSpan duration,long maxBytes,CancellationToken cancel,Action<long> onSent) : HttpContent
@@ -1090,14 +1131,18 @@ static class LocalSpeedClient
         long maxBytesPerLeg=500_000_000)
     {
         string cleanHost=peerHost.Trim();
-        if(!NetworkTools.ValidHostOrIp(cleanHost))
-            throw new ArgumentException("Enter a valid local peer IP address or hostname.");
+        if(!NearbyDiagnostics.IsPrivateOrLocalIpv4(cleanHost,allowLoopback:true))
+            throw new ArgumentException("Enter a private IPv4 peer address.");
         if(port is <1 or >65535)
             throw new ArgumentException("Enter a valid peer port (1–65535).");
         var dur=TimeSpan.FromMilliseconds(Math.Clamp(perDirectionDuration.TotalMilliseconds,500,30_000));
         string baseUrl=$"http://{cleanHost}:{port}";
         string iface=string.IsNullOrWhiteSpace(interfaceLabel)?(bindLocalIp?.ToString()??"Default route"):interfaceLabel;
 
+        maxBytesPerLeg=Math.Clamp(maxBytesPerLeg,65536,2_000_000_000);
+        using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(dur*(direction==LocalSpeedDirection.Both?2:1)+TimeSpan.FromSeconds(10));
+        ct=deadline.Token;
         using var http=CreateBoundHttpClient(bindLocalIp);
 
         // Quick peer readiness check
@@ -1111,6 +1156,8 @@ static class LocalSpeedClient
                 throw new InvalidOperationException($"Peer at {baseUrl} rejected this PC's IP (HTTP 403). Verify the allowed peer IP on the receiver.");
             if(!hResp.IsSuccessStatusCode)
                 throw new InvalidOperationException($"Peer at {baseUrl} returned HTTP {(int)hResp.StatusCode}.");
+            if(await hResp.Content.ReadAsStringAsync(hCts.Token).ConfigureAwait(false)!="network-ledger-lan-speed/1")
+                throw new InvalidOperationException("The selected service is not a Network Ledger speed peer.");
         }
         catch(OperationCanceledException) when(ct.IsCancellationRequested){throw;}
         catch(InvalidOperationException){throw;}
@@ -1135,7 +1182,10 @@ static class LocalSpeedClient
             sw.Stop();
             if(!resp.IsSuccessStatusCode)
                 throw new IOException($"Upload leg failed with HTTP {(int)resp.StatusCode}.");
-            double secs=Math.Max(0.05,sw.Elapsed.TotalSeconds);
+            using var ack=JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+            if(sent==0 || ack.RootElement.GetProperty("receivedBytes").GetInt64()!=sent)
+                throw new IOException("Peer did not confirm the uploaded byte count.");
+            double secs=Math.Max(0.000001,sw.Elapsed.TotalSeconds);
             double mbps=sent*8d/secs/1_000_000d;
             uploadLeg=new("This PC → Peer",true,Math.Round(mbps,2),Math.Round(secs,2),sent,iface,"Completed");
         }
@@ -1152,16 +1202,17 @@ static class LocalSpeedClient
                 throw new IOException($"Download leg failed with HTTP {(int)resp.StatusCode}.");
             await using var stream=await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             byte[] buf=new byte[65536];
-            while(!ct.IsCancellationRequested)
+            while(!ct.IsCancellationRequested && sw.Elapsed<dur && received<maxBytesPerLeg)
             {
-                int n=await stream.ReadAsync(buf,ct).ConfigureAwait(false);
+                int n=await stream.ReadAsync(buf.AsMemory(0,(int)Math.Min(buf.Length,maxBytesPerLeg-received)),ct).ConfigureAwait(false);
                 if(n<=0) break;
                 received+=n;
                 if(received>=maxBytesPerLeg) break;
             }
             ct.ThrowIfCancellationRequested();
             sw.Stop();
-            double secs=Math.Max(0.05,sw.Elapsed.TotalSeconds);
+            if(received==0) throw new IOException("No download payload received.");
+            double secs=Math.Max(0.000001,sw.Elapsed.TotalSeconds);
             double mbps=received*8d/secs/1_000_000d;
             downloadLeg=new("Peer → This PC",true,Math.Round(mbps,2),Math.Round(secs,2),received,iface,"Completed");
         }
@@ -1289,6 +1340,7 @@ static class LatencyUnderLoadEngine
         TimeSpan? probeInterval=null,
         bool isSimulated=false)
     {
+        if(plan.IsMetered) throw new InvalidOperationException("An unmetered connection is required.");
         var interval=probeInterval??TimeSpan.FromMilliseconds(220);
 
         // Phase 1: Idle latency
@@ -1302,17 +1354,23 @@ static class LatencyUnderLoadEngine
         // Phase 2: Latency during Download
         progress?.Report($"Phase 2/3 · Measuring latency to {plan.LatencyTarget} during download ({plan.DownloadSeconds} s)…");
         using var dlCts=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        dlCts.CancelAfter(TimeSpan.FromSeconds(plan.DownloadSeconds));
+        dlCts.CancelAfter(TimeSpan.FromSeconds(plan.DownloadSeconds+2));
         var dlProbeTask=ProbeWindowAsync(plan.LatencyTarget,interval,probeLatencyMs,dlCts.Token);
+        List<double> dlSamples;
+        int dlFails;
         (long Bytes,double Seconds) dlTransfer=(0,0);
         try
         {
             dlTransfer=await runDownloadLoad(TimeSpan.FromSeconds(plan.DownloadSeconds),plan.DownloadCapBytes,dlCts.Token).ConfigureAwait(false);
         }
         catch(OperationCanceledException) when(!ct.IsCancellationRequested){}
-        dlCts.Cancel();
-        var (dlSamples,dlFails)=await dlProbeTask.ConfigureAwait(false);
+        finally
+        {
+            dlCts.Cancel();
+            (dlSamples,dlFails)=await dlProbeTask.ConfigureAwait(false);
+        }
         ct.ThrowIfCancellationRequested();
+        if(dlTransfer.Bytes<=0) dlSamples.Clear();
         var dlStats=SummarizePhase("Download",dlSamples,dlFails,dlTransfer.Bytes,dlTransfer.Seconds);
 
         // Brief settle before Upload phase
@@ -1321,17 +1379,23 @@ static class LatencyUnderLoadEngine
         // Phase 3: Latency during Upload
         progress?.Report($"Phase 3/3 · Measuring latency to {plan.LatencyTarget} during upload ({plan.UploadSeconds} s)…");
         using var ulCts=CancellationTokenSource.CreateLinkedTokenSource(ct);
-        ulCts.CancelAfter(TimeSpan.FromSeconds(plan.UploadSeconds));
+        ulCts.CancelAfter(TimeSpan.FromSeconds(plan.UploadSeconds+2));
         var ulProbeTask=ProbeWindowAsync(plan.LatencyTarget,interval,probeLatencyMs,ulCts.Token);
+        List<double> ulSamples;
+        int ulFails;
         (long Bytes,double Seconds) ulTransfer=(0,0);
         try
         {
             ulTransfer=await runUploadLoad(TimeSpan.FromSeconds(plan.UploadSeconds),plan.UploadCapBytes,ulCts.Token).ConfigureAwait(false);
         }
         catch(OperationCanceledException) when(!ct.IsCancellationRequested){}
-        ulCts.Cancel();
-        var (ulSamples,ulFails)=await ulProbeTask.ConfigureAwait(false);
+        finally
+        {
+            ulCts.Cancel();
+            (ulSamples,ulFails)=await ulProbeTask.ConfigureAwait(false);
+        }
         ct.ThrowIfCancellationRequested();
+        if(ulTransfer.Bytes<=0) ulSamples.Clear();
         var ulStats=SummarizePhase("Upload",ulSamples,ulFails,ulTransfer.Bytes,ulTransfer.Seconds);
 
         double? dlInc=(idleStats.MedianMs is { } i1 && dlStats.MedianMs is { } d1)?Math.Round(d1-i1,1):null;
@@ -1342,6 +1406,7 @@ static class LatencyUnderLoadEngine
         double worstInc=Math.Max(dlInc??0,ulInc??0);
         string grade=idleStats.MedianMs==null
             ?"Could not establish idle latency to the target."
+            :dlInc==null || ulInc==null?"Insufficient loaded samples for a comparison."
             :worstInc>=50?"Noticeable latency increase under load (+50 ms or more)."
             :worstInc>=15?"Moderate latency increase under load (+15 to +50 ms)."
             :"Minimal latency increase under load (< +15 ms).";

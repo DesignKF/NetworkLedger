@@ -99,6 +99,7 @@ partial class Dashboard : Window
         };
         ToolsPaneView.KnownDevices=()=>Devices.KnownClientsSnapshot();
         ToolsPaneView.CheckLedgerRules=DescribeLedgerRulesForPeer;
+        profiles.NetworkChanged+=()=>Dispatcher.BeginInvoke(()=>ToolsPaneView.StopTransfers());
         ready=true;
         HomeNav.IsChecked=true;
     }
@@ -106,15 +107,16 @@ partial class Dashboard : Window
     IReadOnlyList<string> DescribeLedgerRulesForPeer(string ip,int port)
     {
         var hits=new List<string>();
+        static bool Matches(string? values,string value)=>string.IsNullOrWhiteSpace(values) ||
+            values=="*" || values.Split(',',StringSplitOptions.TrimEntries).Contains(value);
         try
         {
             var eps=firewall!=null?firewall.ReadEndpointRules():endpointRules;
             string portText=port.ToString(System.Globalization.CultureInfo.InvariantCulture);
             foreach(var ep in eps)
             {
-                bool ipMatch=!string.IsNullOrWhiteSpace(ep.RemoteAddress) && ep.RemoteAddress.Contains(ip,StringComparison.OrdinalIgnoreCase);
-                bool portMatch=!string.IsNullOrWhiteSpace(ep.RemotePort) && ep.RemotePort.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).Contains(portText);
-                if(ipMatch || portMatch) hits.Add($"Endpoint block: {ep.TargetSummary}");
+                if(Matches(ep.RemoteAddress,ip) && Matches(ep.RemotePort,portText) &&
+                   (string.IsNullOrWhiteSpace(ep.RemotePort) || port>0 && ep.Protocol!="UDP")) hits.Add($"Endpoint block: {ep.TargetSummary}");
             }
         }
         catch{}
@@ -126,9 +128,7 @@ partial class Dashboard : Window
         foreach(var cap in bandwidth.Limits)
         {
             if(!cap.Enabled) continue;
-            bool ipMatch=!string.IsNullOrWhiteSpace(cap.Address) && cap.Address.Contains(ip,StringComparison.OrdinalIgnoreCase);
-            bool portMatch=cap.RemotePort==port;
-            if(ipMatch || portMatch) hits.Add($"Traffic rule on {cap.Name}: Down {cap.Describe(false)}, Up {cap.Describe(true)}");
+            if(Matches(cap.Address,ip) && (cap.RemotePort==0 || cap.RemotePort==port)) hits.Add($"Traffic rule on {cap.Name}: Down {cap.Describe(false)}, Up {cap.Describe(true)}");
         }
         return hits.Distinct().Take(8).ToList();
     }
@@ -176,6 +176,7 @@ partial class Dashboard : Window
         AlertPage.Visibility=ShowIf(AlertNav.IsChecked==true);
         FlowPage.Visibility=ShowIf(FlowNav.IsChecked==true);
         ActivityPaneView.Visibility=ShowIf(ActivityNav.IsChecked==true);
+        if(!toolsOpen && ToolsPaneView.Visibility==Visibility.Visible) ToolsPaneView.StopTransfers();
         ToolsPaneView.Visibility=ShowIf(toolsOpen);
         if(AlertNav.IsChecked==true) ShowNoticeOptions(false);
         FreezeButton.Visibility=ShowIf(Home);

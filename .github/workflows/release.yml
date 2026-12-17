@@ -187,6 +187,16 @@ jobs:
             Assert-InstalledApp $installDir $v
             Invoke-Msi @('/x', $msiPath) "msi-test/uninstall-after-b.log"
 
+            # Exercise the previous stable installers on this disposable runner only.
+            gh release download v3.8.7 -p "*win-x64.msi" -p "*Setup-win-x64.exe" -D msi-test
+            if ($LASTEXITCODE) { throw "Failed to download v3.8.7 installers" }
+            $previous = (Resolve-Path "msi-test/NetworkLedger-3.8.7-win-x64.msi").Path
+            Invoke-Msi @('/i', $previous) "msi-test/install-387.log"
+            Assert-InstalledApp $installDir "3.8.7"
+            Invoke-Msi @('/i', $msiPath) "msi-test/upgrade-387.log"
+            Assert-InstalledApp $installDir $v
+            Invoke-Msi @('/x', $msiPath) "msi-test/uninstall-387-upgrade.log"
+
             Write-Host "=== Test C: Setup EXE custom dir Install -> Repair -> Uninstall ==="
             $customDir = Join-Path ($env:SystemDrive + '\') 'NetworkLedger-SetupTest'
             $procC = Start-Process -FilePath $setupPath -ArgumentList @('--silent','--install','--dir',$customDir,'--no-launch','--no-service') -Wait -PassThru
@@ -196,6 +206,14 @@ jobs:
             if ($regLoc -ne $customDir) { throw "Unexpected InstallLocation registry value: $regLoc" }
             $arp = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\DesignKF.NetworkLedger'
             if (!$arp.ModifyPath -or !$arp.UninstallString) { throw "Missing ModifyPath or UninstallString in ARP" }
+            $procRemove = Start-Process -WindowStyle Hidden -FilePath $setupPath -ArgumentList @('--silent','--uninstall','--dir',$customDir) -Wait -PassThru
+            if ($procRemove.ExitCode) { throw "Setup clean uninstall failed" }
+            $previousSetup = (Resolve-Path "msi-test/NetworkLedger-3.8.7-Setup-win-x64.exe").Path
+            foreach ($installer in @($previousSetup, $setupPath)) {
+              $procUpgrade = Start-Process -WindowStyle Hidden -FilePath $installer -ArgumentList @('--silent','--install','--dir',$customDir,'--no-launch','--no-service') -Wait -PassThru
+              if ($procUpgrade.ExitCode) { throw "Setup installation or upgrade failed for $installer" }
+              Assert-InstalledApp $customDir $(if ($installer -eq $previousSetup) { '3.8.7' } else { $v })
+            }
             $procR = Start-Process -FilePath $setupPath -ArgumentList @('--silent','--repair','--dir',$customDir,'--no-launch','--no-service') -Wait -PassThru
             if ($procR.ExitCode -ne 0) { throw "Setup EXE silent repair failed with $($procR.ExitCode)" }
             Assert-InstalledApp $customDir $v

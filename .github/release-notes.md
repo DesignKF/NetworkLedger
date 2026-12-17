@@ -1,14 +1,12 @@
-## Network Ledger 3.8.7
+## Network Ledger 3.8.8
 
-### Activity View Dark & Light Theme Fix
-- **Fixed Activity table white row background in Dark mode**: Replaced the window-scoped `StaticResource` row inheritance inside `ActivityPane` with an explicit themed `DataGridRow` template bound via `DynamicResource` (`PanelFill`, `Ink`, `HoverFill`, `RowSelected`, `Accent`), eliminating the white row background and ensuring readable contrast in both Dark and Light themes. Also widened `Download` / `Upload` columns and enabled clean ellipsis trimming on `Host` and `Country`.
+### Network Tools fixes for Windows
 
-### Four New Windows Network Tools Workflows
-- **Connection Drop Recorder**: User-started, time-limited recording session with a **Stop** button that logs timestamped adapter and Wi-Fi transitions, gateway reachability, internet endpoint reachability, and DNS lookups side by side on a timeline. Summarizes failures in plain language (e.g., *"Gateway responded; internet check failed"*), marks PC sleep and missing-sample gaps explicitly, avoids treating a single missed ping as proof of a disconnect or assuming ISP fault, and supports local `.txt` export with optional redaction of network names, adapter names, and IP addresses. No packet contents, uploads, or automatic repairs.
-- **Nearby Device Diagnostics**: Select a known device (or jump directly via **Diagnose** in Device Details) or enter a local IPv4 address. Reports the active adapter, IPv4 subnet match, ICMP ping and user-selected single TCP service reachability, and read-only Windows Firewall / Network Ledger rule checks. Explains when a direct service works despite discovery issues, avoids declaring an unconfirmed peer offline, and includes a Quick Share checklist that explicitly labels Bluetooth and receiver visibility as manual checks unless directly verified. No broad scanning, firewall edits, or automatic fixes.
-- **Local Network Speed Test**: Measures local throughput between this PC and a second device without internet speed-test servers, using a documented interoperable HTTP/1.1 protocol (`/health`, `/download`, `/upload`) with copyable zero-dependency Python 3 peer instructions. Supports both directions (**This PC → Peer** and **Peer → This PC**), reports Mbps, duration, and interface used, uses generated in-memory data only, supports cancellation, and includes an opt-in **Receiver Mode** (off by default, restricted to the selected private IPv4 interface and intended peer IP, with automatic shutdown on completion or expiry).
-- **Latency Under Load**: Strictly opt-in test (never run automatically or silently on metered links, with a metered warning and pre-start duration and estimated data usage). Measures idle latency, download-loaded latency, and upload-loaded latency separately using the exact same latency target throughout, reporting loaded figures and increase over idle in milliseconds with clear caveats.
+- Connection Drop Recorder now resets failure counts when the network changes and keeps private targets and raw errors out of redacted reports. Running totals reduce work during long recordings.
+- Nearby Device Diagnostics defaults to ping only. Choose a TCP service to test it. The tool checks one local IPv4 address and distinguishes direct replies from discovery and sharing settings.
+- LAN Speed checks the peer before sending data and verifies the uploaded byte count. Receiver Mode requires a Windows Private network, limits concurrent work and closes active connections on Stop. Leaving the transfer tab stops transfers.
+- Latency Under Load blocks metered or unknown-cost connections, uses one resolved target throughout and stops probes when a transfer fails. Empty phases no longer produce a latency grade.
 
 ### Windows x64
-Use Settings → Updates to check for the new version. The Setup EXE, MSI and portable ZIP are unsigned. The attached checksum file lists the SHA-256 hashes.
 
+Use Settings → Updates to check for this release. The Setup EXE, MSI and portable ZIP are unsigned. The attached checksum file lists their SHA-256 hashes.

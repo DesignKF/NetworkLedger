@@ -372,7 +372,7 @@ static class NetworkToolsRunner
         finally{CloseServiceHandle(scm);}
     }
 
-    public static async Task<(List<SharingCheckItem> Checks,List<ShareEntry> Shares)> DiagnoseFileSharingAsync(CancellationToken ct)
+    public static async Task<(List<SharingCheckItem> Checks,List<ShareEntry> Shares)> DiagnoseFileSharingAsync(CancellationToken ct,bool profileAndFirewallOnly=false)
     {
         var checks=new List<SharingCheckItem>();
         try
@@ -411,6 +411,7 @@ static class NetworkToolsRunner
                 bool hasDiscovery=false,enabledDiscovery=false,hasFileSharing=false,enabledFileSharing=false;
                 foreach(dynamic rule in policy.Rules)
                 {
+                    ct.ThrowIfCancellationRequested();
                     string grp=(string?)rule.Grouping ?? "";
                     string name=(string?)rule.Name ?? "";
                     bool enabled=(bool)rule.Enabled;
@@ -442,6 +443,7 @@ static class NetworkToolsRunner
             {
                 checks.Add(new("fw_error","Windows Firewall & Network Profile",ShareHealthSeverity.Warning,ex.Message,false));
             }
+            if(profileAndFirewallOnly) return;
             foreach(var (svc,title,desc) in SharingServices)
             {
                 var (exists,running)=QueryService(svc);
@@ -466,6 +468,7 @@ static class NetworkToolsRunner
             }
         },ct).ConfigureAwait(false);
 
+        if(profileAndFirewallOnly) return (checks,[]);
         List<ShareEntry> shares=[];
         try
         {
@@ -913,7 +916,8 @@ static class NetworkToolsRunner
 
     public static async Task<DropProbeInput> CaptureDropProbeAsync(string internetTarget,string dnsDomain,CancellationToken ct)
     {
-        var adapter=GetAdapters().FirstOrDefault(a=>a.Status=="Up" && a.Gateways!="—")??GetAdapters().FirstOrDefault(a=>a.Status=="Up");
+        var available=GetAdapters();
+        var adapter=available.FirstOrDefault(a=>a.Status=="Up" && a.Gateways!="—")??available.FirstOrDefault(a=>a.Status=="Up");
         string localIp=adapter?.Ipv4Addresses.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).FirstOrDefault(v=>NetworkTools.ValidIPv4(v))??"";
         string gwIp=adapter?.Gateways.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).FirstOrDefault(v=>NetworkTools.ValidIPv4(v))??ActiveGatewayIpv4()??"";
         WifiStatus wifi=NetworkTools.ParseNetshWlan("");
@@ -951,6 +955,16 @@ static class NetworkToolsRunner
             DnsStatus:dns.Status);
     }
 
+    public static bool IsPrivateProfile(string id)
+    {
+        try
+        {
+            return Guid.TryParse(id,out var guid) && NetworkProfiles.ReadDetailed(perAdapter:true)
+                .Any(p=>p.Adapter==guid && p.Category==1);
+        }
+        catch{return false;}
+    }
+
     public static bool IsActiveConnectionMetered()
     {
         if(!OperatingSystem.IsWindows()) return false;
@@ -958,12 +972,10 @@ static class NetworkToolsRunner
         {
             var profile=Windows.Networking.Connectivity.NetworkInformation.GetInternetConnectionProfile();
             var cost=profile?.GetConnectionCost();
-            if(cost==null) return false;
-            return cost.NetworkCostType is Windows.Networking.Connectivity.NetworkCostType.Fixed
-                or Windows.Networking.Connectivity.NetworkCostType.Variable
+            return cost==null || cost.NetworkCostType!=Windows.Networking.Connectivity.NetworkCostType.Unrestricted
                 || cost.OverDataLimit || cost.ApproachingDataLimit || cost.Roaming;
         }
-        catch{return false;}
+        catch{return true;}
     }
 
     public static async Task<double?> ProbeLatencyMsAsync(string target,CancellationToken ct)
@@ -982,7 +994,8 @@ static class NetworkToolsRunner
         reqCts.CancelAfter(duration);
         try
         {
-            using var resp=await Http.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,reqCts.Token).ConfigureAwait(false);
+            using var client=CreateHttp();
+            using var resp=await client.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,reqCts.Token).ConfigureAwait(false);
             resp.EnsureSuccessStatusCode();
             await using var stream=await resp.Content.ReadAsStreamAsync(reqCts.Token).ConfigureAwait(false);
             byte[] buf=new byte[65536];
@@ -1002,21 +1015,25 @@ static class NetworkToolsRunner
     {
         long bytes=0;
         var sw=Stopwatch.StartNew();
-        byte[] chunk=Enumerable.Repeat((byte)0x4E,256*1024).ToArray();
+        using var client=CreateHttp();
+        client.MaxResponseContentBufferSize=16384;
+        byte[] chunk=System.Buffers.ArrayPool<byte>.Shared.Rent(256*1024);
+        Array.Fill(chunk,(byte)0x4E);
         using var reqCts=CancellationTokenSource.CreateLinkedTokenSource(ct);
         reqCts.CancelAfter(duration);
         try
         {
             while(!reqCts.IsCancellationRequested && bytes<capBytes)
             {
-                int size=(int)Math.Min(chunk.Length,capBytes-bytes);
+                int size=(int)Math.Min(256*1024,capBytes-bytes);
                 using var content=new ByteArrayContent(chunk,0,size);
-                using var resp=await Http.PostAsync("https://speed.cloudflare.com/__up",content,reqCts.Token).ConfigureAwait(false);
+                using var resp=await client.PostAsync("https://speed.cloudflare.com/__up",content,reqCts.Token).ConfigureAwait(false);
                 if(!resp.IsSuccessStatusCode) break;
                 bytes+=size;
             }
         }
         catch(OperationCanceledException) when(!ct.IsCancellationRequested){}
+        finally{System.Buffers.ArrayPool<byte>.Shared.Return(chunk);}
         sw.Stop();
         return (bytes,Math.Max(0.1,sw.Elapsed.TotalSeconds));
     }
