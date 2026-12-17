@@ -101,6 +101,14 @@ static class DeviceWorkflow
                 b.Update(view,view.Neighbors,DateTimeOffset.Now.AddDays(-2));
                 b.Save(Path.Combine(folder,view.Key+".json"));
             }
+            // Seed a pre-3.8.6 view.json with obsolete GridClients column order & unrelated preferences to test upgrade migration
+            string viewFile=Path.Combine(temp.FullName,"view.json");
+            File.WriteAllText(viewFile,"""
+                {"Scope":1,"Widths":[1,1,1,1,1,1],"Heights":[1,2.4,3.2],"Searches":[],
+                 "Accent":"#1A66E5","Tint":0,"CheckDays":7,"Units":0,"ThreatUpdateDays":7,"CountryUpdateDays":30,"HistoryRetentionDays":0,
+                 "ColumnOrder":{"GridClients":[0,1,2,3,4,5,6,7,8],"Programs":[1,0]},
+                 "VisibleColumns":{"Programs":[0,1,2]}}
+                """);
             string cache=Path.Combine(temp.FullName,"dbip-country.csv.gz");
             foreach(var mode in new[]{"missing","valid","malformed"})
             {
@@ -117,7 +125,11 @@ static class DeviceWorkflow
                 var active=home;
                 d.Networks=()=>[active];
                 d.VerifyNeighbors=(_,_,_)=>Task.FromResult(new List<Observation>());
-                d.DiscoverLan=(_,_,_)=>Task.FromResult(new Dictionary<string,LanHint>());
+                d.DiscoverLan=async (_,_,_)=>
+                {
+                    await Task.Delay(40);
+                    return new Dictionary<string,LanHint>(StringComparer.Ordinal);
+                };
                 d.ReadHints=()=>new(){{"192.168.1.48",new("Office-laptop.local","Windows DNS cache")}};
                 d.ResolveName=_=>Task.FromResult("Office-printer.local");
                 using var signal=new EventWaitHandle(false,EventResetMode.AutoReset);
@@ -132,13 +144,36 @@ static class DeviceWorkflow
                     w.DevicesNav.IsChecked=true;
                     Pump(()=>d.ReloadButton.IsEnabled);
                     var grid=d.GridClients;
+                    var orderedHeaders=grid.Columns.OrderBy(c=>c.DisplayIndex).Select(c=>c.Header?.ToString()??"").ToArray();
+                    string[] expectedHeaders=["Device Name","Type","Model","Status","IP Address","Last Seen","MAC Address","Last Seen Network","Trust"];
+                    Check(orderedHeaders.SequenceEqual(expectedHeaders) && !orderedHeaders.Contains("Device / Model"),
+                        "migrated layout removes Device / Model and uses exact default column order");
+                    Check(w.ScopeBox.SelectedIndex==1,"layout migration preserves unrelated preferences");
                     Check(grid.Items.Count==4 && !d.Alerts.IsChecked!.Value,"two networks with overlapping IP and MAC, alerts off");
                     if(mode=="valid")
                     {
                         Check(grid.Items.Cast<Client>().Single(c=>c.Label=="Desk").Owner.Key==home.Key,"rename survives restart and is network scoped");
+                        var unlabelledReload=grid.Items.Cast<Client>().Single(c=>c.Mac.EndsWith("52"));
+                        Check(unlabelledReload.CustomType=="Camera" && unlabelledReload.CustomModel=="Sony Alpha A7 IV" &&
+                            unlabelledReload.TypeLabel=="Camera" && unlabelledReload.ModelDisplay=="Sony Alpha A7 IV",
+                            "independent Type and Model overrides survive restart");
+                        int histBeforeReset=unlabelledReload.Events.Count;
+                        grid.SelectedItem=unlabelledReload;
+                        Pump(()=>d.DetailCard.IsVisible);
+                        Check(d.IdTypeSource.Text==Client.SourceUser && d.IdModelSource.Text==Client.SourceUser &&
+                            d.ResetTypeButton.Visibility==Visibility.Visible && d.ResetModelButton.Visibility==Visibility.Visible,
+                            "Identification section displays Set by you and independent reset buttons after restart");
+                        Click(d.ResetTypeButton);
+                        Check(unlabelledReload.CustomType=="" && unlabelledReload.TypeLabel=="Unknown" && d.ResetTypeButton.Visibility==Visibility.Collapsed &&
+                            unlabelledReload.CustomModel=="Sony Alpha A7 IV" && unlabelledReload.ModelDisplay=="Sony Alpha A7 IV" && d.ResetModelButton.Visibility==Visibility.Visible &&
+                            unlabelledReload.Label=="" && !unlabelledReload.Trusted && unlabelledReload.Events.Count==histBeforeReset,
+                            "resetting Type leaves Model override, name, trust, and history intact");
+                        Click(d.ResetModelButton);
+                        Check(unlabelledReload.CustomModel=="" && unlabelledReload.ModelDisplay=="Unknown" && d.ResetModelButton.Visibility==Visibility.Collapsed &&
+                            unlabelledReload.Events.Count==histBeforeReset,
+                            "resetting Model returns to Unknown without changing history");
                         grid.SelectedItem=grid.Items.Cast<Client>().Single(c=>c.Label=="Desk");
                         Check(d.Timeline.Items.Cast<Activity>().Any(e=>e.Text.Contains("App closed")),"recording gap after restart");
-                        Check(grid.Items.Cast<Client>().Single(c=>c.Mac.EndsWith("52")).CustomType=="Camera","custom type survives restart");
                         Click(d.ResetButton);
                         Check(DeviceBook.Load(file).Clients.First().Label=="" && d.Alias.Text==phone.Name,"reset detected name");
                     }
@@ -147,17 +182,31 @@ static class DeviceWorkflow
                     Render(w,"device-list");
                     Check(!HasBottomBar(grid),"default list fits without a bottom scrollbar");
                     var unlabelled=grid.Items.Cast<Client>().Single(c=>c.Mac.EndsWith("52"));
-                    Check(unlabelled.Display.Contains("304052") && !unlabelled.Display.Contains("Local MAC") && unlabelled.TypeLabel=="Device" && unlabelled.Connection=="Offline",
-                        "anonymous private-MAC device uses friendly label, Device type, and Offline status");
+                    Check(unlabelled.Display=="Unnamed device" && unlabelled.TypeLabel=="Unknown" && unlabelled.ModelDisplay=="Unknown" && unlabelled.Connection=="Offline",
+                        "anonymous private-MAC device uses Unnamed device, Unknown type/model, and Offline status");
                     var confirmedLaptop=grid.Items.Cast<Client>().Single(c=>c.Mac.EndsWith("51"));
                     Check(confirmedLaptop.LastSeenNetwork=="HomeWiFi" && unlabelled.LastSeenNetwork=="",
-                        "Last seen column shows Wi-Fi name for confirmed devices only");
+                        "Last Seen Network shows Wi-Fi name for confirmed devices only");
                     grid.SelectedItem=unlabelled;
                     Pump(()=>d.DetailCard.IsVisible);
+                    Check(d.IdNameValue.Text=="Unnamed device" && d.IdNameSource.Text=="Unknown" &&
+                        d.IdTypeValue.Text=="Unknown" && d.IdTypeSource.Text=="Unknown" && d.ResetTypeButton.Visibility==Visibility.Collapsed &&
+                        d.IdModelValue.Text=="Unknown" && d.IdModelSource.Text=="Unknown" && d.ResetModelButton.Visibility==Visibility.Collapsed,
+                        "Identification section shows Unknown values and hides reset buttons when not overridden");
+                    int unlabelledEvents=unlabelled.Events.Count;
                     d.TypeChoice.SelectedItem="Camera";
-                    Click(d.SaveButton);
-                    Check(DeviceBook.Load(file).Clients.Last() is {CustomType:"Camera",Label:""} && unlabelled.TypeLabel=="Camera" && unlabelled.DeviceType=="Camera (yours)",
-                        "device type override saved without turning generated label into alias");
+                    Click(d.SaveTypeButton);
+                    Check(DeviceBook.Load(file).Clients.Last() is {CustomType:"Camera",CustomModel:"",Label:""} &&
+                        unlabelled.TypeLabel=="Camera" && d.IdTypeSource.Text==Client.SourceUser && d.ResetTypeButton.Visibility==Visibility.Visible &&
+                        unlabelled.ModelDisplay=="Unknown" && d.ResetModelButton.Visibility==Visibility.Collapsed &&
+                        !unlabelled.Trusted && unlabelled.Events.Count==unlabelledEvents,
+                        "independent Type override saved from Unknown without changing model, name, trust, or history");
+                    d.ModelEditor.Text="Sony Alpha A7 IV";
+                    Click(d.SaveModelButton);
+                    Check(DeviceBook.Load(file).Clients.Last() is {CustomType:"Camera",CustomModel:"Sony Alpha A7 IV",Label:""} &&
+                        unlabelled.ModelDisplay=="Sony Alpha A7 IV" && d.IdModelSource.Text==Client.SourceUser && d.ResetModelButton.Visibility==Visibility.Visible &&
+                        unlabelled.TypeLabel=="Camera" && !unlabelled.Trusted && unlabelled.Events.Count==unlabelledEvents,
+                        "independent Model override saved from Unknown without changing type, name, trust, or history");
                     Click(d.CloseButton);
                     w.ThemeChoice.SelectedIndex=0;
                     w.Width=980;
@@ -168,7 +217,8 @@ static class DeviceWorkflow
                     Pump(()=>true);
                     var laptop=grid.Items.Cast<Client>().Single(c=>c.Mac.EndsWith("51"));
                     grid.SelectedItem=laptop;
-                    Check(laptop.NameSource=="Windows DNS cache" && laptop.TypeLabel=="Laptop" && laptop.Connection=="Online","active Windows name hint, Laptop type, and Online status");
+                    Check(laptop.NameSource=="Windows DNS cache" && laptop.NameIdentity.Source==Client.SourceLocalService &&
+                        laptop.TypeLabel=="Laptop" && laptop.Connection=="Online","active Windows name hint, Laptop type, and Online status");
                     Click(d.LookupButton);
                     Pump(()=>d.LookupButton.IsEnabled);
                     Check(laptop.Detected=="Office-printer.local" && laptop.TypeLabel=="Printer","Windows lookup with fresh address confirmation");
@@ -193,7 +243,8 @@ static class DeviceWorkflow
                     Press(grid,Key.F2,Keyboard.PreviewKeyDownEvent);
                     Check(d.QuickEdit.IsVisible,"F2 shows list rename");
                     d.QuickName.Text="Desk";Click(d.QuickSave);
-                    Check(d.Info.Text.Contains(phone.Name) && DeviceBook.Load(file).Clients.First().Label=="Desk","save and separate detected name");
+                    Check(d.IdNameValue.Text=="Desk" && d.IdNameSource.Text==Client.SourceUser && d.IdNameReason.Text.Contains(phone.Name) &&
+                        DeviceBook.Load(file).Clients.First().Label=="Desk","save and separate detected name in Identification section");
                     Click(d.CloseButton);
                     Check(grid.Items.Count==1 && d.Query.Text=="Model Z" && !d.DetailCard.IsVisible,"return keeps filters");
                     Click(d.ClearButton);
@@ -240,6 +291,9 @@ static class DeviceWorkflow
                     Denied(InternetRule.Schedule);
                     Refresh();
                     Check(!d.Manage.IsEnabled && grid.Items.Count==4,"network change disables old control");
+                    // Offline device from home retains its Last Seen Network even when switched to office
+                    var offlineHomeLaptop=grid.Items.Cast<Client>().Single(c=>c.Mac.EndsWith("51"));
+                    Check(!offlineHomeLaptop.Recent && offlineHomeLaptop.LastSeenNetwork=="HomeWiFi","offline device retains Last Seen Network across network switch");
                     Click(d.EventsButton);
                     d.EventKind.SelectedItem="Recording gap";
                     d.Since.SelectedDate=DateTime.Today;

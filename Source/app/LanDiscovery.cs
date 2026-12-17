@@ -4,12 +4,65 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 
 namespace NetworkLedger;
 
-sealed record LanHint(string Ip,string Hostname,string Model="",string DeviceType="",string Source="",string Manufacturer="");
+sealed record LanHint(
+    string Ip,
+    string Hostname="",
+    string Model="",
+    string DeviceType="",
+    string Source="",
+    string Manufacturer="",
+    string FriendlyName="",
+    string FriendlyNameSource="",
+    string FriendlyNameReason="",
+    string HostnameSource="",
+    string HostnameReason="",
+    string ModelSource="",
+    string ModelReason="",
+    string TypeSource="",
+    string TypeReason="");
+
+sealed class LanDiscoveryCache
+{
+    sealed record Entry(LanHint? Hint,DateTimeOffset ExpiresAt);
+    readonly ConcurrentDictionary<string,Entry> items=new(StringComparer.Ordinal);
+    static readonly TimeSpan PositiveTtl=TimeSpan.FromMinutes(5);
+    static readonly TimeSpan NegativeTtl=TimeSpan.FromSeconds(90);
+
+    static string Key(string networkKey,string mac,string ip)=>$"{networkKey}|{mac}|{ip}";
+
+    public bool TryGet(string networkKey,string mac,string ip,DateTimeOffset now,out LanHint? hint)
+    {
+        if(items.TryGetValue(Key(networkKey,mac,ip),out var entry) && entry.ExpiresAt>now)
+        {
+            hint=entry.Hint;
+            return true;
+        }
+        hint=null;
+        return false;
+    }
+
+    public void Set(string networkKey,string mac,string ip,LanHint? hint,DateTimeOffset now)
+    {
+        if(items.Count>=512) items.Clear();
+        items[Key(networkKey,mac,ip)]=new(hint,now+(hint!=null?PositiveTtl:NegativeTtl));
+    }
+
+    public void InvalidateIp(string ip)
+    {
+        if(string.IsNullOrEmpty(ip)) return;
+        string suffix="|"+ip;
+        foreach(var key in items.Keys)
+            if(key.EndsWith(suffix,StringComparison.Ordinal)) items.TryRemove(key,out _);
+    }
+
+    public void Clear()=>items.Clear();
+}
 
 static class LanDiscovery
 {
@@ -31,11 +84,14 @@ static class LanDiscovery
         "_companion-link._tcp.local",
         "_device-info._tcp.local",
         "_ipp._tcp.local",
+        "_ipps._tcp.local",
         "_printer._tcp.local",
         "_googlecast._tcp.local",
         "_workstation._tcp.local",
         "_smb._tcp.local",
+        "_http._tcp.local",
         "_hap._tcp.local",
+        "_matter._tcp.local",
         "_sonos._tcp.local",
         "_spotify-connect._tcp.local"
     ];
@@ -52,6 +108,7 @@ static class LanDiscovery
                 "iphone17,2" => "iPhone 16 Pro Max",
                 "iphone17,3" => "iPhone 16",
                 "iphone17,4" => "iPhone 16 Plus",
+                "iphone17,5" => "iPhone 16e",
                 "iphone16,1" => "iPhone 15 Pro",
                 "iphone16,2" => "iPhone 15 Pro Max",
                 "iphone15,4" => "iPhone 15",
@@ -69,7 +126,26 @@ static class LanDiscovery
                 "iphone13,2" => "iPhone 12",
                 "iphone13,3" => "iPhone 12 Pro",
                 "iphone13,4" => "iPhone 12 Pro Max",
+                "iphone12,1" => "iPhone 11",
+                "iphone12,3" => "iPhone 11 Pro",
+                "iphone12,5" => "iPhone 11 Pro Max",
+                "iphone12,8" => "iPhone SE (2nd gen)",
                 _ => value.Contains(',') ? "iPhone" : value
+            };
+        }
+        if (value.StartsWith("Mac1",StringComparison.OrdinalIgnoreCase) && value.Contains(','))
+        {
+            return value.ToLowerInvariant() switch
+            {
+                "mac14,2" or "mac14,15" or "mac15,12" or "mac15,13" or "mac16,12" or "mac16,13" => "MacBook Air",
+                "mac14,5" or "mac14,6" or "mac14,7" or "mac14,9" or "mac14,10" or
+                "mac15,3" or "mac15,6" or "mac15,7" or "mac15,8" or "mac15,9" or "mac15,10" or "mac15,11" or
+                "mac16,1" or "mac16,5" or "mac16,6" or "mac16,7" or "mac16,8" => "MacBook Pro",
+                "mac14,3" or "mac14,12" or "mac16,10" or "mac16,11" => "Mac mini",
+                "mac14,13" or "mac14,14" => "Mac Studio",
+                "mac14,8" => "Mac Pro",
+                "mac15,4" or "mac15,5" or "mac16,2" or "mac16,3" => "iMac",
+                _ => value
             };
         }
         if (value.StartsWith("iPad",StringComparison.OrdinalIgnoreCase) && value.Contains(',')) return "iPad";
@@ -86,19 +162,31 @@ static class LanDiscovery
         return value;
     }
 
-    static string InferServiceType(string text)
+    static (string Type,string ServiceLabel) InferMdnsServiceType(string text)
     {
-        if (string.IsNullOrEmpty(text)) return "";
+        if (string.IsNullOrEmpty(text)) return ("","");
         var lower = text.ToLowerInvariant();
-        if (lower.Contains("_ipp.") || lower.Contains("_ipps.") || lower.Contains("_printer.") || lower.Contains("_pdl-datastream.")) return "Printer";
-        if (lower.Contains("_googlecast.")) return "TV";
-        if (lower.Contains("_sonos.") || lower.Contains("_spotify-connect.") || lower.Contains("_raop.")) return "Speaker";
-        if (lower.Contains("_airplay.")) return "TV";
-        if (lower.Contains("_hap.") || lower.Contains("_matter.") || lower.Contains("_esphomelib.")) return "Smart Home";
-        if (lower.Contains("_axis-video.") || lower.Contains("_rtsp.")) return "Camera";
-        if (lower.Contains("_companion-link.") || lower.Contains("_apple-mobdev")) return "Mobile";
-        if (lower.Contains("_smb.") || lower.Contains("_workstation.") || lower.Contains("_rfb.")) return "Desktop";
-        return "";
+        if (lower.Contains("_ipp.") || lower.Contains("_ipps.") || lower.Contains("_printer.") || lower.Contains("_pdl-datastream."))
+            return ("Printer","mDNS printer service");
+        if (lower.Contains("_googlecast.")) return ("Streaming","mDNS Google Cast service");
+        if (lower.Contains("_sonos.") || lower.Contains("_spotify-connect.")) return ("Speaker","mDNS audio service");
+        if (lower.Contains("_hap.") || lower.Contains("_matter.") || lower.Contains("_esphomelib.")) return ("Smart Home","mDNS smart home service");
+        if (lower.Contains("_axis-video.") || lower.Contains("_rtsp.")) return ("Camera","mDNS camera service");
+        if (lower.Contains("_companion-link.") || lower.Contains("_apple-mobdev")) return ("Mobile","mDNS companion service");
+        return ("","");
+    }
+
+    static string CleanMdnsInstanceName(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        string value = raw.Trim();
+        // RAOP / AirPlay instances often prefix with 12-hex MAC + '@' (e.g., "AABBCCDDEEFF@Living Room")
+        value = Regex.Replace(value,@"^[0-9A-Fa-f]{12}@","");
+        // Unescape DNS-SD escaped spaces/dots if present
+        value = value.Replace(@"\ "," ").Replace(@"\.",".");
+        // Reject bare UUID/hex-only identifiers
+        if (Regex.IsMatch(value,@"^[0-9A-Fa-f:-]{8,}$")) return "";
+        return Client.CleanName(value);
     }
 
     public static LanHint? ParseMdnsPacket(ReadOnlySpan<byte> packet,IPAddress sourceIp)
@@ -116,7 +204,8 @@ static class LanDiscovery
             if (!SkipName(packet,ref offset) || offset + 4 > packet.Length) return null;
             offset += 4;
         }
-        string host = "", model = "", type = "", manufacturer = "", serviceType = "";
+        string friendly = "", friendlyReason = "", host = "", model = "", manufacturer = "";
+        string serviceType = "", serviceReason = "";
         int totalRr = Math.Min(48,an + ns + ar);
         for (int i=0;i<totalRr && offset<packet.Length;i++)
         {
@@ -130,25 +219,33 @@ static class LanDiscovery
             int rdataStart = offset;
             offset += rdLen;
 
-            if (serviceType == "") serviceType = InferServiceType(rrName);
+            if (serviceType == "")
+            {
+                var inferred = InferMdnsServiceType(rrName);
+                if (inferred.Type != "") (serviceType,serviceReason) = inferred;
+            }
 
             if (rrType is 1 or 28 && rrName.EndsWith(".local",StringComparison.OrdinalIgnoreCase))
             {
                 var clean = Client.CleanName(rrName[..^6]);
-                if (clean != "") host = clean;
+                if (clean != "" && host == "") host = clean;
             }
             else if (rrType == 12) // PTR
             {
                 int ptrPos = rdataStart;
                 string target = ReadName(packet,ref ptrPos);
-                if (serviceType == "") serviceType = InferServiceType(target);
-                if (target.Contains(".local",StringComparison.OrdinalIgnoreCase) && host == "")
+                if (serviceType == "")
+                {
+                    var inferred = InferMdnsServiceType(target);
+                    if (inferred.Type != "") (serviceType,serviceReason) = inferred;
+                }
+                if (target.Contains(".local",StringComparison.OrdinalIgnoreCase) && friendly == "")
                 {
                     int dot = target.IndexOf('.');
                     if (dot > 0 && !target.StartsWith('_'))
                     {
-                        var clean = Client.CleanName(target[..dot]);
-                        if (clean != "") host = clean;
+                        var clean = CleanMdnsInstanceName(target[..dot]);
+                        if (clean != "") { friendly = clean; friendlyReason = "mDNS service name"; }
                     }
                 }
             }
@@ -183,15 +280,19 @@ static class LanDiscovery
                         case "rpmd":
                         case "am":
                         case "product":
-                            if (model == "") model = MapModelName(v.Trim('(',')'));
-                            break;
+                        case "usb_mdl":
+                        case "rmodel":
                         case "ty":
-                            if (model == "") model = MapModelName(v);
-                            if (type == "") type = v;
+                            if (model == "")
+                            {
+                                string mapped = MapModelName(v.Trim('(',')'));
+                                string cleaned = Client.CleanModel(mapped,manufacturer);
+                                if (cleaned != "") model = cleaned;
+                            }
                             break;
                         case "fn":
                             var cleanFn = Client.CleanName(v);
-                            if (cleanFn != "") host = cleanFn;
+                            if (cleanFn != "") { friendly = cleanFn; friendlyReason = "mDNS advertisement"; }
                             break;
                         case "usb_mfg":
                         case "mfg":
@@ -202,10 +303,45 @@ static class LanDiscovery
                 }
             }
         }
-        if (type == "" && model != "") type = Client.InferType(model,"");
-        if (type == "") type = serviceType;
-        if (host == "" && model == "" && type == "" && manufacturer == "") return null;
-        return new(sourceIp.ToString(),host,model,type,"mDNS",manufacturer);
+
+        // Re-validate model against discovered manufacturer (in case model appeared before mfg in TXT)
+        if (model != "") model = Client.CleanModel(model,manufacturer);
+
+        string type = "", typeSource = "", typeReason = "";
+        if (model != "")
+        {
+            string fromModel = Client.InferTypeFromText(model);
+            if (fromModel != "")
+            {
+                type = fromModel;
+                typeSource = Client.SourceDevice;
+                typeReason = "Derived from mDNS model";
+            }
+        }
+        if (type == "" && serviceType != "")
+        {
+            type = serviceType;
+            typeSource = Client.SourceLocalService;
+            typeReason = serviceReason;
+        }
+
+        if (friendly == "" && host == "" && model == "" && type == "" && manufacturer == "") return null;
+        return new(
+            Ip: sourceIp.ToString(),
+            Hostname: host,
+            Model: model,
+            DeviceType: type,
+            Source: "mDNS",
+            Manufacturer: manufacturer,
+            FriendlyName: friendly,
+            FriendlyNameSource: friendly != "" ? Client.SourceDevice : "",
+            FriendlyNameReason: friendly != "" ? friendlyReason : "",
+            HostnameSource: host != "" ? Client.SourceDevice : "",
+            HostnameReason: host != "" ? "mDNS hostname" : "",
+            ModelSource: model != "" ? Client.SourceDevice : "",
+            ModelReason: model != "" ? "mDNS advertisement" : "",
+            TypeSource: typeSource,
+            TypeReason: typeReason);
     }
 
     static bool SkipName(ReadOnlySpan<byte> packet,ref int offset)
@@ -296,24 +432,57 @@ static class LanDiscovery
         if (server == "" && usn == "" && st == "") return null;
         string combined = $"{server} {usn} {st}";
         string type = InferUpnpType(combined);
-        // Only treat SERVER as model if it isn't generic OS/UPnP boilerplate.
-        string model = server.Contains("UPnP/",StringComparison.OrdinalIgnoreCase) && server.Contains("Linux",StringComparison.OrdinalIgnoreCase) ? "" : server;
-        return new(sourceIp.ToString(),"",model,type,"SSDP");
+        if (type == "") return null;
+        // Raw SSDP SERVER headers are OS/protocol strings, not exact device models.
+        return new(
+            Ip: sourceIp.ToString(),
+            DeviceType: type,
+            Source: "SSDP",
+            TypeSource: Client.SourceLocalService,
+            TypeReason: "SSDP advertisement");
     }
 
     static string InferUpnpType(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return "";
         var lower = text.ToLowerInvariant();
-        if (lower.Contains("internetgateway") || lower.Contains("wanconnection") || lower.Contains("wandevice") || lower.Contains("router")) return "Router";
+        if (lower.Contains("internetgateway") || lower.Contains("wanconnection") || lower.Contains("wandevice") || lower.Contains(":router")) return "Router";
         if (lower.Contains("printer") || lower.Contains("printbasic") || lower.Contains("printenhanced")) return "Printer";
-        if (lower.Contains("camera") || lower.Contains("ipcam") || lower.Contains("doorbell")) return "Camera";
-        if (lower.Contains("zoneplayer") || lower.Contains("sonos") || lower.Contains("speaker") || lower.Contains("audio")) return "Speaker";
-        if (lower.Contains("television") || lower.Contains("smarttv") || lower.Contains("bravia") || lower.Contains("webos") || lower.Contains("tizen") || lower.Contains("samsung") && lower.Contains("tv")) return "TV";
-        if (lower.Contains("mediarenderer") || lower.Contains("dial") || lower.Contains("roku") || lower.Contains("chromecast") || lower.Contains("cast")) return "TV";
-        if (lower.Contains("mediaserver") || lower.Contains("nas") || lower.Contains("synology") || lower.Contains("qnap")) return "Server";
-        if (lower.Contains("hue") || lower.Contains("wemo") || lower.Contains("smartplug") || lower.Contains("light")) return "Smart Home";
-        return Client.InferType(text,"");
+        if (lower.Contains("digitalsecuritycamera") || lower.Contains("camera") || lower.Contains("ipcam") || lower.Contains("doorbell")) return "Camera";
+        if (lower.Contains("zoneplayer") || lower.Contains("sonos") || lower.Contains("speaker")) return "Speaker";
+        if (lower.Contains("television") || lower.Contains("smarttv") || lower.Contains("bravia") || lower.Contains("webos") || lower.Contains("tizen") || (lower.Contains("samsung") && lower.Contains("tv"))) return "TV";
+        if (lower.Contains("roku") || lower.Contains("chromecast") || lower.Contains("appletv") || lower.Contains("firetv")) return "Streaming";
+        if (lower.Contains("mediarenderer") || lower.Contains("dial")) return "TV";
+        if (lower.Contains("mediaserver") || lower.Contains("synology") || lower.Contains("qnap")) return "Server";
+        if (lower.Contains("hue") || lower.Contains("wemo") || lower.Contains("smartplug")) return "Smart Home";
+        return Client.InferTypeFromText(text);
+    }
+
+    static string CombineUpnpModel(string modelName,string modelNumber,string modelDesc,string manufacturer)
+    {
+        string primary = MapModelName(modelName);
+        string num = (modelNumber ?? "").Trim();
+        if (num is "0" or "1" or "1.0" or "1.00" or "0.0" or "none" or "n/a" or "unknown") num = "";
+        string combined = primary;
+        if (primary != "" && num != "" &&
+            !primary.Contains(num,StringComparison.OrdinalIgnoreCase) &&
+            !num.Contains(primary,StringComparison.OrdinalIgnoreCase) &&
+            primary.Length + num.Length + 1 <= 64 &&
+            !num.Equals(manufacturer,StringComparison.OrdinalIgnoreCase) &&
+            !num.Equals(Client.CleanVendor(manufacturer),StringComparison.OrdinalIgnoreCase))
+        {
+            combined = $"{primary} {num}";
+        }
+        else if (primary == "" && num != "")
+        {
+            combined = MapModelName(num);
+        }
+
+        string cleaned = Client.CleanModel(combined,manufacturer);
+        if (cleaned != "") return cleaned;
+        cleaned = Client.CleanModel(primary,manufacturer);
+        if (cleaned != "") return cleaned;
+        return Client.CleanModel(MapModelName(modelDesc),manufacturer);
     }
 
     public static LanHint? ParseUpnpDeviceXml(string xml,IPAddress sourceIp)
@@ -334,12 +503,45 @@ static class LanDiscovery
             string friendly = Client.CleanName(Read("friendlyName"));
             string mfg = Client.CleanName(Read("manufacturer"));
             string modelName = Read("modelName");
+            string modelNumber = Read("modelNumber");
             string modelDesc = Read("modelDescription");
             string devType = Read("deviceType");
-            string model = !string.IsNullOrWhiteSpace(modelName) ? MapModelName(modelName) : MapModelName(modelDesc);
-            string type = InferUpnpType($"{devType} {model} {modelDesc} {friendly} {mfg}");
+            string model = CombineUpnpModel(modelName,modelNumber,modelDesc,mfg);
+
+            string type = "", typeSource = "", typeReason = "";
+            string explicitType = InferUpnpType($"{devType} {model} {modelDesc}");
+            if (explicitType != "")
+            {
+                type = explicitType;
+                typeSource = Client.SourceDevice;
+                typeReason = "UPnP device description";
+            }
+            else
+            {
+                string fromFriendly = Client.InferTypeFromText(friendly);
+                if (fromFriendly != "")
+                {
+                    type = fromFriendly;
+                    typeSource = Client.SourceLocalService;
+                    typeReason = "Inferred from UPnP friendly name";
+                }
+            }
+
             if (friendly == "" && model == "" && mfg == "" && type == "") return null;
-            return new(sourceIp.ToString(),friendly,model,type,"UPnP",mfg);
+            return new(
+                Ip: sourceIp.ToString(),
+                Hostname: "",
+                Model: model,
+                DeviceType: type,
+                Source: "UPnP",
+                Manufacturer: mfg,
+                FriendlyName: friendly,
+                FriendlyNameSource: friendly != "" ? Client.SourceDevice : "",
+                FriendlyNameReason: friendly != "" ? "UPnP device description" : "",
+                ModelSource: model != "" ? Client.SourceDevice : "",
+                ModelReason: model != "" ? "UPnP device description" : "",
+                TypeSource: typeSource,
+                TypeReason: typeReason);
         }
         catch (Exception)
         {
@@ -376,17 +578,50 @@ static class LanDiscovery
     public static LanHint MergeHint(LanHint? existing,LanHint incoming)
     {
         if (existing == null) return incoming;
-        static string Pick(string a,string b,bool preferIncoming) =>
-            preferIncoming ? (!string.IsNullOrWhiteSpace(b) ? b : a) : (!string.IsNullOrWhiteSpace(a) ? a : b);
-        bool upnpOrMdns = incoming.Source is "UPnP" or "mDNS";
+        static (string Val,string Src,string Rsn) PickField(string v1,string s1,string r1,string v2,string s2,string r2)
+        {
+            bool has1 = !string.IsNullOrWhiteSpace(v1);
+            bool has2 = !string.IsNullOrWhiteSpace(v2);
+            if (!has1) return (v2,s2,r2);
+            if (!has2) return (v1,s1,r1);
+            int rank1 = Client.EvidenceRank(s1,r1);
+            int rank2 = Client.EvidenceRank(s2,r2);
+            if (rank2 > rank1) return (v2,s2,r2);
+            if (rank2 == rank1 && v2.Length > v1.Length && v2.Contains(v1,StringComparison.OrdinalIgnoreCase))
+                return (v2,s2,r2);
+            return (v1,s1,r1);
+        }
+
+        var fn = PickField(existing.FriendlyName,existing.FriendlyNameSource,existing.FriendlyNameReason,
+            incoming.FriendlyName,incoming.FriendlyNameSource,incoming.FriendlyNameReason);
+        var host = PickField(existing.Hostname,existing.HostnameSource,existing.HostnameReason,
+            incoming.Hostname,incoming.HostnameSource,incoming.HostnameReason);
+        var model = PickField(existing.Model,existing.ModelSource,existing.ModelReason,
+            incoming.Model,incoming.ModelSource,incoming.ModelReason);
+        var type = PickField(existing.DeviceType,existing.TypeSource,existing.TypeReason,
+            incoming.DeviceType,incoming.TypeSource,incoming.TypeReason);
+        string maker = !string.IsNullOrWhiteSpace(existing.Manufacturer) && incoming.Source != "UPnP"
+            ? existing.Manufacturer
+            : (!string.IsNullOrWhiteSpace(incoming.Manufacturer) ? incoming.Manufacturer : existing.Manufacturer);
+        string src = incoming.Source is "UPnP" or "mDNS" ? incoming.Source
+            : (!string.IsNullOrWhiteSpace(existing.Source) ? existing.Source : incoming.Source);
+
         return new(
-            incoming.Ip,
-            Pick(existing.Hostname,incoming.Hostname,upnpOrMdns && string.IsNullOrWhiteSpace(existing.Hostname)),
-            Pick(existing.Model,incoming.Model,upnpOrMdns && (string.IsNullOrWhiteSpace(existing.Model) || existing.Source == "SSDP")),
-            Pick(existing.DeviceType,incoming.DeviceType,upnpOrMdns && string.IsNullOrWhiteSpace(existing.DeviceType)),
-            string.IsNullOrWhiteSpace(existing.Source) || upnpOrMdns ? incoming.Source : existing.Source,
-            Pick(existing.Manufacturer,incoming.Manufacturer,upnpOrMdns && string.IsNullOrWhiteSpace(existing.Manufacturer))
-        );
+            Ip: incoming.Ip,
+            Hostname: host.Val,
+            Model: model.Val,
+            DeviceType: type.Val,
+            Source: src,
+            Manufacturer: maker,
+            FriendlyName: fn.Val,
+            FriendlyNameSource: fn.Src,
+            FriendlyNameReason: fn.Rsn,
+            HostnameSource: host.Src,
+            HostnameReason: host.Rsn,
+            ModelSource: model.Src,
+            ModelReason: model.Rsn,
+            TypeSource: type.Src,
+            TypeReason: type.Rsn);
     }
 
     public static async Task<Dictionary<string,LanHint>> QuerySsdpAsync(NetworkView view,CancellationToken token)
@@ -529,17 +764,15 @@ static class LanDiscovery
     public static async Task<string> ProbeDeviceTypeByPortsAsync(string ipText,CancellationToken token)
     {
         if (!IPAddress.TryParse(ipText,out var ip) || ip.AddressFamily != AddressFamily.InterNetwork) return "";
+        // Restrict to high-confidence single-purpose local service ports without any credential probing.
         (int Port,string Type)[] probes =
         [
             (62078,"Mobile"),  // Apple lockdownd (iPhone/iPad)
             (9100,"Printer"),  // JetDirect raw print
             (631,"Printer"),   // IPP
             (554,"Camera"),    // RTSP camera
-            (8009,"TV"),       // Google Cast / Android TV
-            (3389,"Desktop"),  // Windows RDP
-            (445,"Desktop"),   // Windows SMB
-            (548,"Desktop"),   // Apple AFP
-            (22,"Server")      // SSH
+            (8009,"Streaming"),// Google Cast
+            (3389,"Desktop")   // Windows RDP
         ];
         var checks = probes.Select(async p => (p.Type,Open:await IsPortOpenAsync(ip,p.Port,token).ConfigureAwait(false))).ToArray();
         var results = await Task.WhenAll(checks).ConfigureAwait(false);
@@ -561,29 +794,34 @@ static class LanDiscovery
             try
             {
                 if (!view.OnLink(t.Ip)) return;
-                string host = "", type = "", source = "";
+                string host = "", hostSource = "", hostReason = "";
+                string type = "", typeSource = "", typeReason = "";
                 if (t.NeedName)
                 {
-                    try
+                    var nb = await QueryNetBiosAsync(t.Ip,token).ConfigureAwait(false);
+                    if (nb != "")
                     {
-                        var entry = await Dns.GetHostEntryAsync(IPAddress.Parse(t.Ip)).WaitAsync(TimeSpan.FromMilliseconds(1100),token).ConfigureAwait(false);
-                        if (entry.AddressList.Any(a=>a.ToString() == t.Ip))
-                        {
-                            var clean = Client.CleanName(entry.HostName);
-                            if (clean != "") { host = clean; source = "DNS"; }
-                        }
+                        host = nb;
+                        hostSource = Client.SourceDevice;
+                        hostReason = "NetBIOS name";
                     }
-                    catch (Exception) { }
-
-                    if (host == "")
+                    else
                     {
-                        var nb = await QueryNetBiosAsync(t.Ip,token).ConfigureAwait(false);
-                        if (nb != "")
+                        try
                         {
-                            host = nb;
-                            source = "NetBIOS";
-                            if (type == "") type = Client.InferType(nb,"") is { Length:>0 } inferred ? inferred : "Desktop";
+                            var entry = await Dns.GetHostEntryAsync(IPAddress.Parse(t.Ip)).WaitAsync(TimeSpan.FromMilliseconds(1100),token).ConfigureAwait(false);
+                            if (entry.AddressList.Any(a=>a.ToString() == t.Ip))
+                            {
+                                var clean = Client.CleanName(entry.HostName);
+                                if (clean != "")
+                                {
+                                    host = clean;
+                                    hostSource = Client.SourceLocalService;
+                                    hostReason = "Windows DNS lookup";
+                                }
+                            }
                         }
+                        catch (Exception) { }
                     }
                 }
                 if (t.NeedType && type == "")
@@ -592,11 +830,20 @@ static class LanDiscovery
                     if (probed != "")
                     {
                         type = probed;
-                        if (source == "") source = "Service probe";
+                        typeSource = Client.SourceLocalService;
+                        typeReason = "Local service port";
                     }
                 }
                 if (host != "" || type != "")
-                    Put(new(t.Ip,host,"",type,source));
+                    Put(new(
+                        Ip: t.Ip,
+                        Hostname: host,
+                        DeviceType: type,
+                        Source: hostReason != "" ? hostReason : typeReason,
+                        HostnameSource: hostSource,
+                        HostnameReason: hostReason,
+                        TypeSource: typeSource,
+                        TypeReason: typeReason));
             }
             catch (Exception) { }
             finally { gate.Release(); }
@@ -613,9 +860,11 @@ static class LanDiscovery
 
 sealed class LanDiscoveryListener : IDisposable
 {
-    readonly ConcurrentDictionary<string,LanHint> hints = new(StringComparer.Ordinal);
+    sealed record PassiveEntry(LanHint Hint,DateTimeOffset ObservedAt);
+    readonly ConcurrentDictionary<string,PassiveEntry> hints = new(StringComparer.Ordinal);
     readonly CancellationTokenSource stop = new();
     readonly UdpClient? mdns, ssdp;
+    static readonly TimeSpan EntryTtl = TimeSpan.FromMinutes(3);
 
     public LanDiscoveryListener()
     {
@@ -650,8 +899,14 @@ sealed class LanDiscoveryListener : IDisposable
                     : LanDiscovery.ParseSsdpPacket(Encoding.ASCII.GetString(res.Buffer),res.RemoteEndPoint.Address);
                 if (hint != null)
                 {
+                    var now = DateTimeOffset.UtcNow;
                     if (hints.Count >= 512) hints.Clear();
-                    hints.AddOrUpdate(hint.Ip,hint,(_,prev)=>LanDiscovery.MergeHint(prev,hint));
+                    hints.AddOrUpdate(
+                        hint.Ip,
+                        new PassiveEntry(hint,now),
+                        (_,prev)=> new PassiveEntry(
+                            now - prev.ObservedAt <= EntryTtl ? LanDiscovery.MergeHint(prev.Hint,hint) : hint,
+                            now));
                 }
             }
             catch (OperationCanceledException) { break; }
@@ -659,7 +914,22 @@ sealed class LanDiscoveryListener : IDisposable
         }
     }
 
-    public Dictionary<string,LanHint> Snapshot() => new(hints,StringComparer.Ordinal);
+    public void InvalidateIp(string ip)
+    {
+        if (!string.IsNullOrEmpty(ip)) hints.TryRemove(ip,out _);
+    }
+
+    public Dictionary<string,LanHint> Snapshot()
+    {
+        var cutoff = DateTimeOffset.UtcNow - EntryTtl;
+        var active = new Dictionary<string,LanHint>(StringComparer.Ordinal);
+        foreach (var (ip,entry) in hints)
+        {
+            if (entry.ObservedAt >= cutoff) active[ip] = entry.Hint;
+            else hints.TryRemove(ip,out _);
+        }
+        return active;
+    }
 
     public void Dispose()
     {
