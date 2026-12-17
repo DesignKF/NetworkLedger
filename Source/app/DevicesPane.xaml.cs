@@ -512,7 +512,7 @@ partial class DevicesPane : UserControl
         double available=GridClients.ActualWidth;
         int count=AllColumns.IsChecked==true?GridClients.Columns.Count:available switch
         {
-            >=860=>6, >=710=>5, >=580=>4, _=>3
+            >=920=>6, >=760=>5, >=630=>4, _=>3
         };
         for(int i=3;i<GridClients.Columns.Count;i++)
             GridClients.Columns[i].Visibility=VisibleIf(i<count);
