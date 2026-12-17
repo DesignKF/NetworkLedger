@@ -505,18 +505,35 @@ partial class DevicesPane : UserControl
     void Pick(object sender,SelectionChangedEventArgs e){if(!updating) ShowDetail(GridClients.SelectedItem as Client);}
     void ColumnsClick(object sender,RoutedEventArgs e)=>FitColumns();
     void FitColumns(object sender,SizeChangedEventArgs e)=>FitColumns();
+    double lastFitWidth;
+    int lastFitCount=-1;
     internal Action? CustomColumns;
     internal void FitColumns()
     {
         // Keep Device Name, Type, and Model always visible with visual priority and fit cleanly without a horizontal scrollbar.
         double available=GridClients.ActualWidth;
-        int count=AllColumns.IsChecked==true?GridClients.Columns.Count:available switch
+        bool showAll=AllColumns.IsChecked==true;
+        int count=showAll?GridClients.Columns.Count:available switch
         {
-            >=920=>6, >=760=>5, >=630=>4, _=>3
+            >=900=>6, >=750=>5, >=630=>4, _=>3
         };
         for(int i=3;i<GridClients.Columns.Count;i++)
             GridClients.Columns[i].Visibility=VisibleIf(i<count);
-        if(AllColumns.IsChecked!=true) CustomColumns?.Invoke();
+        if(!showAll) CustomColumns?.Invoke();
+        if(!showAll && available>0 && (count!=lastFitCount || available<lastFitWidth-2))
+        {
+            foreach(var col in GridClients.Columns)
+            {
+                if(col.Visibility==Visibility.Visible && col.Width.IsStar)
+                {
+                    double weight=col.Width.Value;
+                    col.Width=new DataGridLength(col.MinWidth);
+                    col.Width=new DataGridLength(weight,DataGridLengthUnitType.Star);
+                }
+            }
+        }
+        lastFitWidth=available;
+        lastFitCount=count;
     }
     void ChangePage(object sender,RoutedEventArgs e)
     {

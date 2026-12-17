@@ -279,7 +279,7 @@
      <DataGrid x:Name="GridClients" SizeChanged="FitColumns" SelectionChanged="Pick" RowHeight="48" CanUserSortColumns="True" CanUserResizeColumns="True"
        PreviewKeyDown="ListKey" AutomationProperties.Name="Network devices" FontSize="13">
       <DataGrid.Columns>
-       <DataGridTemplateColumn Header="Device Name" SortMemberPath="Display" Width="1.55*" MinWidth="168">
+       <DataGridTemplateColumn Header="Device Name" SortMemberPath="Display" Width="1.55*" MinWidth="150">
         <DataGridTemplateColumn.CellTemplate><DataTemplate>
          <TextBlock Text="{Binding Display}" ToolTip="{Binding NameTip}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
           <TextBlock.Style><Style TargetType="TextBlock">
@@ -295,7 +295,7 @@
          </TextBlock>
         </DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="Type" Width="148" MinWidth="128" SortMemberPath="TypeLabel">
+       <DataGridTemplateColumn Header="Type" Width="136" MinWidth="124" SortMemberPath="TypeLabel">
         <DataGridTemplateColumn.CellTemplate><DataTemplate>
          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" ToolTip="{Binding TypeTip}">
           <Border Background="{DynamicResource NavSelected}" CornerRadius="7" Width="28" Height="28" Margin="0,0,9,0">
@@ -316,7 +316,7 @@
          </StackPanel>
         </DataTemplate></DataGridTemplateColumn.CellTemplate>
        </DataGridTemplateColumn>
-       <DataGridTemplateColumn Header="Model" Width="1.25*" MinWidth="140" SortMemberPath="ModelDisplay">
+       <DataGridTemplateColumn Header="Model" Width="1.25*" MinWidth="130" SortMemberPath="ModelDisplay">
         <DataGridTemplateColumn.CellTemplate><DataTemplate>
          <TextBlock Text="{Binding ModelDisplay}" ToolTip="{Binding ModelTip}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
           <TextBlock.Style><Style TargetType="TextBlock">
