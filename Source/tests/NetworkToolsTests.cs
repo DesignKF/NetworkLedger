@@ -316,6 +316,13 @@ static class NetworkToolsTests
                   speedRes.PlainSummary.StartsWith("[Simulated check]",StringComparison.Ordinal),
                 "Local Speed Test measures both This PC → Peer and Peer → This PC directions with Mbps, duration, interface, and path caveat");
 
+            var shortLeg=speedRes.UploadLeg! with {DurationSeconds=0.003};
+            check(shortLeg.DurationText.EndsWith(" ms") && shortLeg.DurationText.StartsWith("3") &&
+                  (shortLeg with {DurationSeconds=0.0001}).DurationText=="<1 ms" &&
+                  Math.Abs(speedRes.DownloadLeg!.Mbps*speedRes.DownloadLeg.DurationSeconds*1_000_000/8-
+                           speedRes.DownloadLeg.BytesTransferred)<1000,
+                "Sub-second transfers preserve timing precision and display milliseconds");
+
             // Wait briefly for stopAfterTest auto-shutdown and verify port is released
             for(int i=0;i<25 && rx.IsRunning;i++) await Task.Delay(50);
             check(!rx.IsRunning,"Local Speed Receiver auto-shuts down after test completes");

@@ -475,7 +475,7 @@ public partial class ToolsPane
         if(res.UploadLeg is { } up)
         {
             LanSpeedUpValue.Text=$"{up.Mbps:F1} Mbps";
-            LanSpeedUpMeta.Text=$"{up.DurationSeconds:F1} s · {Usage.Size(up.BytesTransferred)}";
+            LanSpeedUpMeta.Text=$"{up.DurationText} · {Usage.Size(up.BytesTransferred)}";
         }
         else
         {
@@ -485,7 +485,7 @@ public partial class ToolsPane
         if(res.DownloadLeg is { } dn)
         {
             LanSpeedDownValue.Text=$"{dn.Mbps:F1} Mbps";
-            LanSpeedDownMeta.Text=$"{dn.DurationSeconds:F1} s · {Usage.Size(dn.BytesTransferred)}";
+            LanSpeedDownMeta.Text=$"{dn.DurationText} · {Usage.Size(dn.BytesTransferred)}";
         }
         else
         {
