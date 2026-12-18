@@ -225,12 +225,12 @@
    <StackPanel Grid.ColumnSpan="2" Margin="0,0,0,12">
     <DockPanel>
      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-      <Button x:Name="TopTelemetryButton" Click="OpenLatencyToolClick" Margin="0,0,12,0" Cursor="Hand"
+      <Button x:Name="TopTelemetryButton" Height="38" VerticalAlignment="Center" Click="OpenLatencyToolClick" Margin="0,0,12,0" Cursor="Hand"
               ToolTip="Live download/upload speed and latency (click for Ping &amp; Latency tool)"
               AutomationProperties.Name="Live speed and latency">
        <Button.Template><ControlTemplate TargetType="Button">
         <Border x:Name="Pill" Background="{DynamicResource PanelFill}" BorderBrush="{DynamicResource CardEdge}"
-                BorderThickness="1" CornerRadius="8" Padding="10,5">
+                BorderThickness="1" CornerRadius="8" Padding="12,0">
          <ContentPresenter VerticalAlignment="Center"/>
         </Border>
         <ControlTemplate.Triggers>
@@ -239,16 +239,16 @@
         </ControlTemplate.Triggers>
        </ControlTemplate></Button.Template>
        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-        <TextBlock Style="{StaticResource Glyph}" Text="&#xE896;" FontSize="12" Foreground="{DynamicResource Download}" Margin="0,0,4,0"/>
-        <TextBlock x:Name="TopDownSpeed" Text="0 B/s" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="0,0,10,0"/>
-        <TextBlock Style="{StaticResource Glyph}" Text="&#xE898;" FontSize="12" Foreground="{DynamicResource Upload}" Margin="0,0,4,0"/>
-        <TextBlock x:Name="TopUpSpeed" Text="0 B/s" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="0,0,10,0"/>
+        <TextBlock Style="{StaticResource Glyph}" Text="&#xE896;" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource Download}" Margin="0,0,4,0"/>
+        <TextBlock x:Name="TopDownSpeed" MinWidth="74" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" Text="0 B/s" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="0,0,10,0"/>
+        <TextBlock Style="{StaticResource Glyph}" Text="&#xE898;" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource Upload}" Margin="0,0,4,0"/>
+        <TextBlock x:Name="TopUpSpeed" MinWidth="74" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" Text="0 B/s" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="0,0,10,0"/>
         <Border Width="1" Height="14" Background="{DynamicResource CardEdge}" Margin="0,0,10,0"/>
         <Ellipse x:Name="TopLatencyDot" Width="7" Height="7" Fill="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-        <TextBlock x:Name="TopLatencyText" Text="… ms" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+        <TextBlock x:Name="TopLatencyText" MinWidth="50" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" Text="… ms" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
        </StackPanel>
       </Button>
-      <Button x:Name="LayoutButton" Click="LayoutClick" Margin="0,0,10,0" ToolTip="Move and resize dashboard widgets">Edit</Button>
+      <Button x:Name="LayoutButton" Height="38" VerticalAlignment="Center" Click="LayoutClick" Margin="0,0,10,0" ToolTip="Move and resize dashboard widgets">Edit</Button>
       <Button x:Name="WidgetOptions" Style="{StaticResource Flat}" Click="WidgetOptionsClick" ToolTip="Dashboard options and floating widgets" AutomationProperties.Name="Dashboard options" Margin="0,0,6,0">•••</Button>
       <Border Background="{DynamicResource CardEdge}" Width="1" Height="23" Margin="12,0,6,0"/>
       <Button x:Name="Bell" Style="{StaticResource Flat}" Click="OpenNotifications" Padding="0" ToolTip="Notifications (Ctrl+9)" AutomationProperties.Name="Notifications">

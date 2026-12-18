@@ -73,6 +73,37 @@ readonly record struct Placement(double X,double Y,double Width,double Height)
         return result;
     }
 
+    // Scale the horizontal edges including the collision gutter. Never write this
+    // projection back to preferences when the window or inspector changes size.
+    public static Placement[] FitViewport(Placement[] source,double available,bool fill)
+    {
+        double width=Math.Min(8192,Math.Floor(available)),extent=source.Max(p=>p.Right);
+        if(width<=0 || width==extent || (!fill && width>=extent))return source;
+        double Edge(double x)=>Math.Round(x*(width+6)/(extent+6));
+        var result=source.Select(p=>p with{X=Edge(p.X),Width=Edge(p.Right+6)-6-Edge(p.X)}).ToArray();
+        if(Valid(result))return result;
+
+        // Below readable widths, stack plots and tables and pair small metrics.
+        var order=Enumerable.Range(0,7).OrderBy(i=>source[i].Y).ThenBy(i=>source[i].X).ToArray();
+        double y=0;
+        for(int n=0;n<order.Length;n++)
+        {
+            int i=order[n];
+            bool pair=i<4 && width>=260 && n+1<order.Length && order[n+1]<4;
+            double w=pair?Math.Floor((width-12)/2):width;
+            result[i]=new(0,y,w,source[i].Height);
+            double height=source[i].Height;
+            if(pair)
+            {
+                int j=order[++n];
+                result[j]=new(w+12,y,width-w-12,source[j].Height);
+                height=Math.Max(height,source[j].Height);
+            }
+            y+=height+12;
+        }
+        return result;
+    }
+
     public static Placement[] Overview(double width)
     {
         double w=Math.Clamp(Math.Floor(width),680,4096),left=Math.Floor(w*.66);

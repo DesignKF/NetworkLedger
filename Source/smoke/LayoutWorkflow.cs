@@ -181,7 +181,7 @@ static class LayoutWorkflow
                 w.Workspace.LayoutTransform=new ScaleTransform(scale,scale);
                 Paint(w);
                 Check(w.WidgetScroll.IsVisible && w.ChartPanel.ActualWidth>300 &&
-                    Math.Abs(w.ChartPanel.ActualWidth-savedLayout[4].Width)<2 &&
+                    w.WidgetScroll.ScrollableWidth<1 && w.ChartPanel.ActualWidth<=savedLayout[4].Width+1 &&
                     savedLayout.SequenceEqual(view.Placements!),$"layout preserved at {scale:P0} workspace scale");
             }
             w.Workspace.LayoutTransform=Transform.Identity;
@@ -221,6 +221,34 @@ static class LayoutWorkflow
             Check(w.WidgetGrid.Children.Count==7 && w.ChartPanel.Parent==w.WidgetGrid.Children[0],"redock preserves placement");
             var saved=System.Text.Json.JsonSerializer.Deserialize<ViewPreferences>(File.ReadAllText(Path.Combine(dir.FullName,"view.json")))!;
             Check(saved.InspectorWidth==384 && saved.CustomLayout && saved.Placements?[5].Height==448,"save pane width and widget positions");
+            void Header()
+            {
+                var strip=w.TopTelemetryButton;
+                Check(strip.ActualHeight==w.LayoutButton.ActualHeight &&
+                    Math.Abs(strip.TranslatePoint(new Point(),w.LayoutButton).Y)<1 &&
+                    w.TopLatencyText.TranslatePoint(new Point(w.TopLatencyText.ActualWidth,0),strip).X<strip.ActualWidth,
+                    "aligned telemetry and layout action");
+            }
+            Header();
+            view.FixedWidgetPositions=false;
+            view.Placements=Placement.Overview(1316);
+            Invoke("ArrangeBoard");
+            foreach(int selection in new[]{-1,0})
+            {
+                w.Programs.SelectedIndex=selection;
+                foreach(int width in new[]{1693,1322,1693})
+                {
+                    w.Workspace.Width=width;
+                    Paint(w);
+                    Header();
+                    Check(w.Inspector.IsVisible==(selection==0) && w.WidgetScroll.ScrollableWidth<1 &&
+                        Math.Abs(w.ChartPanel.ActualWidth-w.WidgetScroll.ViewportWidth)<2 &&
+                        view.Placements[4].Width==1316,$"responsive viewport {width} selection {selection} chart {w.ChartPanel.ActualWidth} viewport {w.WidgetScroll.ViewportWidth}");
+                }
+            }
+            w.Programs.SelectedIndex=-1;
+            w.Workspace.Width=double.NaN;
+            Paint(w);
             view.Placements=[new(0,196,124,68),new(136,196,124,68),new(272,196,124,68),new(408,196,104,68),
                 new(0,0,310,184),new(0,276,348,176),new(322,0,248,118)];
             Check(Placement.Valid(view.Placements),"minimum content layout");
@@ -234,6 +262,7 @@ static class LayoutWorkflow
                 "compact values and applications table remain readable");
             w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Paint(w,"minimum-edit");
+            Header();
             foreach(Grid slot in w.WidgetGrid.Children.OfType<Grid>())
             {
                 var grips=slot.Children.OfType<Thumb>().Select(g=>new Rect(g.TranslatePoint(new Point(),slot),g.RenderSize)).ToArray();

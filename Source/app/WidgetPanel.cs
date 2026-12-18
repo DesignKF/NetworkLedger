@@ -52,6 +52,23 @@ partial class Dashboard
     }
 
     Placement[]? draft;
+    Placement[] initialDraft=[],normalLayout=[],displayLayout=[];
+    bool fixedDraft,fillViewport;
+
+    // 4.0.0 stored generated presets and user edits in the same field.
+    bool FixedLayout(Placement[] layout)=>view.FixedWidgetPositions ||
+        (!layout.SequenceEqual(Placement.Overview(layout[4].Width)) &&
+         !layout.SequenceEqual(Placement.Migrate(layout[6].Width,view.WidgetOrder,view.WidgetSpans,view.WidgetHeights)));
+
+    void ReflowWidgets()
+    {
+        if(normalLayout.Length==0)return;
+        displayLayout=Placement.FitViewport(normalLayout,WidgetScroll.ViewportWidth,fillViewport);
+        foreach(Grid slot in WidgetGrid.Children.OfType<Grid>())
+            Position(slot,displayLayout[(int)slot.Tag]);
+        UpdateExtent(displayLayout);
+    }
+
     readonly Border bars=new();
     readonly StackPanel rankings=new();
     readonly (string? Key,long Total,UnitMode Units)[] shownBars=new (string?,long,UnitMode)[8];
@@ -84,6 +101,12 @@ partial class Dashboard
         if(!Placement.Valid(layout))
             layout=Placement.Migrate(CanvasWidth,view.WidgetOrder,view.WidgetSpans,view.WidgetHeights);
         if(arranging) draft=layout;
+        else
+        {
+            normalLayout=layout;
+            fillViewport=!view.CustomLayout || !FixedLayout(layout);
+            displayLayout=layout=Placement.FitViewport(layout,WidgetScroll.ViewportWidth,fillViewport);
+        }
         if(bars.Child==null) BuildBars();
         for(int i=0;i<6;i++)
         {

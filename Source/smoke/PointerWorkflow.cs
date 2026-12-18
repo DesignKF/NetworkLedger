@@ -39,10 +39,16 @@ static class PointerWorkflow
     }
     static void Drag(Dashboard window,FrameworkElement handle,int dx=0,int dy=0)
     {
+        if(handle is Thumb)
+        {
+            handle.BringIntoView();
+            Pump(120);
+        }
         var center=new Point(handle.ActualWidth/2,handle.ActualHeight/2);
         var start=handle.PointToScreen(center);
         var end=handle.PointToScreen(new Point(center.X+dx,center.Y+dy));
         MoveTo(start);
+        for(int attempt=0;attempt<10 && !handle.IsMouseOver;attempt++)Pump(50);
         Check(GetForegroundWindow()==new WindowInteropHelper(window).Handle && handle.IsMouseOver,
             $"native hit on {handle.GetType().Name} {handle.Cursor} at {start}, actual {Mouse.DirectlyOver}");
         var slot=handle.Parent as Grid;

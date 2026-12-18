@@ -38,6 +38,7 @@ sealed class ViewPreferences
     public DateTimeOffset? LastCheck {get;set;}
     public int Scope {get;set;}
     public bool Columns {get;set;}
+    public bool FixedWidgetPositions {get;set;}
     public Placement[]? Placements {get;set;}
     public bool Snap {get;set;}
     public bool CustomLayout {get;set;}
@@ -151,6 +152,11 @@ partial class Dashboard
         Board.SizeChanged+=(_,_)=>
         {
             if(ready && UsesGrid!=gridActive) ArrangeBoard();
+        };
+        WidgetScroll.ScrollChanged+=(_,e)=>
+        {
+            if(e.OriginalSource==WidgetScroll && e.ViewportWidthChange!=0 && gridActive && !arranging)
+                ReflowWidgets();
         };
         ChartPanel.SizeChanged+=(_,_)=>FitChart();
         TablePanel.SizeChanged+=(_,_)=>Fit();
@@ -599,6 +605,8 @@ partial class Dashboard
     void ResetDraft(object sender,RoutedEventArgs e)
     {
         draft=Placement.Overview(CanvasWidth);
+        initialDraft=draft.ToArray();
+        fixedDraft=false;
         ArrangeBoard();
         WidgetScroll.ScrollToHome();
     }
@@ -607,6 +615,7 @@ partial class Dashboard
         if(arranging)
         {
             if(!Placement.Valid(draft))return;
+            view.FixedWidgetPositions=fixedDraft || !draft.SequenceEqual(initialDraft);
             view.Placements=draft;
             view.CustomLayout=true;
             view.Snap=SnapLayout.IsChecked==true;
@@ -619,6 +628,13 @@ partial class Dashboard
         draft=Placement.Valid(view.Placements)?view.Placements!.ToArray():
             view.CustomLayout?Placement.Migrate(CanvasWidth,view.WidgetOrder,view.WidgetSpans,view.WidgetHeights):
             Placement.Overview(CanvasWidth);
+        fixedDraft=FixedLayout(draft);
+        if(!fixedDraft && WidgetScroll.IsVisible && WidgetScroll.ViewportWidth>=680)
+        {
+            var fitted=Placement.FitViewport(draft,WidgetScroll.ViewportWidth,true);
+            if(Placement.Valid(fitted))draft=fitted;
+        }
+        initialDraft=draft.ToArray();
         arranging=true;
         ArrangeBoard();
         Refresh();
@@ -645,7 +661,7 @@ partial class Dashboard
             foreach(var widget in widgets.Values.ToArray()) widget.Window.Close();
             var defaults=new ViewPreferences();
             view.WidgetHeights=defaults.WidgetHeights;view.Widths=defaults.Widths;view.Heights=defaults.Heights;view.Columns=false;
-            view.WidgetBounds.Clear();view.Placements=null;
+            view.WidgetBounds.Clear();view.Placements=null;view.FixedWidgetPositions=false;
             view.CustomLayout=false;view.WidgetOrder=defaults.WidgetOrder;view.WidgetSpans=defaults.WidgetSpans;
         });
         menu.IsOpen=true;
