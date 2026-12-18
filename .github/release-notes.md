@@ -1,7 +1,5 @@
-## Network Ledger 4.0.0
+## Network Ledger 4.0.1
 
-Choose **Edit layout** on the Dashboard to move and resize cards independently. Try the two-chart preset, turn snapping on or off, and save when you are ready. Use Tab to choose a handle, arrows to preview changes, Enter to apply them and Escape to cancel editing.
+Dashboard editing now uses native WPF drag handles on every edge and corner. Pull an edge to change one dimension, drag a corner for both, or drag the center to move. A neighboring card can limit one edge while the other continues to resize. The canvas follows the available workspace when the application inspector opens or closes.
 
-Settings now holds theme controls and a replayable quick guide. Network and port filters expand inside Traffic rules. Local AI reporting remains optional and read-only.
-
-Use Settings → App updates to check for updates. Verify downloads against the SHA-256 checksum file.
+Use **Save layout** to keep your edits. **Cancel** restores the previous positions and sizes. Existing layouts and other preferences are retained.

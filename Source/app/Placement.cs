@@ -30,6 +30,47 @@ readonly record struct Placement(double X,double Y,double Width,double Height)
             :this with{X=Math.Max(0,Adjust(X,dx)),Y=Math.Max(0,Adjust(Y,dy))};
     }
 
+    // The selected edge follows the pointer. The opposite edge is anchored.
+    public Placement Adjust(int id,double dx,double dy,int horizontal,int vertical,bool snap)
+    {
+        if(horizontal==0 && vertical==0)return Change(id,dx,dy,false,snap);
+        double Round(double n)=>snap?Math.Round(n/8)*8:Math.Round(n);
+        double left=horizontal<0 && dx!=0?Math.Clamp(Round(X+dx),0,Right-MinWidth(id)):X;
+        double top=vertical<0 && dy!=0?Math.Clamp(Round(Y+dy),0,Bottom-MinHeight(id)):Y;
+        double width=horizontal>0 && dx!=0?Math.Clamp(Round(Width+dx),MinWidth(id),8192-X):Right-left;
+        double height=vertical>0 && dy!=0?Math.Clamp(Round(Height+dy),MinHeight(id),16384-Y):Bottom-top;
+        return new(left,top,width,height);
+    }
+
+    public Placement Constrain(int id,Placement target,Placement[] peers,bool horizontalFirst)
+    {
+        Placement result=this;
+        void Limit(bool horizontal)
+        {
+            double left=horizontal?target.X:result.X,right=horizontal?target.Right:result.Right;
+            double top=horizontal?result.Y:target.Y,bottom=horizontal?result.Bottom:target.Bottom;
+            for(int i=0;i<peers.Length;i++)
+            {
+                if(i==id)continue;
+                var p=peers[i];
+                if(horizontal && top<p.Bottom+6 && bottom+6>p.Y)
+                {
+                    if(p.Right+6<=result.X)left=Math.Max(left,p.Right+6);
+                    if(result.Right+6<=p.X)right=Math.Min(right,p.X-6);
+                }
+                if(!horizontal && left<p.Right+6 && right+6>p.X)
+                {
+                    if(p.Bottom+6<=result.Y)top=Math.Max(top,p.Bottom+6);
+                    if(result.Bottom+6<=p.Y)bottom=Math.Min(bottom,p.Y-6);
+                }
+            }
+            result=new(left,top,right-left,bottom-top);
+        }
+        Limit(horizontalFirst);
+        Limit(!horizontalFirst);
+        return result;
+    }
+
     public static Placement[] Overview(double width)
     {
         double w=Math.Clamp(Math.Floor(width),680,4096),left=Math.Floor(w*.66);

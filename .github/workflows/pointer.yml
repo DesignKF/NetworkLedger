@@ -1,0 +1,24 @@
+name: Dashboard pointer
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  pointer:
+    if: github.head_ref == 'fix/dashboard-pointer-401'
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build Source/smoke -c Release
+      - name: Exercise Windows mouse capture and hit testing
+        run: ./Source/smoke/bin/Release/net10.0-windows10.0.19041.0/Ledger.Smoke.exe --pointer
+      - name: Verify keyboard, scaling, redocking and persisted layouts
+        if: always()
+        run: ./Source/smoke/bin/Release/net10.0-windows10.0.19041.0/Ledger.Smoke.exe --layout

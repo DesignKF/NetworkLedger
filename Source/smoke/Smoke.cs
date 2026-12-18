@@ -33,6 +33,7 @@ static class Smoke
         
         if(Environment.GetCommandLineArgs().Contains("--inspection-child")){Console.ReadLine();return;}
         var app=Program.CreateApplication();
+        if(Environment.GetCommandLineArgs().Contains("--pointer")){PointerWorkflow.Run(app);return;}
         if(Environment.GetCommandLineArgs().Contains("--tools-audit"))
         {
             ToolsAudit.Run(app);
@@ -211,7 +212,7 @@ static class Smoke
             w.UpdateLayout();
             if(!w.EditTools.IsVisible || layout.CustomLayout) throw new Exception("Edit must be transactional");
             var editSlot=(Grid)w.WidgetGrid.Children[0];
-            if(editSlot.Children.OfType<Button>().Count()!=2) throw new Exception("Missing layout handles");
+            if(editSlot.Children.OfType<System.Windows.Controls.Primitives.Thumb>().Count()!=9) throw new Exception("Missing layout handles");
             var draft=Field<Placement[]>("draft");
             draft[5]=draft[5].Change(5,0,115,true,false);
             w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

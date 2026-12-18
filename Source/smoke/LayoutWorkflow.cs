@@ -158,7 +158,7 @@ static class LayoutWorkflow
             Check(w.EditTools.IsVisible && w.WidgetGrid.Children.Count==8,"seven widgets and preview");
             var draft=(Placement[])typeof(Dashboard).GetField("draft",flags)!.GetValue(w)!;
             Check(Placement.Valid(draft) && draft[4].Y==0 && draft[6].Y>draft[4].Y,"two chart layout");
-            var resize=(Button)w.WidgetGrid.Children.OfType<Grid>().Single(g=>(int)g.Tag==5).Children[2];
+            var resize=(Thumb)w.WidgetGrid.Children.OfType<Grid>().Single(g=>(int)g.Tag==5).Children[2];
             void Press(System.Windows.Input.Key key)=>resize.RaiseEvent(new System.Windows.Input.KeyEventArgs(
                 System.Windows.Input.Keyboard.PrimaryDevice,PresentationSource.FromVisual(w),Environment.TickCount,key)
                 {RoutedEvent=UIElement.PreviewKeyDownEvent});

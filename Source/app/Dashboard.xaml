@@ -6,6 +6,19 @@
  <Window.Resources>
   <ContextMenu x:Key="AppContext" Opened="AppMenuOpened"/>
   <ContextMenu x:Key="ConnectionContext" Opened="ConnectionMenuOpened"/>
+  <Style x:Key="LayoutGrip" TargetType="Thumb">
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb">
+    <Border x:Name="Face" Background="{DynamicResource Accent}" BorderBrush="{DynamicResource OnAccent}"
+            BorderThickness="1" CornerRadius="5" Padding="3,0">
+     <TextBlock Text="{Binding Tag,RelativeSource={RelativeSource TemplatedParent}}" Foreground="{DynamicResource OnAccent}" FontWeight="SemiBold"
+                VerticalAlignment="Center" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderThickness" Value="3"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="BorderThickness" Value="2"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style x:Key="ResizeBar" TargetType="GridSplitter">
    <Setter Property="Background" Value="Transparent"/>
    <Setter Property="ResizeBehavior" Value="PreviousAndNext"/>
@@ -261,12 +274,12 @@
       </StackPanel>
      </DockPanel>
     </Border>
-    <WrapPanel x:Name="EditTools" Visibility="Collapsed" Margin="0,12,0,0">
+    <DockPanel x:Name="EditTools" Visibility="Collapsed" Margin="0,12,0,0">
      <Button Content="Cancel" Click="CancelLayout"/>
      <Button Content="Reset layout" Click="ResetDraft" Margin="8,0"/>
      <CheckBox Content="Snap to 8 px" x:Name="SnapLayout" VerticalAlignment="Center"/>
-     <TextBlock x:Name="LayoutStatus" Margin="12,4" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" Text="Drag or use arrows, then Enter. Esc cancels editing."/>
-    </WrapPanel>
+     <TextBlock x:Name="LayoutStatus" TextTrimming="CharacterEllipsis" Margin="12,4" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" Text="Drag a handle or use arrows, then Enter. Esc cancels editing."/>
+    </DockPanel>
     <DockPanel x:Name="Filters" Margin="0,14,0,0">
      <Button DockPanel.Dock="Right" x:Name="ExportButton" Click="Export">
       <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xEDE1;" Margin="0,0,8,0"/><TextBlock Text="Export CSV"/></StackPanel>
@@ -532,7 +545,7 @@
     </Grid>
    </Border>
    <ScrollViewer x:Name="WidgetScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Grid.RowSpan="5" Grid.ColumnSpan="3" Visibility="Collapsed">
-    <Canvas x:Name="WidgetGrid" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+    <Canvas x:Name="WidgetGrid" MinWidth="{Binding ViewportWidth,ElementName=WidgetScroll}" MinHeight="{Binding ViewportHeight,ElementName=WidgetScroll}" HorizontalAlignment="Left" VerticalAlignment="Top"/>
    </ScrollViewer>
    </Grid>
    <Border x:Name="Inspector" Grid.Row="2" Grid.RowSpan="4" Grid.Column="1" Style="{StaticResource Panel}" MinWidth="300" Margin="14,0,0,0" Padding="14,14,8,14" Visibility="Collapsed">
