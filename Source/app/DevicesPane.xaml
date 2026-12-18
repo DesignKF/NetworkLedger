@@ -43,21 +43,19 @@
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
   <Border Style="{DynamicResource Panel}" Padding="14">
    <StackPanel>
-    <DockPanel>
-     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-      <Button x:Name="ScanButton" Content="Scan subnet" Click="ScanSubnetClick" Margin="0,0,8,0" ToolTip="Actively scan the active IPv4 subnet with ARP"/>
-      <Button Content="Import list" Click="StartImport" Margin="0,0,8,0" ToolTip="Paste a device list from your router"/>
-      <Button Content="Router link" Click="Setup" Margin="0,0,8,0" ToolTip="Connect a router (Home Assistant, OpenWrt, UniFi, OPNsense, MikroTik)"/>
-      <Button Content="Open router" Click="OpenRouter" x:Name="OpenButton" Margin="0,0,8,0"/>
+    <WrapPanel VerticalAlignment="Center">
+     <StackPanel Orientation="Horizontal">
+      <TextBlock Style="{DynamicResource Glyph}" Foreground="{DynamicResource Blue}" Text="&#xE701;" FontSize="21" Margin="0,0,11,0"/>
+      <ComboBox x:Name="Adapters" Width="236" Margin="0,0,16,6" DisplayMemberPath="Label" SelectionChanged="SwitchNetwork" AutomationProperties.Name="Network"/>
+     </StackPanel>
+      <Button x:Name="ScanButton" Content="Scan subnet" Click="ScanSubnetClick" Margin="0,0,8,6" ToolTip="Actively scan the active IPv4 subnet with ARP"/>
+      <Button Content="Import list" Style="{StaticResource Flat}" Click="StartImport" Margin="0,0,8,6" ToolTip="Paste a device list from your router"/>
+      <Button Content="Router link" Click="Setup" Margin="0,0,8,6" ToolTip="Connect a router (Home Assistant, OpenWrt, UniFi, OPNsense, MikroTik)"/>
+      <Button Content="Open router" Style="{StaticResource Flat}" Click="OpenRouter" x:Name="OpenButton" Margin="0,0,8,6"/>
       <Button Click="Reload" x:Name="ReloadButton" ToolTip="Refresh device list" AutomationProperties.Name="Refresh devices">
        <TextBlock Style="{DynamicResource Glyph}" Text="&#xE72C;"/>
       </Button>
-     </StackPanel>
-     <StackPanel Orientation="Horizontal">
-      <TextBlock Style="{DynamicResource Glyph}" Foreground="{DynamicResource Blue}" Text="&#xE701;" FontSize="21" Margin="0,0,11,0"/>
-      <ComboBox x:Name="Adapters" Width="236" DisplayMemberPath="Label" SelectionChanged="SwitchNetwork" AutomationProperties.Name="Network"/>
-     </StackPanel>
-    </DockPanel>
+    </WrapPanel>
     <DockPanel Margin="2,9,0,0">
      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
       <CheckBox x:Name="DiscoveryCheck" Content="Auto-identify" IsChecked="True" Click="ToggleDiscovery" Margin="0,0,12,0" VerticalAlignment="Center" ToolTip="Automatically identify device names, models, and types via mDNS, UPnP, DNS, and NetBIOS while viewing Devices"/>

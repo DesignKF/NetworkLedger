@@ -7,6 +7,13 @@ namespace NetworkLedger;
 
 partial class Dashboard
 {
+    internal static int[] InsertWidget(int[] order,int source,int target,bool after)
+    {
+        var result=order.Where(i=>i!=source).ToList();
+        result.Insert(result.IndexOf(target)+(after?1:0),source);
+        return result.ToArray();
+    }
+
     // Native title-bar moves run a Windows modal loop. Preview in dashboard
     // coordinates and commit only on exit from that loop, never on resize.
     void EnableSnap(Window window,int source)
@@ -25,7 +32,19 @@ partial class Dashboard
         {
             target=-1;
             Board.Children.Remove(layer);
-            if(!Home || !IsVisible || WindowState==WindowState.Minimized || closed)return;
+            if(arranging || !Home || !IsVisible || WindowState==WindowState.Minimized || closed)return;
+            if(view.CustomLayout && Placement.Valid(view.Placements))
+            {
+                var saved=view.Placements[source];
+                var pos=WidgetGrid.TranslatePoint(new Point(saved.X,saved.Y),Board);
+                var mouse=System.Windows.Forms.Cursor.Position;
+                var local=Board.PointFromScreen(new Point(mouse.X,mouse.Y));
+                if(!new Rect(Board.RenderSize).Contains(local) || !new Rect(pos,new Size(saved.Width,saved.Height)).Contains(local))return;
+                target=source;
+                Canvas.SetLeft(highlight,pos.X);Canvas.SetTop(highlight,pos.Y);
+                highlight.Width=saved.Width;highlight.Height=saved.Height;
+                Board.Children.Add(layer);return;
+            }
             var cursor=System.Windows.Forms.Cursor.Position;
             var point=Board.PointFromScreen(new Point(cursor.X,cursor.Y));
             if(!new Rect(Board.RenderSize).Contains(point))return;
@@ -59,7 +78,9 @@ partial class Dashboard
                 if(System.Windows.Input.Keyboard.IsKeyDown(System.Windows.Input.Key.Escape))return 0;
                 Dispatcher.BeginInvoke(new Action(()=>
                 {
-                    if(closed || !Home || !widgets.ContainsKey(source) || !Docked(destination))return;
+                    if(closed || arranging || !Home || !widgets.ContainsKey(source))return;
+                    if(destination==source){window.Close();return;}
+                    if(!Docked(destination))return;
                     if(!view.CustomLayout && !view.Columns)view.WidgetSpans[4]=view.WidgetSpans[5]=4;
                     view.CustomLayout=true;
                     view.WidgetOrder=InsertWidget(view.WidgetOrder,source,destination,after);

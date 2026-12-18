@@ -14,20 +14,20 @@
   </Grid.RowDefinitions>
 
   <!-- Sub-tool navigation pill strip -->
-  <WrapPanel x:Name="ToolTabsPanel" Margin="0,0,0,10">
-   <Button x:Name="TabDns" Content="DNS &amp; Speed" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="0"/>
-   <Button x:Name="TabIp" Content="IP &amp; Repair" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="1"/>
-   <Button x:Name="TabSharing" Content="File Sharing" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="2"/>
-   <Button x:Name="TabPrinters" Content="Printers" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="3"/>
-   <Button x:Name="TabPing" Content="Ping &amp; Latency" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="4"/>
-   <Button x:Name="TabTrace" Content="Traceroute" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="5"/>
-   <Button x:Name="TabWhois" Content="WHOIS &amp; Info" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="6"/>
-   <Button x:Name="TabPortsDns" Content="Ports &amp; DNS" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="7"/>
-   <Button x:Name="TabWifi" Content="Wi-Fi &amp; MTU" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="8"/>
-   <Button x:Name="TabDropRecorder" Content="Drop Recorder" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="9"/>
-   <Button x:Name="TabNearby" Content="Nearby Device" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="10"/>
-   <Button x:Name="TabLanSpeed" Content="LAN Speed" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="11"/>
-   <Button x:Name="TabLoadLatency" Content="Load Latency" Padding="12,6" Margin="0,0,6,6" Click="TabClick" Tag="12"/>
+  <WrapPanel x:Name="ToolTabsPanel" Margin="0,0,0,12">
+   <Button x:Name="TabDns" Content="DNS &amp; Speed" Padding="12,7" Margin="0,0,8,8" Click="TabClick" Tag="0"/>
+   <Button x:Name="TabPing" Content="Ping &amp; Latency" Padding="12,7" Margin="0,0,8,8" Click="TabClick" Tag="4"/>
+   <Button x:Name="TabTrace" Content="Traceroute" Padding="12,7" Margin="0,0,8,8" Click="TabClick" Tag="5"/>
+   <Button x:Name="TabIp" Content="IP &amp; Repair" Padding="12,7" Margin="0,0,8,8" Click="TabClick" Tag="1"/>
+   <Button x:Name="TabSharing" Content="File Sharing" Padding="12,7" Margin="0,0,8,8" Click="TabClick" Tag="2"/>
+   <Button x:Name="TabPrinters" Content="Printers" Padding="12,7" Margin="0,0,8,8" Click="TabClick" Tag="3"/>
+   <Button x:Name="TabWhois" Content="WHOIS &amp; Info" Padding="12,7" Margin="0,0,8,8" Click="TabClick" Tag="6"/>
+   <Button x:Name="TabPortsDns" Content="Ports &amp; DNS" Padding="12,7" Margin="0,0,8,8" Click="TabClick" Tag="7"/>
+   <Button x:Name="TabWifi" Content="Wi-Fi &amp; MTU" Padding="12,7" Margin="0,0,8,8" Click="TabClick" Tag="8"/>
+   <Button x:Name="TabDropRecorder" Content="Drop Recorder" Padding="12,7" Margin="0,0,8,8" Click="TabClick" Tag="9"/>
+   <Button x:Name="TabNearby" Content="Nearby Device" Padding="12,7" Margin="0,0,8,8" Click="TabClick" Tag="10"/>
+   <Button x:Name="TabLanSpeed" Content="LAN Speed" Padding="12,7" Margin="0,0,8,8" Click="TabClick" Tag="11"/>
+   <Button x:Name="TabLoadLatency" Content="Load Latency" Padding="12,7" Margin="0,0,8,8" Click="TabClick" Tag="12"/>
   </WrapPanel>
 
   <local:InlineNotice x:Name="ToolNotice" Grid.Row="1" Margin="0,0,0,8"/>

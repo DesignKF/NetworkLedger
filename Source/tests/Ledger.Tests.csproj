@@ -5,6 +5,7 @@
   <ItemGroup><Compile Include="../app/Ledger.cs" Link="Ledger.cs"/></ItemGroup>
   <ItemGroup><Compile Include="../app/Statistics.cs" Link="Statistics.cs"/></ItemGroup>
   <ItemGroup>
+    <Compile Include="../app/Placement.cs" Link="Placement.cs"/>
     <Compile Include="../app/PortOwners.cs" Link="PortOwners.cs"/>
     <Compile Include="../app/RatePipe.cs" Link="RatePipe.cs"/>
     <Compile Include="../app/LocalNetwork.cs" Link="LocalNetwork.cs"/>

@@ -85,6 +85,9 @@ static class LayoutWorkflow
             typeof(Dashboard).GetField("blocked",flags)!.SetValue(w,blocks);
             typeof(Dashboard).GetField("firewall",flags)!.SetValue(w,firewall);
             w.Show();
+            Paint(w,"guide");
+            Invoke("DismissGuide",w,new RoutedEventArgs());
+            Paint(w,"dashboard");
             w.RulesNav.IsChecked=true;
             Paint(w,"firewall");
             Check(w.Programs.Columns[7].Visibility==Visibility.Visible,"firewall dates column");
@@ -136,29 +139,15 @@ static class LayoutWorkflow
             Check(w.Cards.Children.Count==7 && w.Cards.Children[4] is GridSplitter,"standard dashboard splitters available immediately after navigation");
             Paint(w);
             w.Height=790;
-            view.CustomLayout=true;
-            typeof(Dashboard).GetField("arranging",flags)!.SetValue(w,true);
-            Invoke("ArrangeBoard");
+            w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Paint(w,"editing");
-            Button MoveButton(int index)=>(Button)((StackPanel)((Grid)w.WidgetGrid.Children[index]).Children[2]).Children[0];
-            var button=MoveButton(0);
-            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var menu=button.ContextMenu!;
-            var swap=menu.Items.OfType<MenuItem>().Single(m=>m.Header.ToString()=="Swap with Live traffic");
-            menu.IsOpen=false;
-            swap.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Paint(w);
-            button=MoveButton(0);
-            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            menu=button.ContextMenu!;
-            menu.IsOpen=false;
-            menu.Items.OfType<MenuItem>().Single(m=>m.Header.ToString()=="Full width").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Paint(w);
-            Check(view.WidgetSpans[4]==4 && w.ChartPanel.ActualWidth>w.WidgetGrid.ActualWidth-2,"widget width command");
-            view.WidgetSpans[4]=2;
+            Check(w.EditTools.IsVisible && w.WidgetGrid.Children.Count==8,"seven widgets and preview");
+            var draft=(Placement[])typeof(Dashboard).GetField("draft",flags)!.GetValue(w)!;
+            Check(Placement.Valid(draft) && draft[4].Y==0 && draft[6].Y>draft[4].Y,"two chart layout");
+            draft[5]=draft[5].Change(5,0,81,true,false);
             w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Paint(w,"grid");
-            Check(w.WidgetGrid.Children.Count==6 && w.ChartPanel.Parent==w.WidgetGrid.Children[0],"custom grid position");
+            Check(w.WidgetGrid.Children.Count==7 && w.ChartPanel.Parent==w.WidgetGrid.Children[0],"custom grid position");
             Check(w.DetachChart.TranslatePoint(new Point(w.DetachChart.ActualWidth,0),w.ChartPanel).X<w.ChartPanel.ActualWidth &&
                 w.DetachTable.TranslatePoint(new Point(w.DetachTable.ActualWidth,0),w.TablePanel).X<w.TablePanel.ActualWidth,
                 "widget buttons inside grid bounds");
@@ -190,9 +179,9 @@ static class LayoutWorkflow
             foreach(var window in windows) window.Close();
             w.HomeNav.IsChecked=true;
             Paint(w);
-            Check(w.WidgetGrid.Children.Count==6 && w.ChartPanel.Parent==w.WidgetGrid.Children[0],"redock preserves placement");
+            Check(w.WidgetGrid.Children.Count==7 && w.ChartPanel.Parent==w.WidgetGrid.Children[0],"redock preserves placement");
             var saved=System.Text.Json.JsonSerializer.Deserialize<ViewPreferences>(File.ReadAllText(Path.Combine(dir.FullName,"view.json")))!;
-            Check(saved.InspectorWidth==384 && saved.CustomLayout && saved.WidgetOrder[0]==4,"save pane width and widget positions");
+            Check(saved.InspectorWidth==384 && saved.CustomLayout && saved.Placements?[5].Height==517,"save pane width and widget positions");
             view.CustomLayout=false;
             view.Columns=true;
             Invoke("ArrangeBoard");

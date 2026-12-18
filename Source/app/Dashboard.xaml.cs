@@ -137,7 +137,7 @@ partial class Dashboard : Window
     {
         Dispatcher.BeginInvoke(()=>
         {
-            if(!closed && view.SystemTheme) ApplyTheme();
+            if(!closed && (view.SystemTheme || e.Category==Microsoft.Win32.UserPreferenceCategory.Accessibility)) ApplyTheme();
         });
     }
 
@@ -498,7 +498,7 @@ partial class Dashboard : Window
         TableTitle.ToolTip=null;
         TableTitle.Text=Rules?$"Managed blocks  ·  {displayed.Count:N0}":Home?"Top applications":$"{displayed.Count:N0} applications   ·   {Usage.Size(total)} shown";
         Empty.Text=displayed.Count!=0?"":Rules && Search.Text.Length==0?"No programs blocked by Network Ledger.":
-            active || Search.Text.Length>0?"No matching applications.":"No usage recorded for this period.";
+            active || Search.Text.Length>0?"No matches. Clear the search or turn off Active only.":"No usage yet. Try a longer period or open a website while monitoring runs.";
         if(shownSort!=(sort,descending))
         {
             shownSort=(sort,descending);

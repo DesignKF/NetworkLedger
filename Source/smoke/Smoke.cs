@@ -209,23 +209,19 @@ static class Smoke
             var layout=Field<ViewPreferences>("view");
             w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             w.UpdateLayout();
+            if(!w.EditTools.IsVisible || layout.CustomLayout) throw new Exception("Edit must be transactional");
             var editSlot=(Grid)w.WidgetGrid.Children[0];
-            var moveBtn=(Button)((StackPanel)editSlot.Children[2]).Children[0];
-            moveBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var editMenu=moveBtn.ContextMenu??throw new Exception("Widget edit menu missing");
-            editMenu.IsOpen=false;
-            editMenu.Items.OfType<MenuItem>().Single(m=>m.Header.ToString()=="Swap with Live traffic").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            w.UpdateLayout();
-            if(layout.WidgetOrder[0]!=4) throw new Exception("Widget edit swap did not update order");
-            w.WidgetGrid.ResizeRow(4,260);
-            w.UpdateLayout();
+            if(editSlot.Children.OfType<Button>().Count()!=2) throw new Exception("Missing layout handles");
+            var draft=Field<Placement[]>("draft");
+            draft[5]=draft[5].Change(5,0,115,true,false);
             w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if(!layout.CustomLayout) throw new Exception("Edit dashboard did not enable widget layout");
-            layout.WidgetOrder=[0,1,2,3,4,5];
-            layout.WidgetSpans[4]=layout.WidgetSpans[5]=2;
-            layout.WidgetHeights=[94,94,94,94,210,210];
-            typeof(Dashboard).GetMethod("ArrangeBoard",flags)!.Invoke(w,null);
-            Console.WriteLine("PASS: widget edit mode subtle pill, menu swap and row resize");
+            if(!layout.CustomLayout || layout.Placements?[5].Height!=551) throw new Exception("Save layout");
+            w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Field<Placement[]>("draft")[5]=default;
+            typeof(Dashboard).GetMethod("CancelLayout",flags)!.Invoke(w,[w,new RoutedEventArgs()]);
+            if(layout.Placements?[5].Height!=551) throw new Exception("Cancel changed saved layout");
+            w.WidgetScroll.ScrollToBottom();
+            Console.WriteLine("PASS: dashboard layout handles, save and cancel");
             foreach(bool collapsed in new[]{true,false})
             {
                 w.ApplySidebarState(collapsed,save:false);

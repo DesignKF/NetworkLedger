@@ -66,7 +66,7 @@
   </Grid.RowDefinitions>
 
   <!-- Top Toolbar -->
-  <Border Style="{DynamicResource Panel}" Padding="12,10" Margin="0,0,0,10">
+  <Border Style="{DynamicResource Panel}" Padding="16,12" Margin="0,0,0,14">
    <StackPanel>
     <DockPanel>
      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -79,11 +79,11 @@
       <TextBox x:Name="ActivityQuery" Padding="9,5" TextChanged="QueryChanged"
                AutomationProperties.Name="Filter activity"
                ToolTip="Search by application, PID, host, IP, port, protocol, or country"/>
-      <TextBlock x:Name="ActivityQueryHint" Text="Search app, PID, host, IP, port or country"
+      <TextBlock x:Name="ActivityQueryHint" Text="Search apps and connections" TextTrimming="CharacterEllipsis"
                  Foreground="{DynamicResource Muted}" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
      </Grid>
     </DockPanel>
-    <TextBlock x:Name="ActivitySummary" Margin="2,7,0,0" FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+    <TextBlock x:Name="ActivitySummary" Margin="2,10,0,0" FontSize="13" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
    </StackPanel>
   </Border>
 
@@ -330,7 +330,7 @@
         </DataGridTemplateColumn>
        </DataGrid.Columns>
       </DataGrid>
-      <TextBlock x:Name="ActivityEmptyText" Text="No observed network activity matches the current filter."
+      <TextBlock x:Name="ActivityEmptyText" Text="No activity to show. Clear the search or turn off Active only to see recent connections."
                  Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"
                  TextWrapping="Wrap" Margin="20" Visibility="Collapsed" IsHitTestVisible="False"/>
      </Grid>

@@ -1,0 +1,54 @@
+// Compile as the smoke entry point against each revision. Never start capture or contact devices.
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using NetworkLedger;
+
+static class CompareDashboard
+{
+    [STAThread]
+    static void Main()
+    {
+        var dir=Directory.CreateTempSubdirectory("Ledger-performance-");
+        var data=new Ledger(Path.Combine(dir.FullName,"History"));
+        for(int i=1;i<=250;i++)
+            data.Add(DateOnly.FromDateTime(DateTime.Today),$@"C:\Sample\App{i}.exe",i*65536,false,false,adapter:"Ethernet");
+        data.Save();
+        File.WriteAllText(Path.Combine(dir.FullName,"view.json"),"{}");
+        using var process=Process.GetCurrentProcess();
+        var clock=Stopwatch.StartNew();
+        var app=Program.CreateApplication();
+        var w=new Dashboard(data){Width=1220,Height=790,ShowActivated=false,ShowInTaskbar=false};
+        void Paint()=>w.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
+        try
+        {
+            w.Show();
+            Paint();
+            double startup=clock.Elapsed.TotalMilliseconds;
+            var cpu=process.TotalProcessorTime;
+            clock.Restart();
+            var frame=new DispatcherFrame();
+            Task.Delay(8000).ContinueWith(_=>w.Dispatcher.BeginInvoke(new Action(()=>frame.Continue=false)));
+            Dispatcher.PushFrame(frame);
+            process.Refresh();
+            double idle=(process.TotalProcessorTime-cpu).TotalMilliseconds*100/clock.Elapsed.TotalMilliseconds;
+            double memory=process.PrivateMemorySize64/1048576d;
+            clock.Restart();
+            for(int i=0;i<10;i++)
+            {
+                w.AppsNav.IsChecked=true;Paint();
+                w.HomeNav.IsChecked=true;Paint();
+            }
+            double navigation=clock.Elapsed.TotalMilliseconds/20;
+            clock.Restart();
+            for(int i=0;i<40;i++){w.Width=1220-(i%20)*10;Paint();}
+            double resize=clock.Elapsed.TotalMilliseconds/40;
+            Console.WriteLine(FormattableString.Invariant($"Dashboard startup {startup:F1} ms, idle CPU {idle:F2}% of one core, private {memory:F1} MiB, navigation {navigation:F1} ms, resize {resize:F1} ms"));
+        }
+        finally{w.Shutdown();w.Close();app.Shutdown();dir.Delete(true);}
+    }
+}
