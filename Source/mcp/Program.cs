@@ -23,6 +23,7 @@ Tool Report(string name,string description) => new()
 Tool[] reports=[
     Report("usage","Top apps yesterday and unusual volume against seven prior days. Bytes, local calendar."),
     Report("devices","Recorded device events and gaps over eight local dates through today. No live status."),
+    Report("limits","Explain saved app, machine and user bandwidth constraints. No live state."),
     Report("access","Explain saved access precedence by scope and network at local time. No proof of enforcement.")
 ];
 var options=new McpServerOptions
@@ -45,7 +46,10 @@ CallToolResult Call(CallToolRequestParams? p)
     try
     {
         // Serialize admissions across clients. A busy or unavailable log fails closed.
-        using var log=new FileStream(Path.Combine(root,"mcp.activity"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.Read);
+        var path=Path.Combine(root,"mcp.activity");
+        if(File.Exists(path) && (File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)
+            return Reply("Activity log unavailable.");
+        using var log=new FileStream(path,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.Read);
         if(log.Length>65536) return Reply("Activity log unavailable.");
         using var reader=new StreamReader(log,leaveOpen:true);
         var lines=reader.ReadToEnd().Split('\n',StringSplitOptions.RemoveEmptyEntries);
@@ -60,7 +64,7 @@ CallToolResult Call(CallToolRequestParams? p)
             var data=new Reports(root,key,now);
             object report=tool?.Name switch
             {
-                "usage"=>data.Usage(), "devices"=>data.Devices(), "access"=>data.Access(),
+                "usage"=>data.Usage(), "devices"=>data.Devices(), "access"=>data.Access(), "limits"=>data.Limits(),
                 _=>throw new InvalidDataException()
             };
             result=JsonSerializer.Serialize(new {asOf=now,timeZone=TimeZoneInfo.Local.Id,report});

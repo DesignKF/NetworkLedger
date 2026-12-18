@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 exe = Path(sys.argv[1]).resolve()
 env = os.environ.copy()
@@ -34,6 +35,9 @@ def exercise(root):
     (networks / "sample.json").write_text(json.dumps(dict(
         Clients=[dict(Mac=secret, First=now.isoformat(), Events=[])],
         Gaps=[dict(Time=now.isoformat(), Text="Recording gap · " + secret)])))
+    (root / "limits-v3.json").write_text(json.dumps([
+        dict(Path="@Computer", Download=250, Upload=0),
+        dict(Path=app, Download=500, Upload=0, Address=secret)]))
     saved = {p:p.read_bytes() for p in root.rglob("*.json")}
     for p in saved:
         p.chmod(0o444)
@@ -61,9 +65,23 @@ def exercise(root):
             assert rpc("initialize", dict(protocolVersion="2025-06-18", capabilities={},
                        clientInfo=dict(name="test", version="1")))["capabilities"]["tools"] is not None
             rpc("notifications/initialized", {}, True)
-            assert {x["name"] for x in rpc("tools/list", {})["tools"]} == {"access","devices","usage"}
+            assert {x["name"] for x in rpc("tools/list", {})["tools"]} == {"access","devices","usage","limits"}
+            if os.name=="nt":
+                import ctypes as ct
+                def cpu():
+                    times = [ct.c_ulonglong() for _ in range(4)]
+                    assert ct.windll.kernel32.GetProcessTimes(ct.c_void_p(int(proc._handle)),
+                                                             *(ct.byref(t) for t in times))
+                    return (times[2].value+times[3].value)/10000
+                time.sleep(1)
+                before = cpu()
+                time.sleep(5)
+                print("Connected MCP idle CPU over 5 s (ms):", cpu()-before)
             usage = report("usage")
             assert usage["apps"][0]["unusual"] and len(usage["missingOrUnreadable"]) == 4
+            limits = report("limits")["rows"]
+            assert limits[0]["inheritedByMatchingApps"] and limits[1]["endpointRestricted"]
+            assert limits[1]["subject"] == usage["apps"][0]["app"]
             rows = report("access")["rows"]
             assert rows[0]["app"] == usage["apps"][0]["app"]
             assert any(r["inherited"] and r["action"]=="block" for r in rows)
@@ -71,7 +89,7 @@ def exercise(root):
             assert len(report("devices")["timeline"]) == 2
             assert call("usage", path="../SENSITIVE", sql="SENSITIVE")["isError"]
             assert call("write_SENSITIVE")["isError"]
-            for _ in range(7):
+            for _ in range(6):
                 report("usage")
             assert "Rate limit" in call("usage")["content"][0]["text"]
             grant.unlink()

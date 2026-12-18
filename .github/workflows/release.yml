@@ -154,6 +154,10 @@ jobs:
               }
             }
             if ($ExpectedVersion -eq $v -and !(Test-Path (Join-Path $TargetDir 'MCP/NetworkLedger.Mcp.exe'))) { throw 'MCP executable missing' }
+            if ($ExpectedVersion -eq $v) {
+              $mcp = Start-Process -FilePath (Join-Path $TargetDir 'MCP/NetworkLedger.Mcp.exe') -NoNewWindow -PassThru
+              if (!$mcp.WaitForExit(10000) -or $mcp.ExitCode -ne 1) { throw 'MCP did not exit disabled' }
+            }
             $exe = Join-Path $TargetDir 'NetworkLedger.exe'
             $fv = (Get-Item -LiteralPath $exe).VersionInfo.FileVersion
             Write-Host "Installed NetworkLedger.exe FileVersion=$fv"

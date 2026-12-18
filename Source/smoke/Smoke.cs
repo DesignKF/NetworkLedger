@@ -243,6 +243,16 @@ static class Smoke
             Console.WriteLine("PASS: Top applications fills the resized dashboard with sidebar expanded and collapsed");
             if(w.Frequency.SelectedIndex!=1) throw new Exception("Expected weekly update checks by default");
             w.SettingsNav.IsChecked=true;
+            var grant=Path.Combine(tmp.FullName,"mcp.enabled");
+            if(w.McpConsent.IsChecked!=false || File.Exists(grant) ||
+               !w.McpCommand.Text.EndsWith("NetworkLedger.Mcp.exe")) throw new Exception("MCP default");
+            w.McpConsent.IsChecked=true;
+            w.McpConsent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(new FileInfo(grant).Length!=32) throw new Exception("MCP enable");
+            w.McpConsent.IsChecked=false;
+            w.McpConsent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(File.Exists(grant)) throw new Exception("MCP revoke");
+            Console.WriteLine("PASS: Settings MCP off, opt in and revoke");
             w.Frequency.SelectedIndex=4;
             ((Button)w.Presets.Children[3]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var panel=Appearance.Brush("PanelFill");

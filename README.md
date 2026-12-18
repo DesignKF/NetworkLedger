@@ -58,6 +58,7 @@ Restart the client and list tools. Only the bundled protocol harness has been te
 
 * Ask for `usage` to review yesterday's top 20 apps in bytes. Compare with up to seven previous local dates. Missing days are excluded, and recording may be incomplete.
 * Ask for `devices` to review up to 40 recent events from up to eight stored network books. Gaps limit conclusions about outages.
-* Ask for `access` to explain up to 40 conditional saved access decisions and scope inheritance. This cannot verify live firewall enforcement, bandwidth limits or current network membership.
+* Ask for `access` to explain up to 40 conditional saved access decisions and scope inheritance. This cannot verify live firewall enforcement or current network membership.
+* Ask for `limits` to compare up to 40 direct app limits and broader user or machine constraints. Quotas, endpoint matches and actual throughput are unverified.
 
 Reports use aliases instead of names, paths and addresses. The same app alias links usage and access until revoked. Timing and totals may still identify activity. Reports accept no parameters. Up to 12 attempts per minute are admitted across clients. Settings shows the latest ten of up to 200 timestamped outcomes in %LOCALAPPDATA%\\NetworkLedger\\mcp.activity. No query content is logged. Treat suggestions as drafts for manual review. There are no apply tools.

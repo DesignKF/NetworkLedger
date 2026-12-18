@@ -92,6 +92,32 @@ sealed class Reports(string root,byte[] key,DateTimeOffset now)
             interpretation="Recorded observations only. Cached addresses do not establish reachability. Gaps and retention can hide events. Missing sightings cannot establish disconnection."};
     }
 
+    record Limit(string Path,int Download,int Upload,bool BlockDownload=false,bool BlockUpload=false,
+        int StartMinute=0,int EndMinute=0,int QuotaMiB=0,string Address="",int RemotePort=0,
+        int LocalPort=0,string Protocol="Any",int Weight=0,bool Enabled=true,int DaysMask=127,
+        string QuotaPeriod="Month",string NetworkId="",RuleSchedule? Schedule=null);
+
+    public object Limits()
+    {
+        var source=File.Exists(Path.Combine(root,"limits-v3.json"))?"limits-v3.json":"limits.json";
+        var limits=Read<Limit[]>(Path.Combine(root,source));
+        var rows=limits.Take(40).Select(r=>
+        {
+            var schedule=r.Schedule??new RuleSchedule(r.StartMinute==r.EndMinute?[]:[new(r.StartMinute,r.EndMinute)],
+                r.DaysMask==0?127:r.DaysMask);
+            if(!schedule.Valid || r.QuotaPeriod is not ("Month" or "Week" or "Day") ||
+                r.Protocol is not ("Any" or "TCP" or "UDP")) throw new InvalidDataException();
+            var scope=r.Path=="@Computer"?"machine":r.Path.StartsWith("@User:",StringComparison.Ordinal)?"user":"app";
+            return new {scope,subject=Id(scope,r.Path),inheritedByMatchingApps=scope!="app",
+                r.Enabled,inSchedule=schedule.IsActiveAt(now),downloadKiBps=r.Download,uploadKiBps=r.Upload,
+                r.BlockDownload,r.BlockUpload,r.Weight,r.QuotaMiB,r.QuotaPeriod,r.Protocol,
+                endpointRestricted=!string.IsNullOrEmpty(r.Address) || r.LocalPort!=0 || r.RemotePort!=0,
+                network=r.NetworkId switch {""=>"any","@Metered"=>"metered",_=>"selected"}};
+        }).ToArray();
+        return new {source,rows,omitted=limits.Length-rows.Length,
+            interpretation="Machine and matching user limits can constrain apps alongside direct limits. Zero rate means no fixed cap. Nonzero quotas gate activation. Network, quota, endpoint, user, weight and port ownership conditions are unverified. No live enforcement evidence."};
+    }
+
     record Rule(string Path,string Scope,bool Block,string Network="",RuleSchedule? Schedule=null);
     public object Access()
     {
@@ -112,6 +138,9 @@ sealed class Reports(string root,byte[] key,DateTimeOffset now)
                 var matches=active.Where(r=>(r.Network==network || r.Network=="") && (r.Scope==scope || r.Scope=="All"))
                     .OrderByDescending(r=>r.Network!="").ThenByDescending(r=>r.Scope!="All").ToArray();
                 if(matches.FirstOrDefault() is not {} winner) continue;
+                // A named network's category isn't stored here. Never present the global
+                // fallback as its winner when a category rule could intervene.
+                if(Guid.TryParseExact(network,"N",out _) && winner.Network=="") continue;
                 rows.Add(new {app=Id("app",group.Key),network=Target(network),scope,
                     action=winner.Block?"block":"allow",sourceNetwork=Target(winner.Network),sourceScope=winner.Scope,
                     inherited=winner.Network!=network || winner.Scope!=scope,scheduled=winner.Schedule!=null,
@@ -119,7 +148,7 @@ sealed class Reports(string root,byte[] key,DateTimeOffset now)
             }
         }
         return new {source="access.json",saved=rules.Length,inactive=rules.Count(r=>r.Schedule?.IsActiveAt(now)==false),
-            interpretation="Conditional saved policy only. Named network beats category beats global, then exact scope beats All. Named rows omit unknown category fallback: use matching category before global. Active adapters, other filters and enforcement unknown. Local means loopback.",
+            interpretation="Conditional saved policy only. Named network beats category beats global, then exact scope beats All. If no named row matches, consult the corresponding category, then global. Active adapters, other filters and enforcement unknown. Local means loopback.",
             rows=rows.Take(40),omitted=Math.Max(0,rows.Count-40)};
     }
 }
