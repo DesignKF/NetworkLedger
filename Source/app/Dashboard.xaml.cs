@@ -147,6 +147,8 @@ partial class Dashboard : Window
         bool small=ActualWidth<1110 || narrow || TablePanel.ActualWidth<880;
         Graph.Height=Home?double.NaN:Math.Clamp(ActualHeight-700-(CustomDates.IsVisible?48:0)-(Warning.IsVisible?44:0)-(HealthStrip.IsVisible?38:0),80,206);
         bool compact=Home && TablePanel.ActualWidth<465;
+        ViewAllLabel.Visibility=ShowIf(!compact);
+        TableTitle.FontSize=compact?15:18;
         if(fitted==(narrow,small,compact,Rules)) return;
         fitted=(narrow,small,compact,Rules);
         Programs.Columns[3].Visibility=ShowIf(!Rules);

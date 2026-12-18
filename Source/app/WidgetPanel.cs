@@ -19,7 +19,10 @@ partial class Dashboard
         double width=ChartPanel.ActualWidth;
         bool compact=Home && width<860;
         ChartLegend.Visibility=ShowIf(!compact);
-        CompactLegend.Visibility=ShowIf(compact);
+        bool shortPlot=Home && ChartPanel.ActualHeight<218;
+        CompactLegend.Visibility=ShowIf(compact && !shortPlot);
+        ChartPanel.Padding=shortPlot?new Thickness(8,4,8,4):new Thickness(14,10,14,10);
+        ChartTitle.FontSize=Home && width<355?15:18;
         bool split=Home && width<580;
         DockPanel.SetDock(ChartOptions,split?Dock.Bottom:Dock.Right);
         ChartOptions.Margin=split?new Thickness(0,6,0,0):new Thickness(0);
@@ -150,6 +153,19 @@ partial class Dashboard
         Handle(1,0,"↔",Cursors.SizeWE);
         Handle(0,-1,"↕",Cursors.SizeNS);
         Handle(0,1,"↕",Cursors.SizeNS);
+        slot.SizeChanged+=(_,_)=>
+        {
+            bool small=slot.ActualHeight<100 || slot.ActualWidth<192;
+            foreach(var grip in slot.Children.OfType<Thumb>())
+            {
+                bool center=grip.Cursor==Cursors.SizeAll;
+                bool vertical=grip.Cursor==Cursors.SizeNS;
+                bool horizontal=grip.Cursor==Cursors.SizeWE;
+                if(center)grip.Tag=small?"✥":"↔  "+titles[id];
+                grip.Width=small?(vertical?32:center?34:19):center?double.NaN:vertical?48:26;
+                grip.Height=small?(horizontal || center?24:19):center?32:horizontal?40:26;
+            }
+        };
 
         void Handle(int horizontal,int vertical,string glyph,Cursor cursor)
         {
@@ -261,6 +277,22 @@ partial class Dashboard
         panel.Children.Add(heading);
         panel.Children.Add(new ScrollViewer{Content=rankings,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Padding=new Thickness(0,0,12,0)});
         bars.Child=panel;
+        System.Windows.Automation.AutomationProperties.SetName(bars,heading.Text);
+        bars.SizeChanged+=(_,_)=>
+        {
+            bool compact=bars.ActualWidth<380 || bars.ActualHeight<158;
+            bars.Padding=compact?new Thickness(8,6,8,4):new Thickness(16,12,16,8);
+            heading.FontSize=compact?15:18;
+            foreach(DockPanel row in rankings.Children)
+            {
+                var name=(TextBlock)row.Children[0];
+                var value=(TextBlock)row.Children[1];
+                name.Width=compact?Math.Clamp(bars.ActualWidth*.35,80,132):150;
+                value.Width=compact?76:94;
+                name.FontSize=value.FontSize=compact?12:14;
+                row.Height=compact?25:30;
+            }
+        };
         for(int i=0;i<8;i++)
         {
             var row=new DockPanel{Height=30};
@@ -292,6 +324,7 @@ partial class Dashboard
             if(previous.Key!=app?.Key || previous.Total!=bytes || previous.Units!=Usage.Units || row.Tag==null)
             {
                 ((TextBlock)row.Children[0]).Text=app?.Name??"No usage yet";
+                row.ToolTip=app?.Name;
                 ((TextBlock)row.Children[1]).Text=app==null?"":Usage.Size(bytes);
                 shownBars[i]=(app?.Key,bytes,Usage.Units);
                 row.Tag=true;

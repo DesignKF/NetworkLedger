@@ -221,6 +221,26 @@ static class LayoutWorkflow
             Check(w.WidgetGrid.Children.Count==7 && w.ChartPanel.Parent==w.WidgetGrid.Children[0],"redock preserves placement");
             var saved=System.Text.Json.JsonSerializer.Deserialize<ViewPreferences>(File.ReadAllText(Path.Combine(dir.FullName,"view.json")))!;
             Check(saved.InspectorWidth==384 && saved.CustomLayout && saved.Placements?[5].Height==448,"save pane width and widget positions");
+            view.Placements=[new(0,196,124,68),new(136,196,124,68),new(272,196,124,68),new(408,196,104,68),
+                new(0,0,310,184),new(0,276,348,176),new(322,0,248,118)];
+            Check(Placement.Valid(view.Placements),"minimum content layout");
+            Invoke("ArrangeBoard");Invoke("Refresh");
+            w.WidgetScroll.ScrollToHome();
+            Paint(w,"minimum");
+            Check(w.Graph.ActualHeight>=69 && w.Graph.ActualWidth>=201 && w.ChartTitle.IsVisible &&
+                w.ChartRange.IsVisible && w.OverlayBox.IsVisible && !w.CompactLegend.IsVisible,"compact chart retains plot and primary controls");
+            Check(w.TotalValue.IsVisible && w.DownValue.IsVisible && w.UpValue.IsVisible && w.AppCountValue.IsVisible &&
+                w.TotalValue.FontSize>=18 && w.ViewAll.IsVisible && !w.ViewAllLabel.IsVisible && w.Programs.ActualHeight>=90,
+                "compact values and applications table remain readable");
+            w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Paint(w,"minimum-edit");
+            foreach(Grid slot in w.WidgetGrid.Children.OfType<Grid>())
+            {
+                var grips=slot.Children.OfType<Thumb>().Select(g=>new Rect(g.TranslatePoint(new Point(),slot),g.RenderSize)).ToArray();
+                Check(grips.Length==9 && grips.Where((g,i)=>grips.Skip(i+1).Any(g.IntersectsWith)).Count()==0,
+                    $"compact grips remain distinct on {slot.Tag}");
+            }
+            Invoke("CancelLayout",w,new RoutedEventArgs());
             view.CustomLayout=false;
             view.Columns=true;
             Invoke("ArrangeBoard");

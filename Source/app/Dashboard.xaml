@@ -422,8 +422,8 @@
      <DockPanel Margin="12,0,4,0">
       <Button DockPanel.Dock="Right" Content="Columns" Style="{StaticResource Flat}" Click="ChooseColumns" ToolTip="Drag headers to reorder. Right-click any column header to customize."/>
       <Button x:Name="DetachTable" DockPanel.Dock="Right" Tag="5" Click="DetachClick" Style="{StaticResource Flat}" ToolTip="Detach top applications"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8A7;"/></Button>
-      <Button DockPanel.Dock="Right" x:Name="ViewAll" Click="OpenApps" Style="{StaticResource Flat}" VerticalAlignment="Center">
-       <StackPanel Orientation="Horizontal"><TextBlock Text="View all apps"/><TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE72A;" Margin="9,0,0,0"/></StackPanel>
+      <Button DockPanel.Dock="Right" x:Name="ViewAll" AutomationProperties.Name="View all applications" ToolTip="View all applications" Click="OpenApps" Style="{StaticResource Flat}" VerticalAlignment="Center">
+       <StackPanel Orientation="Horizontal"><TextBlock x:Name="ViewAllLabel" Text="View all apps"/><TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE72A;" Margin="9,0,0,0"/></StackPanel>
       </Button>
       <Button DockPanel.Dock="Right" x:Name="ResetHistory" Click="AllHistory" Style="{StaticResource Flat}" Content="Show all apps" VerticalAlignment="Center"/>
       <StackPanel DockPanel.Dock="Right" x:Name="FirewallTabs" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">

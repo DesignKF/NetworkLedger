@@ -163,6 +163,11 @@ static class PointerWorkflow
             w=Open();
             Drag(w,w.LayoutButton);
             Check(Draft().SequenceEqual(custom),"custom arrangement survives restart");
+            Drag(w,Grip(0,HorizontalAlignment.Right,VerticalAlignment.Bottom),-118,-42);
+            Check(Draft()[0].Width==Placement.MinWidth(0) && Draft()[0].Height==Placement.MinHeight(0),"metric shrinks to its compact limit");
+            Place(0,502,373);
+            Drag(w,Grip(0,HorizontalAlignment.Right,VerticalAlignment.Bottom),42,17);
+            Check(Draft()[0].Width==166 && Draft()[0].Height==85,"compact corner still draggable");
             Drag(w,w.EditTools.Children.OfType<Button>().First());
             w.Shutdown();w.Close();Pump();
             File.WriteAllText(file,JsonSerializer.Serialize(new ViewPreferences{CustomLayout=true,Placements=edited,SidebarCollapsed=true}));

@@ -5,8 +5,10 @@ readonly record struct Placement(double X,double Y,double Width,double Height)
 {
     public double Right=>X+Width;
     public double Bottom=>Y+Height;
-    public static double MinWidth(int id)=>id<4?160:390;
-    public static double MinHeight(int id)=>id<4?94:210;
+    // Keep room for a label and value, plot plus two tool rows, a table row
+    // below the headers, or two ranked bars. Measurements are WPF DIPs.
+    public static double MinWidth(int id)=>id switch{3=>104,4=>310,5=>348,6=>248,_=>124};
+    public static double MinHeight(int id)=>id switch{4=>184,5=>176,6=>118,_=>68};
 
     public bool Fits(int id,Placement[] peers)
     {

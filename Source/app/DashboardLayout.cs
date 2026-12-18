@@ -174,7 +174,22 @@ partial class Dashboard
             var detail=cardDetails[i]=new TextBlock{FontSize=12,MaxWidth=180,TextTrimming=TextTrimming.CharacterEllipsis,LineHeight=19,Margin=new Thickness(0,10,0,0),Visibility=Visibility.Collapsed};
             detail.SetResourceReference(ForegroundProperty,"Muted");
             content.Children.Add(detail);
-            tile.SizeChanged+=(_,_)=>detail.Visibility=ShowIf(Home && tile.ActualHeight>=146);
+            System.Windows.Automation.AutomationProperties.SetName(tile,titles[i]);
+            System.Windows.Automation.AutomationProperties.SetName(button,"Detach "+titles[i]);
+            var header=(StackPanel)content.Children[0];
+            var label=(TextBlock)header.Children[1];
+            var value=(TextBlock)content.Children[1];
+            tile.SizeChanged+=(_,_)=>
+            {
+                bool compact=tile.ActualWidth<158 || tile.ActualHeight<88;
+                tile.Padding=compact?new Thickness(7,4,5,4):new Thickness(12,8,8,8);
+                ((Viewbox)grid.Children[0]).Margin=compact?new Thickness(0):new Thickness(0,0,20,0);
+                header.Children[0].Visibility=ShowIf(!compact);
+                label.Margin=compact?new Thickness(0):new Thickness(9,0,0,0);
+                label.FontSize=compact?12:14;
+                value.FontSize=compact?19:26;
+                detail.Visibility=ShowIf(Home && !compact && tile.ActualHeight>=146);
+            };
             Cards.ColumnDefinitions.Add(new());
             Grid.SetColumn(tile,2*i);
             if(i==3) continue;
@@ -528,7 +543,7 @@ partial class Dashboard
             Grid.SetColumn(tiles[i],slot*2);
             bool visible=!Home || Docked(i);
             tiles[i].Visibility=ShowIf(visible);
-            cardDetails[i].Visibility=ShowIf(Home && tiles[i].ActualHeight>=146);
+            cardDetails[i].Visibility=ShowIf(Home && tiles[i].ActualWidth>=158 && tiles[i].ActualHeight>=146);
             ((Grid)tiles[i].Child).Children[1].Visibility=ShowIf(Home);
             var col=Cards.ColumnDefinitions[2*slot];
             col.MinWidth=visible?134:0;

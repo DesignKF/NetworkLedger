@@ -22,3 +22,23 @@ jobs:
       - name: Verify keyboard, scaling, redocking and persisted layouts
         if: always()
         run: ./Source/smoke/bin/Release/net10.0-windows10.0.19041.0/Ledger.Smoke.exe --layout
+      - name: Review compact fixture
+        if: always()
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Get-ChildItem Source/smoke/bin -Recurse -Filter 'layout-minimum*.png' | ForEach-Object {
+            $img=[Drawing.Image]::FromFile($_.FullName)
+            $output=[IO.MemoryStream]::new()
+            $img.Save($output,[Drawing.Imaging.ImageFormat]::Jpeg)
+            $data=[Convert]::ToBase64String($output.ToArray())
+            for ($i=0; $i -lt $data.Length; $i+=7000) {
+              Write-Host "Preview-$($_.BaseName) $($data.Substring($i,[Math]::Min(7000,$data.Length-$i)))"
+            }
+            $img.Dispose()
+            $output.Dispose()
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compact-layout
+          path: Source/smoke/bin/**/layout-minimum*.png
