@@ -86,7 +86,6 @@ partial class Dashboard
     bool Docked(int i)=>!widgets.ContainsKey(i);
     void InitializeView()
     {
-        BuildBars();
         bool migratedDevicesLayout=false;
         try
         {
@@ -126,6 +125,10 @@ partial class Dashboard
             }
         }
         catch(Exception e){invalidView=true;viewError="Check view.json. "+e.Message;}
+        // Old row layouts have no pixel width. Resolve them once against the normal desktop size,
+        // never against an inspector-constrained board or a transient narrow window.
+        if(view.CustomLayout && !Placement.Valid(view.Placements))
+            view.Placements=Placement.Migrate(Width-view.NavigationWidth-74,view.WidgetOrder,view.WidgetSpans,view.WidgetHeights);
         if(migratedDevicesLayout) SaveView();
         Usage.Units=(UnitMode)view.Units;
         Graph.LogScale=view.LogScale;
@@ -268,7 +271,7 @@ partial class Dashboard
     internal static void StylePill(Button button,bool active)
     {
         button.SetResourceReference(BackgroundProperty,active?"NavSelected":"PanelFill");
-        button.SetResourceReference(ForegroundProperty,active?"Accent":"Ink");
+        button.SetResourceReference(ForegroundProperty,active?"Blue":"Ink");
         button.SetResourceReference(BorderBrushProperty,active?"Accent":"CardEdge");
         button.FontWeight=active?FontWeights.SemiBold:FontWeights.Normal;
     }

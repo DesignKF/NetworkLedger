@@ -257,7 +257,7 @@
       </StackPanel>
       <StackPanel>
        <TextBlock Style="{StaticResource Heading}" Text="Where does your data go?"/>
-       <TextBlock TextWrapping="Wrap" Margin="0,5,0,0" Text="Network Ledger counts data sent and received by apps on this PC while monitoring runs. Existing reports work without elevation. New live recordings need administrator access. It doesn’t show message contents or your whole household’s usage. Choose Internet to exclude local transfers. No AI setup is needed."/>
+       <TextBlock TextWrapping="Wrap" Margin="0,5,0,0" Text="This PC’s apps are measured by bytes sent and received. Reports don’t show message contents or other devices’ usage. Live recording needs administrator access. Reading saved reports needs neither elevation nor AI."/>
       </StackPanel>
      </DockPanel>
     </Border>
@@ -309,8 +309,8 @@
     <Border Style="{StaticResource Panel}" Margin="6,0" Padding="16,13,6,14">
      <StackPanel>
       <StackPanel Orientation="Horizontal">
-       <Border Width="28" Height="28" CornerRadius="8" Background="#E6EDFF">
-        <TextBlock Style="{StaticResource Glyph}" Text="&#xE9D2;" Foreground="#3B5EC9" HorizontalAlignment="Center"/>
+       <Border Width="28" Height="28" CornerRadius="8" Background="{DynamicResource NavSelected}">
+        <TextBlock Style="{StaticResource Glyph}" Text="&#xE9D2;" Foreground="{DynamicResource Blue}" HorizontalAlignment="Center"/>
        </Border>
        <TextBlock Text="Total usage" VerticalAlignment="Center" Margin="9,0,0,0" Foreground="{DynamicResource Muted}"/>
       </StackPanel>
@@ -320,8 +320,8 @@
     <Border Style="{StaticResource Panel}" Margin="6,0" Padding="16,13,6,14">
      <StackPanel>
       <StackPanel Orientation="Horizontal">
-       <Border Width="28" Height="28" CornerRadius="8" Background="#E1F1FF">
-        <TextBlock Style="{StaticResource Glyph}" Text="&#xE896;" Foreground="#096AC5" HorizontalAlignment="Center"/>
+       <Border Width="28" Height="28" CornerRadius="8" Background="{DynamicResource NavSelected}">
+        <TextBlock Style="{StaticResource Glyph}" Text="&#xE896;" Foreground="{DynamicResource Download}" HorizontalAlignment="Center"/>
        </Border>
        <TextBlock Text="Downloaded" VerticalAlignment="Center" Margin="9,0,0,0" Foreground="{DynamicResource Muted}"/>
       </StackPanel>
@@ -331,8 +331,8 @@
     <Border Style="{StaticResource Panel}" Margin="6,0" Padding="16,13,6,14">
      <StackPanel>
       <StackPanel Orientation="Horizontal">
-       <Border Width="28" Height="28" CornerRadius="8" Background="#DDF6F1">
-        <TextBlock Style="{StaticResource Glyph}" Text="&#xE898;" Foreground="#007D70" HorizontalAlignment="Center"/>
+       <Border Width="28" Height="28" CornerRadius="8" Background="{DynamicResource NavSelected}">
+        <TextBlock Style="{StaticResource Glyph}" Text="&#xE898;" Foreground="{DynamicResource Upload}" HorizontalAlignment="Center"/>
        </Border>
        <TextBlock Text="Uploaded" VerticalAlignment="Center" Margin="9,0,0,0" Foreground="{DynamicResource Muted}"/>
       </StackPanel>
@@ -342,8 +342,8 @@
     <Border Style="{StaticResource Panel}" Margin="6,0" Padding="16,13,6,14">
      <StackPanel>
       <StackPanel Orientation="Horizontal">
-       <Border Width="28" Height="28" CornerRadius="8" Background="#F0E9FF">
-        <TextBlock Style="{StaticResource Glyph}" Text="&#xE71D;" Foreground="#784DC4" HorizontalAlignment="Center"/>
+       <Border Width="28" Height="28" CornerRadius="8" Background="{DynamicResource NavSelected}">
+        <TextBlock Style="{StaticResource Glyph}" Text="&#xE71D;" Foreground="{DynamicResource Blue}" HorizontalAlignment="Center"/>
        </Border>
        <TextBlock Text="Apps used" VerticalAlignment="Center" Margin="9,0,0,0" Foreground="{DynamicResource Muted}"/>
       </StackPanel>

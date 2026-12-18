@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -31,7 +30,13 @@ partial class Dashboard
     {
         preview.Visibility=Visibility.Collapsed;
         WidgetGrid.Children.Remove(preview);
-        for(int i=0;i<6;i++) Module(i).IsHitTestVisible=true;
+        for(int i=0;i<7;i++)
+        {
+            var content=i==6?bars:Module(i);
+            content.ClearValue(IsHitTestVisibleProperty);
+            content.ClearValue(OpacityProperty);
+            content.ClearValue(KeyboardNavigation.TabNavigationProperty);
+        }
         WidgetScroll.Visibility=Visibility.Collapsed;
         Board.RowDefinitions[1].Height=Board.RowDefinitions[3].Height=GridLength.Auto;
         foreach(Grid slot in WidgetGrid.Children) slot.Children.Clear();
@@ -48,7 +53,7 @@ partial class Dashboard
     readonly Border preview=new(){BorderThickness=new Thickness(3),IsHitTestVisible=false,Visibility=Visibility.Collapsed};
     double CanvasWidth=>Math.Max(680,Board.ActualWidth-22);
 
-    void Position(Grid slot,Placement area)
+    static void Position(Grid slot,Placement area)
     {
         Canvas.SetLeft(slot,area.X);
         Canvas.SetTop(slot,area.Y);
@@ -74,6 +79,7 @@ partial class Dashboard
         if(!Placement.Valid(layout))
             layout=Placement.Migrate(CanvasWidth,view.WidgetOrder,view.WidgetSpans,view.WidgetHeights);
         if(arranging) draft=layout;
+        if(bars.Child==null) BuildBars();
         for(int i=0;i<6;i++)
         {
             var module=Module(i);
@@ -87,6 +93,8 @@ partial class Dashboard
             var slot=new Grid{Tag=index,ClipToBounds=true};
             var content=index==6?bars:Module(index);
             content.IsHitTestVisible=!arranging;
+            KeyboardNavigation.SetTabNavigation(content,arranging?KeyboardNavigationMode.None:KeyboardNavigationMode.Continue);
+            if(arranging) content.Opacity=.65;
             slot.Children.Add(content);
             Position(slot,layout[index]);
             if(arranging) AddMoveControl(slot,index);
@@ -110,6 +118,8 @@ partial class Dashboard
         void Handle(Button handle,bool sizing)
         {
             slot.Children.Add(handle);
+            handle.SetResourceReference(BackgroundProperty,"Accent");
+            handle.SetResourceReference(ForegroundProperty,"OnAccent");
             string label=(sizing?"Resize ":"Move ")+titles[id];
             System.Windows.Automation.AutomationProperties.SetName(handle,label);
             handle.ToolTip=label+" · Drag or use arrows. Shift for larger steps. Enter to apply.";
@@ -123,7 +133,7 @@ partial class Dashboard
                 candidate=valid?p:null;
                 Canvas.SetLeft(preview,p.X);Canvas.SetTop(preview,p.Y);
                 preview.Width=p.Width;preview.Height=p.Height;
-                preview.SetResourceReference(Border.BorderBrushProperty,valid?"Accent":"BadInk");
+                preview.BorderBrush=Appearance.Brush(valid?"Accent":"BadInk");
                 preview.Visibility=Visibility.Visible;
                 LayoutStatus.Text=valid?$"{titles[id]}   {p.X}, {p.Y}   ·   {p.Width} × {p.Height}":"Occupied or outside canvas. Release to undo.";
             }
@@ -148,6 +158,12 @@ partial class Dashboard
             };
             handle.MouseMove+=(_,e)=>{
                 if(!handle.IsMouseCaptured)return;
+                // Scroll on input only, without a timer or a chart layout pass per pointer move.
+                var cursor=e.GetPosition(WidgetScroll);
+                if(cursor.X<16) WidgetScroll.LineLeft();
+                else if(cursor.X>WidgetScroll.ViewportWidth-16) WidgetScroll.LineRight();
+                if(cursor.Y<16) WidgetScroll.LineUp();
+                else if(cursor.Y>WidgetScroll.ViewportHeight-16) WidgetScroll.LineDown();
                 var delta=e.GetPosition(WidgetGrid)-start;
                 Show(delta.X,delta.Y);
             };
@@ -202,14 +218,17 @@ partial class Dashboard
 
     void UpdateBars(List<Entry> apps)
     {
-        if(!bars.IsVisible)return;
-        var top=apps.OrderByDescending(a=>a.Bytes.Total).Take(8).ToArray();
+        if(!gridActive || bars.Child==null)return;
+        // Home already has a descending total ranking unless the user sorted another column.
+        IReadOnlyList<Entry> top=sort==Ranking.Total && descending && focusApp==null && Search.Text.Length==0
+            ?displayed:apps.OrderByDescending(a=>a.Bytes.Total).Take(8).ToArray();
+        int count=Math.Min(8,Math.Min(apps.Count,top.Count));
         for(int i=0;i<8;i++)
         {
             var row=(DockPanel)rankings.Children[i];
-            row.Visibility=ShowIf(i==0 || i<top.Length);
-            if(i>0 && i>=top.Length)continue;
-            var app=top.ElementAtOrDefault(i);
+            row.Visibility=ShowIf(i==0 || i<count);
+            if(i>0 && i>=count)continue;
+            var app=i<count?top[i]:null;
             ((TextBlock)row.Children[0]).Text=app?.Name??"No usage yet";
             ((TextBlock)row.Children[1]).Text=app==null?"":Usage.Size(app.Bytes.Total);
             var scale=(ScaleTransform)row.Children[2].RenderTransform;

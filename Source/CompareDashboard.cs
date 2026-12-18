@@ -47,11 +47,21 @@ static class CompareDashboard
             }
             double navigation=clock.Elapsed.TotalMilliseconds/20;
             clock.Restart();
-            for(int i=0;i<40;i++){w.Width=1220-(i%20)*10;Paint();}
+            double wide=w.ActualWidth;
+            if(wide<=w.MinWidth) throw new InvalidOperationException("No space for resize benchmark");
+            int changes=0;
+            for(int i=0;i<40;i++)
+            {
+                double previous=w.ActualWidth;
+                w.Width=wide-(wide-w.MinWidth)*((i+1)%20)/19;
+                Paint();
+                if(Math.Abs(w.ActualWidth-previous)>.5) changes++;
+            }
+            if(changes<35) throw new InvalidOperationException($"Only {changes} actual window resizes");
             double resize=clock.Elapsed.TotalMilliseconds/40;
             if(Environment.GetEnvironmentVariable("LEDGER_SAMPLE_IMAGES")=="1")
             {
-                w.Width=1220;
+                w.Width=wide;
                 w.Background=Appearance.Brush("BaseFill");
                 void Snapshot(string name)
                 {

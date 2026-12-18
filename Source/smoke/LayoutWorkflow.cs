@@ -85,6 +85,7 @@ static class LayoutWorkflow
             typeof(Dashboard).GetField("blocked",flags)!.SetValue(w,blocks);
             typeof(Dashboard).GetField("firewall",flags)!.SetValue(w,firewall);
             w.Show();
+            w.Background=Appearance.Brush("BaseFill");
             Paint(w,"guide");
             Invoke("DismissGuide",w,new RoutedEventArgs());
             Paint(w,"dashboard");
@@ -103,12 +104,21 @@ static class LayoutWorkflow
             w.RuleApps.SelectedItem=w.RuleApps.Items.Cast<object>().Single(row=>
                 (string?)row.GetType().GetProperty("Key")?.GetValue(row)==rules[0].Path);
             Paint(w);
+            // Hosted desktops may cap the window at 1024 px. Exercise both the clamp and the full drag.
+            if(w.Inspector.MaxWidth<384)
+            {
+                Drag(w.InspectorGrip,-56);Paint(w);
+                Check(w.Inspector.ActualWidth==w.Inspector.MaxWidth,"inspector respects workspace bound");
+                Drag(w.InspectorGrip,(int)w.Inspector.ActualWidth-328);
+                w.ApplySidebarState(true,save:false);Paint(w);
+            }
             Drag(w.InspectorGrip,-56);
             Paint(w,"rules");
             Check(w.Inspector.ActualWidth==384,$"rule side panel resize, actual {w.Inspector.ActualWidth}, saved {view.InspectorWidth}");
             Check(w.SavedAccess.Children.Count==2,$"saved rule button and timestamps for {w.InspectName.Text}, actual {w.SavedAccess.Children.Count}");
             CheckTrack((ScrollViewer)w.Inspector.Child);
             CheckTrack(w.SpeedPage);
+            w.ApplySidebarState(false,save:false);
             w.Width=980;
             Paint(w,"rules-narrow");
             Check(w.Inspector.ActualWidth>=300 && w.SpeedPage.ActualWidth+w.Inspector.ActualWidth<w.Workspace.ActualWidth,
@@ -123,6 +133,7 @@ static class LayoutWorkflow
             Drag(w.NavigationGrip,-20);
             Paint(w);
             Check(w.SidebarColumn.ActualWidth==204,"navigation returns to saved width");
+            if(w.Devices.DetailCard.MaxWidth<361) w.ApplySidebarState(true,save:false);
             w.Devices.Visibility=Visibility.Visible;
             w.Devices.DetailCard.Visibility=Visibility.Visible;
             Paint(w);
@@ -131,6 +142,7 @@ static class LayoutWorkflow
             Check(w.Devices.DetailCard.ActualWidth==361 && view.DeviceWidth==361,"device details width");
             w.Devices.DetailCard.Visibility=Visibility.Collapsed;
             w.Devices.Visibility=Visibility.Collapsed;
+            w.ApplySidebarState(false,save:false);
             w.HomeNav.IsChecked=true;
             Paint(w);
             w.AppsNav.IsChecked=true;
