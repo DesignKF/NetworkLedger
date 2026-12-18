@@ -221,7 +221,7 @@ partial class Dashboard : Window
             else RefreshFirewallAsync();
         }
         if(FlowNav.IsChecked==true && showingPorts) RefreshListeningPorts();
-        if(Settings) { UpdateStartup(); UpdateServiceStatus(); }
+        if(Settings) { UpdateStartup(); UpdateServiceStatus(); RefreshMcp(); }
         if(DevicesNav.IsChecked==true) _=Devices.RefreshNetwork();
         if(toolsOpen) ToolsPaneView.OnActivated();
         ready=true;

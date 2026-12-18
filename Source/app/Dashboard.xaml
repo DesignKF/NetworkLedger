@@ -1019,6 +1019,17 @@
      </Border>
      <Border Style="{StaticResource Panel}" Padding="18,14" Margin="0,0,0,16">
       <StackPanel>
+       <TextBlock Text="AI clients · Local MCP" Style="{StaticResource Heading}"/>
+       <TextBlock Margin="0,6" TextWrapping="Wrap" Text="Any local client running as you can request read-only usage totals, device events and saved access decisions. Names, paths and addresses are hidden. Your client may send results to its provider."/>
+       <CheckBox x:Name="McpConsent" Content="Allow local clients to read reports" Click="ChangeMcp"/>
+       <TextBlock Margin="0,6" TextWrapping="Wrap" Text="Use this stdio command without arguments. Uncheck to revoke future reads, then disconnect in your client. Previously shared results stay with the client."/>
+       <TextBox x:Name="McpCommand" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="Local MCP command"/>
+       <Button HorizontalAlignment="Left" Margin="0,8,0,0" Content="Show latest activity (UTC)" Click="ShowMcpLog"/>
+       <TextBlock x:Name="McpActivity" TextWrapping="Wrap"/>
+      </StackPanel>
+     </Border>
+     <Border Style="{StaticResource Panel}" Padding="18,14" Margin="0,0,0,16">
+      <StackPanel>
        <DockPanel>
         <Button DockPanel.Dock="Right" Content="Check now" x:Name="CheckNow" Click="ManualCheck" Margin="10,0,0,0"/>
         <ComboBox DockPanel.Dock="Right" x:Name="Frequency" Width="156" AutomationProperties.Name="Update frequency" SelectionChanged="FrequencyChanged"/>
