@@ -25,7 +25,7 @@ partial class Dashboard
     }
     void DashboardKeyDown(object sender,KeyEventArgs e)
     {
-        if(arranging && e.Key==Key.Escape){arranging=false;ArrangeBoard();e.Handled=true;return;}
+        if(arranging && e.Key==Key.Escape){CancelLayout(sender,e);e.Handled=true;return;}
         if(Keyboard.Modifiers==ModifierKeys.Control && !e.IsRepeat)
         {
             if(e.Key==Key.B)

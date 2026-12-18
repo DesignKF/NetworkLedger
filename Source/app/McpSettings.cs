@@ -12,6 +12,7 @@ partial class Dashboard
         var file=new FileInfo(McpFile("mcp.enabled"));
         McpConsent.IsChecked=file.Exists && file.Length==32;
         AliasLookup.Visibility=ShowIf(McpConsent.IsChecked==true);
+        ClientSetup.Visibility=AliasLookup.Visibility;
         AppAlias.Clear();
         AliasResult.Text="";
         McpCommand.Text=Path.Combine(AppContext.BaseDirectory,"MCP","NetworkLedger.Mcp.exe");

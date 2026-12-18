@@ -14,6 +14,23 @@ const string other=@"D:\Apps\sample.exe";
 try
 {
     var ledger=new Ledger(temp);
+    foreach(double width in new[]{410d,680,950,1920,3840})
+    {
+        var board=Placement.Overview(width);
+        Check(Placement.Valid(board) && board[4].Y==0 && board[6].Width==board[4].Width &&
+            board[5].Height>board[1].Height,"landscape charts and tall applications at "+width);
+        var legacy=Placement.Migrate(width,[4,0,2,3,1,5],[1,2,1,1,4,2],[94,146,190,125,312,260]);
+        Check(Placement.Valid(legacy) && legacy[4].Y==0 && legacy[1].Height==146,"independent legacy heights");
+        var before=board.ToArray();
+        Check(!board[4].Change(4,0,40,true,false).Fits(4,board),"collision rejected");
+        var resized=board[5].Change(5,-13,73,true,false);
+        Check(resized.Fits(5,board) && resized.Height==509 && resized.Width==board[5].Width-13 &&
+            board.SequenceEqual(before),"independent unsnapped resize");
+        Check(board[5].Change(5,0,73,true,true).Height==512,"optional eight-unit snap");
+        Check(board[3].Change(3,0,200,false,false).Fits(3,board),"move to free space");
+        Check(System.Text.Json.JsonSerializer.Deserialize<Placement[]>(System.Text.Json.JsonSerializer.Serialize(board))!
+            .SequenceEqual(board),"placement round trip");
+    }
     await SharingRepairTests.Run(Check);
     await DeviceTests.Run(temp,Check);
     AlertTests.Run(temp,Check);

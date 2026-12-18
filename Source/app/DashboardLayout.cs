@@ -38,6 +38,8 @@ sealed class ViewPreferences
     public DateTimeOffset? LastCheck {get;set;}
     public int Scope {get;set;}
     public bool Columns {get;set;}
+    public Placement[]? Placements {get;set;}
+    public bool Snap {get;set;}
     public bool CustomLayout {get;set;}
     public double[] WidgetHeights {get;set;}=[94,94,94,94,210,210];
     public int[] WidgetOrder {get;set;}=[0,1,2,3,4,5];
@@ -78,7 +80,7 @@ partial class Dashboard
     bool invalidView,settingTheme;
     Border[] tiles=[];
     readonly TextBlock[] cardDetails=new TextBlock[4];
-    static readonly string[] titles=["Total usage","Downloaded","Uploaded","Apps used","Live traffic","Top applications"];
+    static readonly string[] titles=["Total usage","Downloaded","Uploaded","Apps used","Live traffic","Top applications","Usage by app"];
     readonly Dictionary<int,(Window Window,Action<WidgetData> Update)> widgets=new();
     MiniSpeedBar? miniBar;
     bool Docked(int i)=>!widgets.ContainsKey(i);
@@ -119,9 +121,14 @@ partial class Dashboard
             else
             {
                 view.DevicesColumnLayoutVersion=DevicesLayoutMigration.CurrentVersion;
+                Guide.Visibility=Visibility.Visible;
             }
         }
         catch(Exception e){invalidView=true;viewError="Check view.json. "+e.Message;}
+        // Old row layouts have no pixel width. Resolve them once against the normal desktop size,
+        // never against an inspector-constrained board or a transient narrow window.
+        if(view.CustomLayout && !Placement.Valid(view.Placements))
+            view.Placements=Placement.Migrate(Width-view.NavigationWidth-74,view.WidgetOrder,view.WidgetSpans,view.WidgetHeights);
         if(migratedDevicesLayout) SaveView();
         Usage.Units=(UnitMode)view.Units;
         Graph.LogScale=view.LogScale;
@@ -180,6 +187,7 @@ partial class Dashboard
     }
     void ShowCardDetails(List<Entry> apps,Traffic sum)
     {
+        UpdateBars(apps);
         cardDetails[0].Text=$"↓  {Usage.Size(sum.Down)} downloaded\n↑  {Usage.Size(sum.Up)} uploaded";
         string Leading(Func<Entry,long> bytes)
         {
@@ -263,7 +271,7 @@ partial class Dashboard
     internal static void StylePill(Button button,bool active)
     {
         button.SetResourceReference(BackgroundProperty,active?"NavSelected":"PanelFill");
-        button.SetResourceReference(ForegroundProperty,active?"Accent":"Ink");
+        button.SetResourceReference(ForegroundProperty,active?"Blue":"Ink");
         button.SetResourceReference(BorderBrushProperty,active?"Accent":"CardEdge");
         button.FontWeight=active?FontWeights.SemiBold:FontWeights.Normal;
     }
@@ -480,8 +488,10 @@ partial class Dashboard
     static GridLength Stars(double weight)=>new(weight,GridUnitType.Star);
     void ArrangeBoard()
     {
-        if(!Home) arranging=false;
-        LayoutButton.Content=arranging?"Done":"Edit";
+        if(!Home){arranging=false;draft=null;Guide.Visibility=Visibility.Collapsed;}
+        EditTools.Visibility=ShowIf(arranging);
+        WidgetOptions.IsEnabled=!arranging;
+        LayoutButton.Content=arranging?"Save layout":"Edit layout";
         WidgetOptions.Visibility=LayoutButton.Visibility=DetachChart.Visibility=DetachTable.Visibility=ShowIf(Home);
         if(gridActive) RestoreBoard();
         gridActive=UsesGrid;
@@ -546,18 +556,57 @@ partial class Dashboard
         if(Docked(5) && SideSplit.Visibility!=Visibility.Visible) view.Heights[2]=Board.RowDefinitions[Docked(4)?4:2].Height.Value;
         SaveView();
     }
+    void DismissGuide(object sender,RoutedEventArgs e)
+    {
+        Guide.Visibility=Visibility.Collapsed;
+        SaveView();
+        LayoutButton.Focus();
+    }
+    void SeeUsage(object sender,RoutedEventArgs e)
+    {
+        DismissGuide(sender,e);
+        AppsNav.IsChecked=true;
+        Search.Focus();
+    }
+    void ReplayGuide(object sender,RoutedEventArgs e)
+    {
+        HomeNav.IsChecked=true;
+        Guide.Visibility=Visibility.Visible;
+        SeeApps.Focus();
+    }
+    void CancelLayout(object sender,RoutedEventArgs e)
+    {
+        arranging=false;
+        draft=null;
+        ArrangeBoard();
+        LayoutButton.Focus();
+    }
+    void ResetDraft(object sender,RoutedEventArgs e)
+    {
+        draft=Placement.Overview(CanvasWidth);
+        ArrangeBoard();
+        WidgetScroll.ScrollToHome();
+    }
     void LayoutClick(object sender,RoutedEventArgs e)
     {
-        if(arranging){arranging=false;ArrangeBoard();SaveView();return;}
-        if(!view.CustomLayout)
+        if(arranging)
         {
-            view.WidgetSpans[4]=view.WidgetSpans[5]=view.Columns?2:4;
-            for(int i=0;i<6;i++)
-                if(Docked(i)) view.WidgetHeights[i]=Math.Clamp(Module(i).ActualHeight,i<4?94:210,1600);
+            if(!Placement.Valid(draft))return;
+            view.Placements=draft;
+            view.CustomLayout=true;
+            view.Snap=SnapLayout.IsChecked==true;
+            SaveView();
+            CancelLayout(sender,e);
+            return;
         }
-        view.CustomLayout=true;
+        Guide.Visibility=Visibility.Collapsed;
+        SnapLayout.IsChecked=view.Snap;
+        draft=Placement.Valid(view.Placements)?view.Placements!.ToArray():
+            view.CustomLayout?Placement.Migrate(CanvasWidth,view.WidgetOrder,view.WidgetSpans,view.WidgetHeights):
+            Placement.Overview(CanvasWidth);
         arranging=true;
         ArrangeBoard();
+        Refresh();
     }
     void WidgetOptionsClick(object sender,RoutedEventArgs e)
     {
@@ -569,7 +618,7 @@ partial class Dashboard
             menu.Items.Add(item);
         }
 
-        Option("Custom grid",()=>view.CustomLayout=true,view.CustomLayout);
+        Option("Custom layout",()=>{view.Placements??=Placement.Overview(CanvasWidth);view.CustomLayout=true;},view.CustomLayout);
         Option("Stack chart and apps",()=>{view.Columns=false;view.CustomLayout=false;},!view.CustomLayout && !view.Columns);
         Option("Side by side",()=>{view.Columns=true;view.CustomLayout=false;},!view.CustomLayout && view.Columns);
         menu.Items.Add(new Separator());
@@ -581,7 +630,7 @@ partial class Dashboard
             foreach(var widget in widgets.Values.ToArray()) widget.Window.Close();
             var defaults=new ViewPreferences();
             view.WidgetHeights=defaults.WidgetHeights;view.Widths=defaults.Widths;view.Heights=defaults.Heights;view.Columns=false;
-            view.WidgetBounds.Clear();
+            view.WidgetBounds.Clear();view.Placements=null;
             view.CustomLayout=false;view.WidgetOrder=defaults.WidgetOrder;view.WidgetSpans=defaults.WidgetSpans;
         });
         menu.IsOpen=true;

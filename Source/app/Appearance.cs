@@ -41,7 +41,7 @@ static class Appearance
     {
         foreach(var (key,light,night) in surfaces)
         {
-            var color=Mix(Dark?night:light,accent,percent/100d);
+            var color=SystemParameters.HighContrast?SystemColors.WindowColor:Mix(Dark?night:light,accent,percent/100d);
             // Keep the resource identity stable during a drag. Only the four fills change.
             // Application resources normally freeze freezables. A binding keeps these
             // four brushes responsive without invalidating the whole resource dictionary.
@@ -60,7 +60,7 @@ static class Appearance
     public static void Apply(Application app,bool dark,ViewPreferences? view=null)
     {
         Dark=dark;
-        Color accent=Parse(view?.Accent??LogoBlue);
+        Color accent=SystemParameters.HighContrast?SystemColors.HighlightColor:Parse(view?.Accent??LogoBlue);
         void Put(object key,Color color)
         {
             if(app.Resources.Contains(key) && app.Resources[key] is SolidColorBrush existing && existing.Color==color) return;
@@ -102,6 +102,14 @@ static class Appearance
         Set("WarnInk","#74420D","#FFDD99");
         Set("Download",view?.Download??"#1676E8",view?.Download??"#61B2FF");
         Set("Upload",view?.Upload??"#049E8B",view?.Upload??"#49CEBC");
+        if(SystemParameters.HighContrast)
+        {
+            foreach(string key in new[]{"Ink","Muted","CardEdge","RulesLine","Green","Blue","BadInk","WarnInk","Download","Upload"})
+                Put(key,SystemColors.WindowTextColor);
+            foreach(string key in new[]{"OnlineFill","NavSelected","RowSelected","HoverFill","AppTrack","BadFill","WarnFill"})
+                Put(key,SystemColors.WindowColor);
+            Put("OnAccent",SystemColors.HighlightTextColor);
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]

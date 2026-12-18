@@ -185,6 +185,7 @@ partial class Dashboard
         UploadLimit.Text=cap.Upload.ToString();
         BlockDownload.IsChecked=cap.BlockDownload;
         BlockUpload.IsChecked=cap.BlockUpload;
+        RuleFilters.IsExpanded=netId!="" || CapAddress.Text!="" || cap.RemotePort!=0 || cap.LocalPort!=0 || CapProtocol.SelectedIndex>0;
         CapEditor.Visibility=Visibility.Visible;
         SpeedPage.ScrollToTop();
         if(DownloadLimit.IsEnabled){DownloadLimit.Focus();DownloadLimit.SelectAll();}

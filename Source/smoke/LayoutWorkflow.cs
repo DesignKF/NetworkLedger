@@ -85,6 +85,10 @@ static class LayoutWorkflow
             typeof(Dashboard).GetField("blocked",flags)!.SetValue(w,blocks);
             typeof(Dashboard).GetField("firewall",flags)!.SetValue(w,firewall);
             w.Show();
+            w.Background=Appearance.Brush("BaseFill");
+            Paint(w,"guide");
+            Invoke("DismissGuide",w,new RoutedEventArgs());
+            Paint(w,"dashboard");
             w.RulesNav.IsChecked=true;
             Paint(w,"firewall");
             Check(w.Programs.Columns[7].Visibility==Visibility.Visible,"firewall dates column");
@@ -97,13 +101,24 @@ static class LayoutWorkflow
             w.LimitsNav.IsChecked=true;
             w.Height=660;
             Paint(w);
-            w.RuleApps.SelectedIndex=1;
+            w.RuleApps.SelectedItem=w.RuleApps.Items.Cast<object>().Single(row=>
+                (string?)row.GetType().GetProperty("Key")?.GetValue(row)==rules[0].Path);
             Paint(w);
+            // Hosted desktops may cap the window at 1024 px. Exercise both the clamp and the full drag.
+            if(w.Inspector.MaxWidth<384)
+            {
+                Drag(w.InspectorGrip,-56);Paint(w);
+                Check(w.Inspector.ActualWidth==w.Inspector.MaxWidth,"inspector respects workspace bound");
+                Drag(w.InspectorGrip,(int)w.Inspector.ActualWidth-328);
+                w.ApplySidebarState(true,save:false);Paint(w);
+            }
             Drag(w.InspectorGrip,-56);
             Paint(w,"rules");
-            Check(w.Inspector.ActualWidth==384 && w.SavedAccess.Children.Count==2,"rule side panel resize and saved timestamps");
+            Check(w.Inspector.ActualWidth==384,$"rule side panel resize, actual {w.Inspector.ActualWidth}, saved {view.InspectorWidth}");
+            Check(w.SavedAccess.Children.Count==2,$"saved rule button and timestamps for {w.InspectName.Text}, actual {w.SavedAccess.Children.Count}");
             CheckTrack((ScrollViewer)w.Inspector.Child);
             CheckTrack(w.SpeedPage);
+            w.ApplySidebarState(false,save:false);
             w.Width=980;
             Paint(w,"rules-narrow");
             Check(w.Inspector.ActualWidth>=300 && w.SpeedPage.ActualWidth+w.Inspector.ActualWidth<w.Workspace.ActualWidth,
@@ -118,6 +133,7 @@ static class LayoutWorkflow
             Drag(w.NavigationGrip,-20);
             Paint(w);
             Check(w.SidebarColumn.ActualWidth==204,"navigation returns to saved width");
+            if(w.Devices.DetailCard.MaxWidth<361) w.ApplySidebarState(true,save:false);
             w.Devices.Visibility=Visibility.Visible;
             w.Devices.DetailCard.Visibility=Visibility.Visible;
             Paint(w);
@@ -126,6 +142,7 @@ static class LayoutWorkflow
             Check(w.Devices.DetailCard.ActualWidth==361 && view.DeviceWidth==361,"device details width");
             w.Devices.DetailCard.Visibility=Visibility.Collapsed;
             w.Devices.Visibility=Visibility.Collapsed;
+            w.ApplySidebarState(false,save:false);
             w.HomeNav.IsChecked=true;
             Paint(w);
             w.AppsNav.IsChecked=true;
@@ -136,29 +153,40 @@ static class LayoutWorkflow
             Check(w.Cards.Children.Count==7 && w.Cards.Children[4] is GridSplitter,"standard dashboard splitters available immediately after navigation");
             Paint(w);
             w.Height=790;
-            view.CustomLayout=true;
-            typeof(Dashboard).GetField("arranging",flags)!.SetValue(w,true);
-            Invoke("ArrangeBoard");
+            w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Paint(w,"editing");
-            Button MoveButton(int index)=>(Button)((StackPanel)((Grid)w.WidgetGrid.Children[index]).Children[2]).Children[0];
-            var button=MoveButton(0);
-            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var menu=button.ContextMenu!;
-            var swap=menu.Items.OfType<MenuItem>().Single(m=>m.Header.ToString()=="Swap with Live traffic");
-            menu.IsOpen=false;
-            swap.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Paint(w);
-            button=MoveButton(0);
-            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            menu=button.ContextMenu!;
-            menu.IsOpen=false;
-            menu.Items.OfType<MenuItem>().Single(m=>m.Header.ToString()=="Full width").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Paint(w);
-            Check(view.WidgetSpans[4]==4 && w.ChartPanel.ActualWidth>w.WidgetGrid.ActualWidth-2,"widget width command");
-            view.WidgetSpans[4]=2;
+            Check(w.EditTools.IsVisible && w.WidgetGrid.Children.Count==8,"seven widgets and preview");
+            var draft=(Placement[])typeof(Dashboard).GetField("draft",flags)!.GetValue(w)!;
+            Check(Placement.Valid(draft) && draft[4].Y==0 && draft[6].Y>draft[4].Y,"two chart layout");
+            var resize=(Button)w.WidgetGrid.Children.OfType<Grid>().Single(g=>(int)g.Tag==5).Children[2];
+            void Press(System.Windows.Input.Key key)=>resize.RaiseEvent(new System.Windows.Input.KeyEventArgs(
+                System.Windows.Input.Keyboard.PrimaryDevice,PresentationSource.FromVisual(w),Environment.TickCount,key)
+                {RoutedEvent=UIElement.PreviewKeyDownEvent});
+            Press(System.Windows.Input.Key.Right);
+            Press(System.Windows.Input.Key.Enter);
+            Check(draft[5].Width==Math.Floor(draft[4].Width*.66)+1,"unsnapped keyboard resize");
+            w.SnapLayout.IsChecked=true;
+            Press(System.Windows.Input.Key.Down);
+            Press(System.Windows.Input.Key.Enter);
+            Check(draft[5].Height==448 && draft[1].Height==100,"snapped height leaves neighbors unchanged");
+            Press(System.Windows.Input.Key.Right);
+            Press(System.Windows.Input.Key.Right);
+            Press(System.Windows.Input.Key.Enter);
+            Check(Placement.Valid(draft) && draft[5].Width==Math.Floor(draft[4].Width*.66)+1,"collision restores prior width");
             w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Paint(w,"grid");
-            Check(w.WidgetGrid.Children.Count==6 && w.ChartPanel.Parent==w.WidgetGrid.Children[0],"custom grid position");
+            var savedLayout=view.Placements!.ToArray();
+            foreach(double scale in new[]{1d,1.25,1.5})
+            {
+                w.Workspace.LayoutTransform=new ScaleTransform(scale,scale);
+                Paint(w);
+                Check(w.WidgetScroll.IsVisible && w.ChartPanel.ActualWidth>300 &&
+                    Math.Abs(w.ChartPanel.ActualWidth-savedLayout[4].Width)<2 &&
+                    savedLayout.SequenceEqual(view.Placements!),$"layout preserved at {scale:P0} workspace scale");
+            }
+            w.Workspace.LayoutTransform=Transform.Identity;
+            Paint(w);
+            Check(w.WidgetGrid.Children.Count==7 && w.ChartPanel.Parent==w.WidgetGrid.Children[0],"custom grid position");
             Check(w.DetachChart.TranslatePoint(new Point(w.DetachChart.ActualWidth,0),w.ChartPanel).X<w.ChartPanel.ActualWidth &&
                 w.DetachTable.TranslatePoint(new Point(w.DetachTable.ActualWidth,0),w.TablePanel).X<w.TablePanel.ActualWidth,
                 "widget buttons inside grid bounds");
@@ -190,9 +218,9 @@ static class LayoutWorkflow
             foreach(var window in windows) window.Close();
             w.HomeNav.IsChecked=true;
             Paint(w);
-            Check(w.WidgetGrid.Children.Count==6 && w.ChartPanel.Parent==w.WidgetGrid.Children[0],"redock preserves placement");
+            Check(w.WidgetGrid.Children.Count==7 && w.ChartPanel.Parent==w.WidgetGrid.Children[0],"redock preserves placement");
             var saved=System.Text.Json.JsonSerializer.Deserialize<ViewPreferences>(File.ReadAllText(Path.Combine(dir.FullName,"view.json")))!;
-            Check(saved.InspectorWidth==384 && saved.CustomLayout && saved.WidgetOrder[0]==4,"save pane width and widget positions");
+            Check(saved.InspectorWidth==384 && saved.CustomLayout && saved.Placements?[5].Height==448,"save pane width and widget positions");
             view.CustomLayout=false;
             view.Columns=true;
             Invoke("ArrangeBoard");

@@ -21,6 +21,11 @@ static class UpdateTests
         var discovery=Releases.Analyze(candidate,null,true,new Version(3,8,8));
         check(discovery.State==ReleaseCheckState.DownloadReady && discovery.NextRelease?.Version==new Version(3,8,9),
             "installed 3.8.8 discovers stable 3.8.9 Setup with SHA-256");
+        candidate=JsonSerializer.Serialize(new[]{new{tag_name="v4.0.0",draft=false,prerelease=false,
+            assets=new[]{new{name="NetworkLedger-4.0.0-Setup-win-x64.exe",digest=hash,size=bytes.Length}}}});
+        discovery=Releases.Analyze(candidate,null,true,new Version(3,8,9));
+        check(discovery.State==ReleaseCheckState.DownloadReady && discovery.NextRelease?.Version==new Version(4,0,0),
+            "installed 3.8.9 discovers stable 4.0.0 Setup with SHA-256");
         object Release(string version,bool installed=false,bool preview=false,bool draft=false,string? digest=null)=>new{
             tag_name="v"+version,draft,prerelease=preview,
             assets=new[]{new{name=Releases.PackageName(new Version(version),installed),digest=digest??hash,size=bytes.Length}}};
