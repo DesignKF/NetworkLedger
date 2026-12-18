@@ -11,6 +11,9 @@ partial class Dashboard
     {
         var file=new FileInfo(McpFile("mcp.enabled"));
         McpConsent.IsChecked=file.Exists && file.Length==32;
+        AliasLookup.Visibility=ShowIf(McpConsent.IsChecked==true);
+        AppAlias.Clear();
+        AliasResult.Text="";
         McpCommand.Text=Path.Combine(AppContext.BaseDirectory,"MCP","NetworkLedger.Mcp.exe");
     }
 
@@ -29,6 +32,22 @@ partial class Dashboard
         }
         catch { MessageBox.Show(this,"Could not change access. Check the displayed state and disconnect the client if needed.","Network Ledger"); }
         RefreshMcp();
+    }
+
+    void IdentifyMcpApp(object sender,RoutedEventArgs e)
+    {
+        try
+        {
+            var key=File.ReadAllBytes(McpFile("mcp.enabled"));
+            if(key.Length!=32) throw new InvalidDataException();
+            var yesterday=DateOnly.FromDateTime(DateTime.Today).AddDays(-1);
+            var paths=ledger.Read(yesterday,yesterday).Keys.Concat(access.Select(r=>r.Path))
+                .Concat(bandwidth.Limits.Where(c=>!c.Group).Select(c=>c.Path));
+            var match=paths.FirstOrDefault(path=>string.Equals(ReportAlias.For(key,"app",path),
+                AppAlias.Text.Trim(),StringComparison.OrdinalIgnoreCase));
+            AliasResult.Text=match??"No matching app in yesterday’s records or current rules.";
+        }
+        catch { AliasResult.Text="Local lookup unavailable."; }
     }
 
     void ShowMcpLog(object sender,RoutedEventArgs e)

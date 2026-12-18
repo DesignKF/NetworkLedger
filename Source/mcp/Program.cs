@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ModelContextProtocol.Protocol;
@@ -6,6 +5,7 @@ using ModelContextProtocol.Server;
 using NetworkLedger;
 
 var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"NetworkLedger");
+if (!Path.IsPathFullyQualified(root)) return 1;
 var grant = Path.Combine(root,"mcp.enabled");
 byte[]? Consent()
 {
@@ -49,10 +49,12 @@ CallToolResult Call(CallToolRequestParams? p)
         var path=Path.Combine(root,"mcp.activity");
         if(File.Exists(path) && (File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)
             return Reply("Activity log unavailable.");
-        using var log=new FileStream(path,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.Read);
+        using var gate=new FileStream(path+".lock",FileMode.OpenOrCreate,FileAccess.Write,FileShare.None);
+        using var log=new FileStream(path,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.Read|FileShare.Delete);
         if(log.Length>65536) return Reply("Activity log unavailable.");
         using var reader=new StreamReader(log,leaveOpen:true);
         var lines=reader.ReadToEnd().Split('\n',StringSplitOptions.RemoveEmptyEntries);
+        log.Dispose();
         var now=DateTimeOffset.Now;
         if(lines.Count(x=>DateTimeOffset.TryParse(x.Split(' ')[0],out var t) && t>now.AddMinutes(-1))>=12)
             return Reply("Rate limit reached. Retry in a minute.");
@@ -71,11 +73,12 @@ CallToolResult Call(CallToolRequestParams? p)
             if(result.Length>32000) throw new InvalidDataException();
         }
         catch { failed=true; result="Invalid request or unavailable, invalid or oversized records."; }
-        log.Position=0;
-        log.SetLength(0);
         string entry=$"{now.UtcDateTime:O} {tool?.Name??"invalid"} {(failed?"failed":"read")}";
-        log.Write(Encoding.UTF8.GetBytes(string.Join("\n",lines.TakeLast(199).Append(entry))+"\n"));
-        log.Flush();
+        // Replace the directory entry instead of modifying a possibly linked file.
+        string temp=path+"."+Guid.NewGuid().ToString("N");
+        using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            output.Write(Encoding.UTF8.GetBytes(string.Join("\n",lines.TakeLast(199).Append(entry))+"\n"));
+        File.Move(temp,path,true);
         return Allowed()?Reply(result,failed):Reply("Access revoked.");
     }
     catch { return Reply("Busy or unavailable."); }

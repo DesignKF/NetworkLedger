@@ -249,6 +249,11 @@ static class Smoke
             w.McpConsent.IsChecked=true;
             w.McpConsent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(new FileInfo(grant).Length!=32) throw new Exception("MCP enable");
+            var yesterday=today.AddDays(-1);
+            var samplePath=data.Read(yesterday,yesterday).Keys.First();
+            w.AppAlias.Text=ReportAlias.For(File.ReadAllBytes(grant),"app",samplePath);
+            w.IdentifyApp.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(w.AliasResult.Text!=samplePath) throw new Exception("MCP local alias lookup");
             w.McpConsent.IsChecked=false;
             w.McpConsent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(File.Exists(grant)) throw new Exception("MCP revoke");

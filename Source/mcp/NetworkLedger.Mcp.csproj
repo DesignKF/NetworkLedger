@@ -8,5 +8,6 @@
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol.Core" Version="2.5.0" />
     <Compile Include="../app/RuleSchedule.cs" />
+    <Compile Include="../app/ReportAlias.cs" />
   </ItemGroup>
 </Project>

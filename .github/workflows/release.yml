@@ -201,15 +201,16 @@ jobs:
             Invoke-Msi @('/x', $msiPath) "msi-test/uninstall-after-b.log"
 
             # Exercise the previous stable installers on this disposable runner only.
-            gh release download v3.8.8 -p "*win-x64.msi" -p "*Setup-win-x64.exe" -D msi-test
-            if ($LASTEXITCODE) { throw "Failed to download v3.8.8 installers" }
-            $previous = (Resolve-Path "msi-test/NetworkLedger-3.8.8-win-x64.msi").Path
-            Invoke-Msi @('/i', $previous) "msi-test/install-388.log"
-            Assert-InstalledApp $installDir "3.8.8"
-            Invoke-Msi @('/i', $msiPath) "msi-test/upgrade-388.log"
-            Assert-InstalledApp $installDir $v
-            Invoke-Msi @('/x', $msiPath) "msi-test/uninstall-388-upgrade.log"
-
+            foreach ($prior in @('3.8.7','3.8.8')) {
+              gh release download v$prior -p "*win-x64.msi" -p "*Setup-win-x64.exe" -D msi-test
+              if ($LASTEXITCODE) { throw "Failed to download v$prior installers" }
+              $previous = (Resolve-Path "msi-test/NetworkLedger-$prior-win-x64.msi").Path
+              Invoke-Msi @('/i', $previous) "msi-test/install-$prior.log"
+              Assert-InstalledApp $installDir "$prior"
+              Invoke-Msi @('/i', $msiPath) "msi-test/upgrade-$prior.log"
+              Assert-InstalledApp $installDir $v
+              Invoke-Msi @('/x', $msiPath) "msi-test/uninstall-$prior-upgrade.log"
+            }
             Write-Host "=== Test C: Setup EXE custom dir Install -> Repair -> Uninstall ==="
             $customDir = Join-Path ($env:SystemDrive + '\') 'NetworkLedger-SetupTest'
             $procC = Start-Process -FilePath $setupPath -ArgumentList @('--silent','--install','--dir',$customDir,'--no-launch','--no-service') -Wait -PassThru
@@ -221,19 +222,21 @@ jobs:
             if (!$arp.ModifyPath -or !$arp.UninstallString) { throw "Missing ModifyPath or UninstallString in ARP" }
             $procRemove = Start-Process -WindowStyle Hidden -FilePath $setupPath -ArgumentList @('--silent','--uninstall','--dir',$customDir) -Wait -PassThru
             if ($procRemove.ExitCode) { throw "Setup clean uninstall failed" }
-            $previousSetup = (Resolve-Path "msi-test/NetworkLedger-3.8.8-Setup-win-x64.exe").Path
-            foreach ($installer in @($previousSetup, $setupPath)) {
-              $procUpgrade = Start-Process -WindowStyle Hidden -FilePath $installer -ArgumentList @('--silent','--install','--dir',$customDir,'--no-launch','--no-service') -Wait -PassThru
-              if ($procUpgrade.ExitCode) { throw "Setup installation or upgrade failed for $installer" }
-              Assert-InstalledApp $customDir $(if ($installer -eq $previousSetup) { '3.8.8' } else { $v })
+            foreach ($prior in @('3.8.7','3.8.8')) {
+              $previousSetup = (Resolve-Path "msi-test/NetworkLedger-$prior-Setup-win-x64.exe").Path
+              foreach ($installer in @($previousSetup, $setupPath)) {
+                $procUpgrade = Start-Process -WindowStyle Hidden -FilePath $installer -ArgumentList @('--silent','--install','--dir',$customDir,'--no-launch','--no-service') -Wait -PassThru
+                if ($procUpgrade.ExitCode) { throw "Setup installation or upgrade failed for $installer" }
+                Assert-InstalledApp $customDir $(if ($installer -eq $previousSetup) { $prior } else { $v })
+              }
+              $procR = Start-Process -FilePath $setupPath -ArgumentList @('--silent','--repair','--dir',$customDir,'--no-launch','--no-service') -Wait -PassThru
+              if ($procR.ExitCode -ne 0) { throw "Setup EXE silent repair failed with $($procR.ExitCode)" }
+              Assert-InstalledApp $customDir $v
+              $procU = Start-Process -FilePath $setupPath -ArgumentList @('--silent','--uninstall','--dir',$customDir,'--delete-data') -Wait -PassThru
+              if ($procU.ExitCode -ne 0) { throw "Setup EXE silent uninstall failed with $($procU.ExitCode)" }
+              if (Test-Path -LiteralPath (Join-Path $customDir 'NetworkLedger.exe')) { throw "Custom install files remained after uninstall" }
+              if (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\DesignKF.NetworkLedger') { throw "ARP registry key remained after uninstall" }
             }
-            $procR = Start-Process -FilePath $setupPath -ArgumentList @('--silent','--repair','--dir',$customDir,'--no-launch','--no-service') -Wait -PassThru
-            if ($procR.ExitCode -ne 0) { throw "Setup EXE silent repair failed with $($procR.ExitCode)" }
-            Assert-InstalledApp $customDir $v
-            $procU = Start-Process -FilePath $setupPath -ArgumentList @('--silent','--uninstall','--dir',$customDir,'--delete-data') -Wait -PassThru
-            if ($procU.ExitCode -ne 0) { throw "Setup EXE silent uninstall failed with $($procU.ExitCode)" }
-            if (Test-Path -LiteralPath (Join-Path $customDir 'NetworkLedger.exe')) { throw "Custom install files remained after uninstall" }
-            if (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\DesignKF.NetworkLedger') { throw "ARP registry key remained after uninstall" }
             Write-Host "PASS: Setup EXE custom directory Install, Repair, and Uninstall verified"
           } finally {
             if (Test-Path -LiteralPath (Join-Path $installDir 'NetworkLedger.exe')) {

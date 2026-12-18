@@ -1,14 +1,11 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 
 namespace NetworkLedger;
 
 sealed class Reports(string root,byte[] key,DateTimeOffset now)
 {
-    string Id(string kind,string value)=>kind+"-"+Convert.ToHexString(
-        HMACSHA256.HashData(key,Encoding.UTF8.GetBytes(kind+":"+value.ToUpperInvariant())))[..12];
+    string Id(string kind,string value)=>ReportAlias.For(key,kind,value);
 
     T Read<T>(string file)
     {
