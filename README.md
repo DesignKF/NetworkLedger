@@ -45,3 +45,20 @@ Both editions use `%LOCALAPPDATA%\NetworkLedger` for settings, DPAPI-encrypted c
 ## Build and test
 
 See the [build instructions](Source/BUILD%20AND%20TEST.txt) and [third-party notices](THIRD-PARTY.txt). The bundled WinDivert components have separate [distribution notices](Source/app/WinDivert/NOTICE.txt) and [license terms](Source/app/WinDivert/LICENSE).
+
+### Optional local AI reports (Windows x64)
+
+In Settings → AI clients, review the disclosure, then enable access. In a desktop MCP host that supports local stdio, add a server named NetworkLedger. Paste the absolute command displayed by Settings, with no arguments. For hosts using JSON, replace the example path with your installation path and escape backslashes.
+
+```json
+{"mcpServers":{"NetworkLedger":{"command":"C:\\Program Files\\Network Ledger\\MCP\\NetworkLedger.Mcp.exe","args":[]}}}
+```
+
+Restart the client and list tools. Only the bundled protocol harness has been tested. No named desktop client has been verified. Browser-only and remote clients are unsupported. No API key, admin rights or network listener is needed. Use a trusted client as your normal user. All local clients under your account can read reports while enabled. They may send results to their provider. Uncheck access to revoke future calls and rotate aliases on next enable. Remove the client entry and disconnect before upgrading. Revocation cannot recall results already shared.
+
+* Ask for `usage` to review yesterday's top 20 apps in bytes. Compare with up to seven previous local dates. Missing days are excluded, and recording may be incomplete.
+* Ask for `devices` to review up to 40 recent events from up to eight stored network books. Gaps limit conclusions about outages.
+* Ask for `access` to explain up to 40 conditional saved access decisions and scope inheritance. This cannot verify live firewall enforcement or current network membership.
+* Ask for `limits` to compare up to 40 direct app limits and broader user or machine constraints. Quotas, endpoint matches and actual throughput are unverified.
+
+Reports use aliases instead of names, paths and addresses. The same app alias links usage and rules until revoked. Paste it into Settings → AI clients and choose Identify app locally to see its path on your PC. Timing and totals may still identify activity. Reports accept no parameters. Up to 12 attempts per minute are admitted across clients. Settings shows the latest ten of up to 200 timestamped outcomes in %LOCALAPPDATA%\\NetworkLedger\\mcp.activity. No query content is logged. Treat suggestions as drafts for manual review. There are no apply tools.

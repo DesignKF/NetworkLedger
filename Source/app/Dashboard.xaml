@@ -1019,6 +1019,22 @@
      </Border>
      <Border Style="{StaticResource Panel}" Padding="18,14" Margin="0,0,0,16">
       <StackPanel>
+       <TextBlock Text="AI clients · Local MCP" Style="{StaticResource Heading}"/>
+       <TextBlock Margin="0,6" TextWrapping="Wrap" Text="Any local client running as you can request read-only usage totals, device events, bandwidth limits and saved access decisions. Names, paths and addresses are hidden. Your client may send results to its provider."/>
+       <CheckBox x:Name="McpConsent" Content="Allow local clients to read reports" Click="ChangeMcp"/>
+       <TextBlock Margin="0,6" TextWrapping="Wrap" Text="Use this stdio command without arguments. Uncheck to revoke future reads, then disconnect in your client. Previously shared results stay with the client."/>
+       <TextBox x:Name="McpCommand" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="Local MCP command"/>
+       <DockPanel Margin="0,8,0,0" x:Name="AliasLookup">
+        <Button DockPanel.Dock="Right" Content="Identify app locally" x:Name="IdentifyApp" Click="IdentifyMcpApp" Margin="8,0,0,0"/>
+        <TextBox x:Name="AppAlias" MaxLength="16" AutomationProperties.Name="App alias from MCP report" ToolTip="Paste an app alias from a report"/>
+       </DockPanel>
+       <TextBlock x:Name="AliasResult" TextWrapping="Wrap"/>
+       <Button HorizontalAlignment="Left" Margin="0,8,0,0" Content="Show latest activity (UTC)" Click="ShowMcpLog"/>
+       <TextBlock x:Name="McpActivity" TextWrapping="Wrap"/>
+      </StackPanel>
+     </Border>
+     <Border Style="{StaticResource Panel}" Padding="18,14" Margin="0,0,0,16">
+      <StackPanel>
        <DockPanel>
         <Button DockPanel.Dock="Right" Content="Check now" x:Name="CheckNow" Click="ManualCheck" Margin="10,0,0,0"/>
         <ComboBox DockPanel.Dock="Right" x:Name="Frequency" Width="156" AutomationProperties.Name="Update frequency" SelectionChanged="FrequencyChanged"/>

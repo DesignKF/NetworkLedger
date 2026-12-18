@@ -46,6 +46,9 @@ $build=[IO.Directory]::CreateDirectory((Join-Path $Output ("build-$version-"+[gu
 $target=Join-Path $build 'Network Ledger'
 dotnet publish $project -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:DebugType=None -p:DebugSymbols=false -p:ContinuousIntegrationBuild=true -p:NuGetAudit=false -o $target --source https://api.nuget.org/v3/index.json
 if($LASTEXITCODE){throw 'Publish failed'}
+dotnet publish (Join-Path $source 'mcp/NetworkLedger.Mcp.csproj') -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o (Join-Path $target 'MCP')
+if($LASTEXITCODE){throw 'MCP publish failed'}
+Add-ReleaseSignature (Join-Path $target 'MCP/NetworkLedger.Mcp.exe')
 Copy-Item -LiteralPath (Join-Path $Root 'Licenses'),(Join-Path $Root 'THIRD-PARTY.txt'),(Join-Path $Root 'START HERE.txt') -Destination $target -Recurse
 $runtime=(Get-Content (Join-Path $target 'NetworkLedger.runtimeconfig.json') -Raw|ConvertFrom-Json).runtimeOptions.includedFrameworks | Where-Object name -eq 'Microsoft.NETCore.App'
 $cache=if($env:NUGET_PACKAGES){$env:NUGET_PACKAGES}else{Join-Path $HOME '.nuget/packages'}
