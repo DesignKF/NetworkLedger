@@ -13,6 +13,18 @@ const string app=@"C:\Program Files\Sample\browser.exe";
 const string other=@"D:\Apps\sample.exe";
 try
 {
+    var packed=Placement.Overview(900);
+    var corner=packed[4].Adjust(4,111,32,1,1,false);
+    var constrained=packed[4].Constrain(4,corner,packed,true);
+    Check(constrained.Width==1011 && constrained.Height==252 && constrained.Fits(4,packed),"width grows against constrained bottom");
+    var anchored=packed[4].Adjust(4,55,24,-1,-1,false);
+    Check(anchored.Right==900 && anchored.Bottom==246 && anchored.Width==845 && anchored.Height==222,"opposite edges remain fixed");
+    for(int id=0;id<7;id++)
+    {
+        var minimum=packed[id].Adjust(id,-9999,-9999,1,1,false);
+        Check(minimum.Width==Placement.MinWidth(id) && minimum.Height==Placement.MinHeight(id) && minimum.Fits(id,packed),
+            "widget-specific compact minimum "+id);
+    }
     var ledger=new Ledger(temp);
     foreach(double width in new[]{410d,680,950,1920,3840})
     {

@@ -6,6 +6,19 @@
  <Window.Resources>
   <ContextMenu x:Key="AppContext" Opened="AppMenuOpened"/>
   <ContextMenu x:Key="ConnectionContext" Opened="ConnectionMenuOpened"/>
+  <Style x:Key="LayoutGrip" TargetType="Thumb">
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb">
+    <Border x:Name="Face" Background="{DynamicResource Accent}" BorderBrush="{DynamicResource OnAccent}"
+            BorderThickness="1" CornerRadius="5" Padding="3,0">
+     <TextBlock Text="{Binding Tag,RelativeSource={RelativeSource TemplatedParent}}" Foreground="{DynamicResource OnAccent}" FontWeight="SemiBold"
+                VerticalAlignment="Center" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderThickness" Value="3"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="BorderThickness" Value="2"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style x:Key="ResizeBar" TargetType="GridSplitter">
    <Setter Property="Background" Value="Transparent"/>
    <Setter Property="ResizeBehavior" Value="PreviousAndNext"/>
@@ -212,12 +225,12 @@
    <StackPanel Grid.ColumnSpan="2" Margin="0,0,0,12">
     <DockPanel>
      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-      <Button x:Name="TopTelemetryButton" Click="OpenLatencyToolClick" Margin="0,0,12,0" Cursor="Hand"
+      <Button x:Name="TopTelemetryButton" Height="38" VerticalAlignment="Center" Click="OpenLatencyToolClick" Margin="0,0,12,0" Cursor="Hand"
               ToolTip="Live download/upload speed and latency (click for Ping &amp; Latency tool)"
               AutomationProperties.Name="Live speed and latency">
        <Button.Template><ControlTemplate TargetType="Button">
         <Border x:Name="Pill" Background="{DynamicResource PanelFill}" BorderBrush="{DynamicResource CardEdge}"
-                BorderThickness="1" CornerRadius="8" Padding="10,5">
+                BorderThickness="1" CornerRadius="8" Padding="12,0">
          <ContentPresenter VerticalAlignment="Center"/>
         </Border>
         <ControlTemplate.Triggers>
@@ -226,16 +239,16 @@
         </ControlTemplate.Triggers>
        </ControlTemplate></Button.Template>
        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-        <TextBlock Style="{StaticResource Glyph}" Text="&#xE896;" FontSize="12" Foreground="{DynamicResource Download}" Margin="0,0,4,0"/>
-        <TextBlock x:Name="TopDownSpeed" Text="0 B/s" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="0,0,10,0"/>
-        <TextBlock Style="{StaticResource Glyph}" Text="&#xE898;" FontSize="12" Foreground="{DynamicResource Upload}" Margin="0,0,4,0"/>
-        <TextBlock x:Name="TopUpSpeed" Text="0 B/s" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="0,0,10,0"/>
+        <TextBlock Style="{StaticResource Glyph}" Text="&#xE896;" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource Download}" Margin="0,0,4,0"/>
+        <TextBlock x:Name="TopDownSpeed" MinWidth="74" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" Text="0 B/s" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="0,0,10,0"/>
+        <TextBlock Style="{StaticResource Glyph}" Text="&#xE898;" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource Upload}" Margin="0,0,4,0"/>
+        <TextBlock x:Name="TopUpSpeed" MinWidth="74" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" Text="0 B/s" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="0,0,10,0"/>
         <Border Width="1" Height="14" Background="{DynamicResource CardEdge}" Margin="0,0,10,0"/>
         <Ellipse x:Name="TopLatencyDot" Width="7" Height="7" Fill="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-        <TextBlock x:Name="TopLatencyText" Text="… ms" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
+        <TextBlock x:Name="TopLatencyText" MinWidth="50" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" Text="… ms" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
        </StackPanel>
       </Button>
-      <Button x:Name="LayoutButton" Click="LayoutClick" Margin="0,0,10,0" ToolTip="Move and resize dashboard widgets">Edit</Button>
+      <Button x:Name="LayoutButton" Height="38" VerticalAlignment="Center" Click="LayoutClick" Margin="0,0,10,0" ToolTip="Move and resize dashboard widgets">Edit</Button>
       <Button x:Name="WidgetOptions" Style="{StaticResource Flat}" Click="WidgetOptionsClick" ToolTip="Dashboard options and floating widgets" AutomationProperties.Name="Dashboard options" Margin="0,0,6,0">•••</Button>
       <Border Background="{DynamicResource CardEdge}" Width="1" Height="23" Margin="12,0,6,0"/>
       <Button x:Name="Bell" Style="{StaticResource Flat}" Click="OpenNotifications" Padding="0" ToolTip="Notifications (Ctrl+9)" AutomationProperties.Name="Notifications">
@@ -261,12 +274,12 @@
       </StackPanel>
      </DockPanel>
     </Border>
-    <WrapPanel x:Name="EditTools" Visibility="Collapsed" Margin="0,12,0,0">
+    <DockPanel x:Name="EditTools" Visibility="Collapsed" Margin="0,12,0,0">
      <Button Content="Cancel" Click="CancelLayout"/>
      <Button Content="Reset layout" Click="ResetDraft" Margin="8,0"/>
      <CheckBox Content="Snap to 8 px" x:Name="SnapLayout" VerticalAlignment="Center"/>
-     <TextBlock x:Name="LayoutStatus" Margin="12,4" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" Text="Drag or use arrows, then Enter. Esc cancels editing."/>
-    </WrapPanel>
+     <TextBlock x:Name="LayoutStatus" TextTrimming="CharacterEllipsis" Margin="12,4" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" Text="Drag a handle or use arrows, then Enter. Esc cancels editing."/>
+    </DockPanel>
     <DockPanel x:Name="Filters" Margin="0,14,0,0">
      <Button DockPanel.Dock="Right" x:Name="ExportButton" Click="Export">
       <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xEDE1;" Margin="0,0,8,0"/><TextBlock Text="Export CSV"/></StackPanel>
@@ -409,8 +422,8 @@
      <DockPanel Margin="12,0,4,0">
       <Button DockPanel.Dock="Right" Content="Columns" Style="{StaticResource Flat}" Click="ChooseColumns" ToolTip="Drag headers to reorder. Right-click any column header to customize."/>
       <Button x:Name="DetachTable" DockPanel.Dock="Right" Tag="5" Click="DetachClick" Style="{StaticResource Flat}" ToolTip="Detach top applications"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8A7;"/></Button>
-      <Button DockPanel.Dock="Right" x:Name="ViewAll" Click="OpenApps" Style="{StaticResource Flat}" VerticalAlignment="Center">
-       <StackPanel Orientation="Horizontal"><TextBlock Text="View all apps"/><TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE72A;" Margin="9,0,0,0"/></StackPanel>
+      <Button DockPanel.Dock="Right" x:Name="ViewAll" AutomationProperties.Name="View all applications" ToolTip="View all applications" Click="OpenApps" Style="{StaticResource Flat}" VerticalAlignment="Center">
+       <StackPanel Orientation="Horizontal"><TextBlock x:Name="ViewAllLabel" Text="View all apps"/><TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE72A;" Margin="9,0,0,0"/></StackPanel>
       </Button>
       <Button DockPanel.Dock="Right" x:Name="ResetHistory" Click="AllHistory" Style="{StaticResource Flat}" Content="Show all apps" VerticalAlignment="Center"/>
       <StackPanel DockPanel.Dock="Right" x:Name="FirewallTabs" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
@@ -532,7 +545,7 @@
     </Grid>
    </Border>
    <ScrollViewer x:Name="WidgetScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Grid.RowSpan="5" Grid.ColumnSpan="3" Visibility="Collapsed">
-    <Canvas x:Name="WidgetGrid" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+    <Canvas x:Name="WidgetGrid" MinWidth="{Binding ViewportWidth,ElementName=WidgetScroll}" MinHeight="{Binding ViewportHeight,ElementName=WidgetScroll}" HorizontalAlignment="Left" VerticalAlignment="Top"/>
    </ScrollViewer>
    </Grid>
    <Border x:Name="Inspector" Grid.Row="2" Grid.RowSpan="4" Grid.Column="1" Style="{StaticResource Panel}" MinWidth="300" Margin="14,0,0,0" Padding="14,14,8,14" Visibility="Collapsed">

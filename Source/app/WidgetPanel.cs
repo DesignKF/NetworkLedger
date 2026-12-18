@@ -1,3 +1,4 @@
+using System.Windows.Controls.Primitives;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -18,7 +19,10 @@ partial class Dashboard
         double width=ChartPanel.ActualWidth;
         bool compact=Home && width<860;
         ChartLegend.Visibility=ShowIf(!compact);
-        CompactLegend.Visibility=ShowIf(compact);
+        bool shortPlot=Home && ChartPanel.ActualHeight<218;
+        CompactLegend.Visibility=ShowIf(compact && !shortPlot);
+        ChartPanel.Padding=shortPlot?new Thickness(8,4,8,4):new Thickness(14,10,14,10);
+        ChartTitle.FontSize=Home && width<355?15:18;
         bool split=Home && width<580;
         DockPanel.SetDock(ChartOptions,split?Dock.Bottom:Dock.Right);
         ChartOptions.Margin=split?new Thickness(0,6,0,0):new Thickness(0);
@@ -48,6 +52,23 @@ partial class Dashboard
     }
 
     Placement[]? draft;
+    Placement[] initialDraft=[],normalLayout=[],displayLayout=[];
+    bool fixedDraft,fillViewport;
+
+    // 4.0.0 stored generated presets and user edits in the same field.
+    bool FixedLayout(Placement[] layout)=>view.FixedWidgetPositions ||
+        (!layout.SequenceEqual(Placement.Overview(layout[4].Width)) &&
+         !layout.SequenceEqual(Placement.Migrate(layout[6].Width,view.WidgetOrder,view.WidgetSpans,view.WidgetHeights)));
+
+    void ReflowWidgets()
+    {
+        if(normalLayout.Length==0)return;
+        displayLayout=Placement.FitViewport(normalLayout,WidgetScroll.ViewportWidth,fillViewport);
+        foreach(Grid slot in WidgetGrid.Children.OfType<Grid>())
+            Position(slot,displayLayout[(int)slot.Tag]);
+        UpdateExtent(displayLayout);
+    }
+
     readonly Border bars=new();
     readonly StackPanel rankings=new();
     readonly (string? Key,long Total,UnitMode Units)[] shownBars=new (string?,long,UnitMode)[8];
@@ -64,7 +85,7 @@ partial class Dashboard
 
     void UpdateExtent(Placement[] layout)
     {
-        WidgetGrid.Width=layout.Max(p=>p.Right)+(arranging?420:0);
+        WidgetGrid.Width=layout.Max(p=>p.Right)+(arranging?96:0);
         WidgetGrid.Height=layout.Max(p=>p.Bottom)+(arranging?320:0);
     }
 
@@ -80,6 +101,12 @@ partial class Dashboard
         if(!Placement.Valid(layout))
             layout=Placement.Migrate(CanvasWidth,view.WidgetOrder,view.WidgetSpans,view.WidgetHeights);
         if(arranging) draft=layout;
+        else
+        {
+            normalLayout=layout;
+            fillViewport=!view.CustomLayout || !FixedLayout(layout);
+            displayLayout=layout=Placement.FitViewport(layout,WidgetScroll.ViewportWidth,fillViewport);
+        }
         if(bars.Child==null) BuildBars();
         for(int i=0;i<6;i++)
         {
@@ -107,76 +134,145 @@ partial class Dashboard
         FitChart();
     }
 
+    readonly Border previewTint=new(){Opacity=.16};
+    readonly TextBlock previewLabel=new(){FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis};
+
+    void PreviewDropArea(Placement result,bool valid,bool limited)
+    {
+        if(preview.Child==null)
+        {
+            var layer=new Grid();
+            layer.Children.Add(previewTint);
+            var badge=new Border{Child=previewLabel,CornerRadius=new CornerRadius(4),
+                HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,
+                Margin=new Thickness(6),Padding=new Thickness(8,4,8,4)};
+            badge.SetResourceReference(Border.BackgroundProperty,"PanelFill");
+            layer.Children.Add(badge);
+            preview.Child=layer;
+        }
+        var stroke=Appearance.Brush(valid?"Accent":"BadInk");
+        previewTint.Background=preview.BorderBrush=stroke;
+        previewLabel.Foreground=Appearance.Brush(valid?"Ink":"BadInk");
+        previewLabel.Text=!valid?"Blocked · will revert":limited?"Edge reached":"Place here";
+        Canvas.SetLeft(preview,result.X);Canvas.SetTop(preview,result.Y);
+        preview.Width=result.Width;preview.Height=result.Height;
+        preview.Visibility=Visibility.Visible;
+        // Extend only when needed. The viewport minimum also tracks inspector changes.
+        if(result.Right>WidgetGrid.ActualWidth && result.Right<=8192) WidgetGrid.Width=result.Right+96;
+        if(result.Bottom>WidgetGrid.ActualHeight && result.Bottom<=16384) WidgetGrid.Height=result.Bottom+96;
+    }
+
+    const string EditHint="Drag a handle or use arrows, then Enter. Esc cancels editing.";
     void AddMoveControl(Grid slot,int id)
     {
-        // Keep the expensive chart and virtualized table stationary until drop.
-        var move=new Button{Content="↔  "+titles[id],Cursor=Cursors.SizeAll,
-            HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-        var resize=new Button{Content="↘",Cursor=Cursors.SizeNWSE,FontSize=18,
-            HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Bottom};
-        Handle(move,false);
-        Handle(resize,true);
-        void Handle(Button handle,bool sizing)
+        // Thumb owns the native WPF mouse capture and cancellation lifecycle. Unlike
+        // ButtonBase, it delivers drag updates even after leaving the pressed control.
+        Handle(0,0,"↔  "+titles[id],Cursors.SizeAll);
+        Handle(1,1,"↘",Cursors.SizeNWSE);
+        Handle(-1,1,"↙",Cursors.SizeNESW);
+        Handle(-1,-1,"↖",Cursors.SizeNWSE);
+        Handle(1,-1,"↗",Cursors.SizeNESW);
+        Handle(-1,0,"↔",Cursors.SizeWE);
+        Handle(1,0,"↔",Cursors.SizeWE);
+        Handle(0,-1,"↕",Cursors.SizeNS);
+        Handle(0,1,"↕",Cursors.SizeNS);
+        slot.SizeChanged+=(_,_)=>
         {
-            slot.Children.Add(handle);
-            handle.SetResourceReference(BackgroundProperty,"Accent");
-            handle.SetResourceReference(ForegroundProperty,"OnAccent");
-            string label=(sizing?"Resize ":"Move ")+titles[id];
+            bool small=slot.ActualHeight<100 || slot.ActualWidth<192;
+            foreach(var grip in slot.Children.OfType<Thumb>())
+            {
+                bool center=grip.Cursor==Cursors.SizeAll;
+                bool vertical=grip.Cursor==Cursors.SizeNS;
+                bool horizontal=grip.Cursor==Cursors.SizeWE;
+                if(center)grip.Tag=small?"✥":"↔  "+titles[id];
+                grip.Width=small?(vertical?32:center?34:19):center?double.NaN:vertical?48:26;
+                grip.Height=small?(horizontal || center?24:19):center?32:horizontal?40:26;
+            }
+        };
+
+        void Handle(int horizontal,int vertical,string glyph,Cursor cursor)
+        {
+            bool move=horizontal==0 && vertical==0;
+            string side=(vertical<0?"top ":vertical>0?"bottom ":"")+
+                (horizontal<0?"left ":horizontal>0?"right ":"");
+            string label=(move?"Move ":"Resize "+side)+titles[id];
+            var handle=new Thumb
+            {
+                Style=(Style)FindResource("LayoutGrip"),Tag=glyph,Cursor=cursor,Focusable=true,
+                HorizontalAlignment=horizontal<0?HorizontalAlignment.Left:horizontal>0?HorizontalAlignment.Right:HorizontalAlignment.Center,
+                VerticalAlignment=vertical<0?VerticalAlignment.Top:vertical>0?VerticalAlignment.Bottom:VerticalAlignment.Center,
+                Width=move?double.NaN:horizontal==0?48:26,Height=move?32:vertical==0?40:26,
+                ToolTip=label+" · Drag or use arrows. Shift for larger steps. Enter to apply."
+            };
             System.Windows.Automation.AutomationProperties.SetName(handle,label);
-            handle.ToolTip=label+" · Drag or use arrows. Shift for larger steps. Enter to apply.";
+            slot.Children.Add(handle);
             Point start=default;
             Placement? candidate=null;
-            void Show(double dx,double dy)
+            double x=0,y=0;
+            bool limited=false;
+
+            void Show(double dx,double dy,bool pointer)
             {
                 if(draft==null)return;
-                var p=draft[id].Change(id,dx,dy,sizing,SnapLayout.IsChecked==true);
-                bool valid=p.Fits(id,draft);
-                candidate=valid?p:null;
-                Canvas.SetLeft(preview,p.X);Canvas.SetTop(preview,p.Y);
-                preview.Width=p.Width;preview.Height=p.Height;
-                preview.BorderBrush=Appearance.Brush(valid?"Accent":"BadInk");
-                preview.Visibility=Visibility.Visible;
-                LayoutStatus.Text=valid?$"{titles[id]}   {p.X}, {p.Y}   ·   {p.Width} × {p.Height}":"Occupied or outside canvas. Release to undo.";
+                var box=draft[id];
+                var result=box.Adjust(id,dx,dy,horizontal,vertical,SnapLayout.IsChecked==true);
+                limited=false;
+                if(pointer && !move && !result.Fits(id,draft))
+                {
+                    // A slight vertical drift must not block a horizontal resize.
+                    // Try the dominant axis first and limit only the obstructed edge.
+                    result=box.Constrain(id,result,draft,Math.Abs(dx)>=Math.Abs(dy));
+                    limited=true;
+                }
+                bool valid=result.Fits(id,draft);
+                candidate=valid?result:null;
+                PreviewDropArea(result,valid,limited);
+                string dimensions=$"{result.X:0}, {result.Y:0}   ·   {result.Width:0} × {result.Height:0}";
+                LayoutStatus.Text=!valid?"Occupied area. Release to undo.":
+                    limited?"Edge limited by another card. "+dimensions:dimensions;
             }
             void Complete(bool apply)
             {
+                bool blocked=apply && candidate==null && preview.IsVisible;
                 if(apply && candidate is {} area && draft!=null)
                 {
                     draft[id]=area;
                     Position(slot,area);
-                    UpdateExtent(draft);
                     handle.BringIntoView();
                 }
+                if(draft!=null && preview.IsVisible)UpdateExtent(draft);
+                x=y=0;
                 candidate=null;
                 preview.Visibility=Visibility.Collapsed;
-                LayoutStatus.Text="Drag or use arrows, then Enter. Esc cancels editing.";
+                LayoutStatus.Text=blocked?"No room there. Move into an empty area.":
+                    apply && limited?"Stopped at the nearest free edge.":EditHint;
+                limited=false;
             }
-            handle.PreviewMouseLeftButtonDown+=(_,e)=>{
+            handle.DragStarted+=(_,_)=>
+            {
                 handle.Focus();
-                start=e.GetPosition(WidgetGrid);
-                handle.CaptureMouse();
-                e.Handled=true;
+                start=Mouse.GetPosition(WidgetGrid);
+                Show(0,0,true);
             };
-            handle.MouseMove+=(_,e)=>{
-                if(!handle.IsMouseCaptured)return;
-                // Scroll on input only, without a timer or a chart layout pass per pointer move.
-                var cursor=e.GetPosition(WidgetScroll);
-                if(cursor.X<16) WidgetScroll.LineLeft();
-                else if(cursor.X>WidgetScroll.ViewportWidth-16) WidgetScroll.LineRight();
-                if(cursor.Y<16) WidgetScroll.LineUp();
-                else if(cursor.Y>WidgetScroll.ViewportHeight-16) WidgetScroll.LineDown();
-                var delta=e.GetPosition(WidgetGrid)-start;
-                Show(delta.X,delta.Y);
+            handle.DragDelta+=(_,_)=>
+            {
+                // Measure from the original press in canvas coordinates. DragDelta
+                // is relative to the thumb and must not be accumulated.
+                var delta=Mouse.GetPosition(WidgetGrid)-start;
+                Show(delta.X,delta.Y,true);
+                var cursorPosition=Mouse.GetPosition(WidgetScroll);
+                if(cursorPosition.X<0) WidgetScroll.LineLeft();
+                else if(cursorPosition.X>WidgetScroll.ViewportWidth) WidgetScroll.LineRight();
+                if(cursorPosition.Y<0) WidgetScroll.LineUp();
+                else if(cursorPosition.Y>WidgetScroll.ViewportHeight) WidgetScroll.LineDown();
             };
-            handle.PreviewMouseLeftButtonUp+=(_,e)=>{
-                Complete(true);
-                handle.ReleaseMouseCapture();
-                e.Handled=true;
-            };
-            handle.LostMouseCapture+=(_,_)=>Complete(false);
-            double x=0,y=0;
-            handle.LostKeyboardFocus+=(_,_)=>{x=y=0;Complete(false);};
-            handle.PreviewKeyDown+=(_,e)=>{
+            // Commit the same rectangle shown by the last input event, even if the
+            // ScrollViewer changed its offsets between the final move and mouse-up.
+            handle.DragCompleted+=(_,e)=>Complete(!e.Canceled);
+            handle.LostKeyboardFocus+=(_,_)=>{if(!handle.IsDragging)Complete(false);};
+            handle.PreviewKeyDown+=(_,e)=>
+            {
+                if(handle.IsDragging)return;
                 double step=Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)?40:SnapLayout.IsChecked==true?8:1;
                 switch(e.Key)
                 {
@@ -184,10 +280,10 @@ partial class Dashboard
                     case Key.Right:x+=step;break;
                     case Key.Up:y-=step;break;
                     case Key.Down:y+=step;break;
-                    case Key.Enter:Complete(true);x=y=0;e.Handled=true;return;
+                    case Key.Enter:Complete(true);e.Handled=true;return;
                     default:return;
                 }
-                Show(x,y);
+                Show(x,y,false);
                 preview.BringIntoView();
                 e.Handled=true;
             };
@@ -204,6 +300,22 @@ partial class Dashboard
         panel.Children.Add(heading);
         panel.Children.Add(new ScrollViewer{Content=rankings,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Padding=new Thickness(0,0,12,0)});
         bars.Child=panel;
+        System.Windows.Automation.AutomationProperties.SetName(bars,heading.Text);
+        bars.SizeChanged+=(_,_)=>
+        {
+            bool compact=bars.ActualWidth<380 || bars.ActualHeight<158;
+            bars.Padding=compact?new Thickness(8,6,8,4):new Thickness(16,12,16,8);
+            heading.FontSize=compact?15:18;
+            foreach(DockPanel row in rankings.Children)
+            {
+                var name=(TextBlock)row.Children[0];
+                var value=(TextBlock)row.Children[1];
+                name.Width=compact?Math.Clamp(bars.ActualWidth*.35,80,132):150;
+                value.Width=compact?76:94;
+                name.FontSize=value.FontSize=compact?12:14;
+                row.Height=compact?25:30;
+            }
+        };
         for(int i=0;i<8;i++)
         {
             var row=new DockPanel{Height=30};
@@ -235,6 +347,7 @@ partial class Dashboard
             if(previous.Key!=app?.Key || previous.Total!=bytes || previous.Units!=Usage.Units || row.Tag==null)
             {
                 ((TextBlock)row.Children[0]).Text=app?.Name??"No usage yet";
+                row.ToolTip=app?.Name;
                 ((TextBlock)row.Children[1]).Text=app==null?"":Usage.Size(bytes);
                 shownBars[i]=(app?.Key,bytes,Usage.Units);
                 row.Tag=true;

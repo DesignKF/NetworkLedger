@@ -31,7 +31,7 @@ function Install-PackageFixture([string]$Version) {
         }
     } else {
         $setup=Start-Process "$prefix-Setup-win-x64.exe" -PassThru
-        if ($Version -eq '3.8.9') {
+        if ($Version -eq '4.0.0') {
             foreach ($id in 'OptService','OptAutoStart','OptLaunch') {
                 $pattern=(Find-SetupControl $id).GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
                 if ($pattern.Current.ToggleState -eq 'On') { $pattern.Toggle() }
@@ -47,7 +47,7 @@ function Install-PackageFixture([string]$Version) {
             Start-Sleep -Seconds 1
         }
         if ($button.Current.Name -ne 'Finish') { throw 'Setup did not finish' }
-        if ($Version -eq '4.0.0') {
+        if ($Version -eq '4.0.1') {
             $launch=(Find-SetupControl CompleteLaunchCheck).GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
             if ($launch.Current.ToggleState -eq 'On') { $launch.Toggle() }
         }
@@ -80,7 +80,7 @@ function Measure-InstalledApp($Version) {
     if (!$p.WaitForExit(30000) -or $p.ExitCode -ne 0) { throw 'Application did not exit cleanly' }
     $signal.Dispose()
 }
-Install-PackageFixture '3.8.9'
+Install-PackageFixture '4.0.0'
 $history=New-Item "$profileRoot/History" -ItemType Directory -Force
 $sample=@{}
 1..250 | ForEach-Object { $sample["C:\Sample\App$_.exe"]=@{ExternalDown=$_*65536;ExternalUp=$_*100} }
@@ -89,8 +89,8 @@ $sample | ConvertTo-Json | Set-Content $file
 $hash=(Get-FileHash $file).Hash
 $view="$profileRoot/view.json"
 '{"CustomLayout":true,"WidgetOrder":[4,5,0,1,2,3],"WidgetSpans":[1,1,1,1,4,4],"Units":1,"CheckDays":0}' | Set-Content $view
-foreach ($v in '3.8.9','4.0.0') {
-    if ($v -eq '4.0.0') { Install-PackageFixture $v }
+foreach ($v in '4.0.0','4.0.1') {
+    if ($v -eq '4.0.1') { Install-PackageFixture $v }
     1..3 | ForEach-Object { Measure-InstalledApp $v }
     $prefs=Get-Content $view -Raw | ConvertFrom-Json
     if ((Get-FileHash $file).Hash -ne $hash -or !$prefs.CustomLayout -or $prefs.Units -ne 1 -or $prefs.WidgetOrder[0] -ne 4) {

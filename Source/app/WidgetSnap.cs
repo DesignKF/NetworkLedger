@@ -35,7 +35,7 @@ partial class Dashboard
             if(arranging || !Home || !IsVisible || WindowState==WindowState.Minimized || closed)return;
             if(view.CustomLayout && Placement.Valid(view.Placements))
             {
-                var saved=view.Placements[source];
+                var saved=displayLayout.Length==7?displayLayout[source]:view.Placements[source];
                 var pos=WidgetGrid.TranslatePoint(new Point(saved.X,saved.Y),Board);
                 var mouse=System.Windows.Forms.Cursor.Position;
                 var local=Board.PointFromScreen(new Point(mouse.X,mouse.Y));

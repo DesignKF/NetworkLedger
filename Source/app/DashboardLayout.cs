@@ -38,6 +38,7 @@ sealed class ViewPreferences
     public DateTimeOffset? LastCheck {get;set;}
     public int Scope {get;set;}
     public bool Columns {get;set;}
+    public bool FixedWidgetPositions {get;set;}
     public Placement[]? Placements {get;set;}
     public bool Snap {get;set;}
     public bool CustomLayout {get;set;}
@@ -152,6 +153,11 @@ partial class Dashboard
         {
             if(ready && UsesGrid!=gridActive) ArrangeBoard();
         };
+        WidgetScroll.ScrollChanged+=(_,e)=>
+        {
+            if(e.OriginalSource==WidgetScroll && e.ViewportWidthChange!=0 && gridActive && !arranging)
+                ReflowWidgets();
+        };
         ChartPanel.SizeChanged+=(_,_)=>FitChart();
         TablePanel.SizeChanged+=(_,_)=>Fit();
         tiles=Cards.Children.OfType<Border>().ToArray();
@@ -174,7 +180,22 @@ partial class Dashboard
             var detail=cardDetails[i]=new TextBlock{FontSize=12,MaxWidth=180,TextTrimming=TextTrimming.CharacterEllipsis,LineHeight=19,Margin=new Thickness(0,10,0,0),Visibility=Visibility.Collapsed};
             detail.SetResourceReference(ForegroundProperty,"Muted");
             content.Children.Add(detail);
-            tile.SizeChanged+=(_,_)=>detail.Visibility=ShowIf(Home && tile.ActualHeight>=146);
+            System.Windows.Automation.AutomationProperties.SetName(tile,titles[i]);
+            System.Windows.Automation.AutomationProperties.SetName(button,"Detach "+titles[i]);
+            var header=(StackPanel)content.Children[0];
+            var label=(TextBlock)header.Children[1];
+            var value=(TextBlock)content.Children[1];
+            tile.SizeChanged+=(_,_)=>
+            {
+                bool compact=tile.ActualWidth<158 || tile.ActualHeight<88;
+                tile.Padding=compact?new Thickness(7,4,5,4):new Thickness(12,8,8,8);
+                ((Viewbox)grid.Children[0]).Margin=compact?new Thickness(0):new Thickness(0,0,20,0);
+                header.Children[0].Visibility=ShowIf(!compact);
+                label.Margin=compact?new Thickness(0):new Thickness(9,0,0,0);
+                label.FontSize=compact?12:14;
+                value.FontSize=compact?19:26;
+                detail.Visibility=ShowIf(Home && !compact && tile.ActualHeight>=146);
+            };
             Cards.ColumnDefinitions.Add(new());
             Grid.SetColumn(tile,2*i);
             if(i==3) continue;
@@ -528,7 +549,7 @@ partial class Dashboard
             Grid.SetColumn(tiles[i],slot*2);
             bool visible=!Home || Docked(i);
             tiles[i].Visibility=ShowIf(visible);
-            cardDetails[i].Visibility=ShowIf(Home && tiles[i].ActualHeight>=146);
+            cardDetails[i].Visibility=ShowIf(Home && tiles[i].ActualWidth>=158 && tiles[i].ActualHeight>=146);
             ((Grid)tiles[i].Child).Children[1].Visibility=ShowIf(Home);
             var col=Cards.ColumnDefinitions[2*slot];
             col.MinWidth=visible?134:0;
@@ -584,6 +605,8 @@ partial class Dashboard
     void ResetDraft(object sender,RoutedEventArgs e)
     {
         draft=Placement.Overview(CanvasWidth);
+        initialDraft=draft.ToArray();
+        fixedDraft=false;
         ArrangeBoard();
         WidgetScroll.ScrollToHome();
     }
@@ -592,6 +615,7 @@ partial class Dashboard
         if(arranging)
         {
             if(!Placement.Valid(draft))return;
+            view.FixedWidgetPositions=fixedDraft || !draft.SequenceEqual(initialDraft);
             view.Placements=draft;
             view.CustomLayout=true;
             view.Snap=SnapLayout.IsChecked==true;
@@ -604,6 +628,13 @@ partial class Dashboard
         draft=Placement.Valid(view.Placements)?view.Placements!.ToArray():
             view.CustomLayout?Placement.Migrate(CanvasWidth,view.WidgetOrder,view.WidgetSpans,view.WidgetHeights):
             Placement.Overview(CanvasWidth);
+        fixedDraft=FixedLayout(draft);
+        if(!fixedDraft && WidgetScroll.IsVisible && WidgetScroll.ViewportWidth>=680)
+        {
+            var fitted=Placement.FitViewport(draft,WidgetScroll.ViewportWidth,true);
+            if(Placement.Valid(fitted))draft=fitted;
+        }
+        initialDraft=draft.ToArray();
         arranging=true;
         ArrangeBoard();
         Refresh();
@@ -630,7 +661,7 @@ partial class Dashboard
             foreach(var widget in widgets.Values.ToArray()) widget.Window.Close();
             var defaults=new ViewPreferences();
             view.WidgetHeights=defaults.WidgetHeights;view.Widths=defaults.Widths;view.Heights=defaults.Heights;view.Columns=false;
-            view.WidgetBounds.Clear();view.Placements=null;
+            view.WidgetBounds.Clear();view.Placements=null;view.FixedWidgetPositions=false;
             view.CustomLayout=false;view.WidgetOrder=defaults.WidgetOrder;view.WidgetSpans=defaults.WidgetSpans;
         });
         menu.IsOpen=true;
