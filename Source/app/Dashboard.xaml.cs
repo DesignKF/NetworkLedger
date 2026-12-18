@@ -49,6 +49,7 @@ partial class Dashboard : Window
         bandwidth=new Bandwidth(ledger.DirectoryPath,ledger);
         bandwidth.NetworkState=()=>profiles.ActiveNetworkState();
         InitializeComponent();
+        McpClient.SelectionChanged+=(_,_)=>UpdateMcpConfig();
         InitializeView();
         InitializeCustomization();
         InitializeUpdates();
@@ -223,7 +224,9 @@ partial class Dashboard : Window
             else RefreshFirewallAsync();
         }
         if(FlowNav.IsChecked==true && showingPorts) RefreshListeningPorts();
-        if(Settings) { UpdateStartup(); UpdateServiceStatus(); RefreshMcp(); }
+        if(Settings) { UpdateStartup(); UpdateServiceStatus(); }
+        AiPage.Visibility=ShowIf(AiNav.IsChecked==true);
+        if(AiPage.Visibility==Visibility.Visible) RefreshMcp();
         if(DevicesNav.IsChecked==true) _=Devices.RefreshNetwork();
         if(toolsOpen) ToolsPaneView.OnActivated();
         ready=true;

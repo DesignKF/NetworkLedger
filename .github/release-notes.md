@@ -1,7 +1,5 @@
-## Network Ledger 4.0.1
+## Network Ledger 4.0.2
 
-Dashboard editing now uses native WPF drag handles on every edge and corner. Pull an edge to change one dimension, drag a corner for both, or drag the center to move. A neighboring card can limit one edge while the other continues to resize. The canvas follows the available workspace when the application inspector opens or closes.
+Open **AI Access** in the sidebar or from Settings to set up optional read-only reports. Choose a desktop client format, grant access, and copy the configuration for your installed or portable folder. The page includes a test question and shows the last successful local report read separately from permission status.
 
-A tinted outline shows the exact landing area. A blocked drop returns to its starting point. Smaller cards now adapt their labels and controls to keep values and chart data readable.
-
-Use **Save layout** to keep your edits. **Cancel** restores the previous positions and sizes. Existing layouts and other preferences are retained.
+Access remains off by default. Any local client running as you can request reports while enabled. Clients may share results with their provider. Uncheck access to revoke future reads. No new listener or rule changes are involved.
