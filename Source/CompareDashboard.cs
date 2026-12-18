@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using NetworkLedger;
 
 static class CompareDashboard
@@ -47,6 +49,24 @@ static class CompareDashboard
             clock.Restart();
             for(int i=0;i<40;i++){w.Width=1220-(i%20)*10;Paint();}
             double resize=clock.Elapsed.TotalMilliseconds/40;
+            if(Environment.GetEnvironmentVariable("LEDGER_SAMPLE_IMAGES")=="1")
+            {
+                w.Width=1220;
+                w.Background=Appearance.Brush("BaseFill");
+                void Snapshot(string name)
+                {
+                    Paint();
+                    var bitmap=new RenderTargetBitmap(1220,790,96,96,PixelFormats.Pbgra32);
+                    bitmap.Render(w);
+                    var encoder=new PngBitmapEncoder();
+                    encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                    using var file=File.Create(Path.Combine(AppContext.BaseDirectory,"layout-"+name+".png"));
+                    encoder.Save(file);
+                }
+                Snapshot("home");
+                w.AppsNav.IsChecked=true;
+                Snapshot("apps");
+            }
             Console.WriteLine(FormattableString.Invariant($"Dashboard startup {startup:F1} ms, idle CPU {idle:F2}% of one core, private {memory:F1} MiB, navigation {navigation:F1} ms, resize {resize:F1} ms"));
         }
         finally{w.Shutdown();w.Close();app.Shutdown();dir.Delete(true);}

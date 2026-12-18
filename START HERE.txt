@@ -231,8 +231,9 @@ New dashboard, firewall, router, CLI, and service options
 - Display & chart controls: Switch units in Settings > Display units
   (binary bytes, decimal bytes, bit rates). Use Log scale, 1m–24h ranges,
   and app overlay on Dashboard; use Hourly and the adapter filter on
-  History. Choose Edit on Dashboard to move widgets and resize rows.
-  Select Done to save. The three-dot menu offers a draggable floating Mini speed bar and optional
+  History. Choose Edit layout to move and resize individual widgets.
+  Use Tab to choose a handle. Preview with arrows and apply with Enter.
+  Select Save layout to keep your changes or Esc to cancel. The three-dot menu offers a draggable floating Mini speed bar and optional
   widget bounds restoration.
 - Traffic rules & Firewall: Create multiple rules per app with Mon–Sun
   schedules, Day/Week/Month quotas, network profile scopes, and unit

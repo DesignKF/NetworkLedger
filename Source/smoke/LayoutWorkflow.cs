@@ -100,11 +100,13 @@ static class LayoutWorkflow
             w.LimitsNav.IsChecked=true;
             w.Height=660;
             Paint(w);
-            w.RuleApps.SelectedIndex=1;
+            w.RuleApps.SelectedItem=w.RuleApps.Items.Cast<object>().Single(row=>
+                (string?)row.GetType().GetProperty("Key")?.GetValue(row)==rules[0].Path);
             Paint(w);
             Drag(w.InspectorGrip,-56);
             Paint(w,"rules");
-            Check(w.Inspector.ActualWidth==384 && w.SavedAccess.Children.Count==2,"rule side panel resize and saved timestamps");
+            Check(w.Inspector.ActualWidth==384,$"rule side panel resize, actual {w.Inspector.ActualWidth}, saved {view.InspectorWidth}");
+            Check(w.SavedAccess.Children.Count==2,$"saved rule button and timestamps for {w.InspectName.Text}, actual {w.SavedAccess.Children.Count}");
             CheckTrack((ScrollViewer)w.Inspector.Child);
             CheckTrack(w.SpeedPage);
             w.Width=980;
@@ -144,7 +146,21 @@ static class LayoutWorkflow
             Check(w.EditTools.IsVisible && w.WidgetGrid.Children.Count==8,"seven widgets and preview");
             var draft=(Placement[])typeof(Dashboard).GetField("draft",flags)!.GetValue(w)!;
             Check(Placement.Valid(draft) && draft[4].Y==0 && draft[6].Y>draft[4].Y,"two chart layout");
-            draft[5]=draft[5].Change(5,0,81,true,false);
+            var resize=(Button)w.WidgetGrid.Children.OfType<Grid>().Single(g=>(int)g.Tag==5).Children[2];
+            void Press(System.Windows.Input.Key key)=>resize.RaiseEvent(new System.Windows.Input.KeyEventArgs(
+                System.Windows.Input.Keyboard.PrimaryDevice,PresentationSource.FromVisual(w),Environment.TickCount,key)
+                {RoutedEvent=UIElement.PreviewKeyDownEvent});
+            Press(System.Windows.Input.Key.Right);
+            Press(System.Windows.Input.Key.Enter);
+            Check(draft[5].Width==Math.Floor(draft[4].Width*.66)+1,"unsnapped keyboard resize");
+            w.SnapLayout.IsChecked=true;
+            Press(System.Windows.Input.Key.Down);
+            Press(System.Windows.Input.Key.Enter);
+            Check(draft[5].Height==448 && draft[1].Height==100,"snapped height leaves neighbors unchanged");
+            Press(System.Windows.Input.Key.Right);
+            Press(System.Windows.Input.Key.Right);
+            Press(System.Windows.Input.Key.Enter);
+            Check(Placement.Valid(draft) && draft[5].Width==Math.Floor(draft[4].Width*.66)+1,"collision restores prior width");
             w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Paint(w,"grid");
             Check(w.WidgetGrid.Children.Count==7 && w.ChartPanel.Parent==w.WidgetGrid.Children[0],"custom grid position");
@@ -181,7 +197,7 @@ static class LayoutWorkflow
             Paint(w);
             Check(w.WidgetGrid.Children.Count==7 && w.ChartPanel.Parent==w.WidgetGrid.Children[0],"redock preserves placement");
             var saved=System.Text.Json.JsonSerializer.Deserialize<ViewPreferences>(File.ReadAllText(Path.Combine(dir.FullName,"view.json")))!;
-            Check(saved.InspectorWidth==384 && saved.CustomLayout && saved.Placements?[5].Height==517,"save pane width and widget positions");
+            Check(saved.InspectorWidth==384 && saved.CustomLayout && saved.Placements?[5].Height==448,"save pane width and widget positions");
             view.CustomLayout=false;
             view.Columns=true;
             Invoke("ArrangeBoard");
