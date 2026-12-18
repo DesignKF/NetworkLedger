@@ -23,7 +23,7 @@ static class PointerWorkflow
     static void Pump(int ms=45)
     {
         var frame=new DispatcherFrame();
-        Task.Delay(ms).ContinueWith(_=>frame.Dispatcher.BeginInvoke(new Action(()=>frame.Continue=false)));
+        Task.Delay(ms).ContinueWith(_=>frame.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>frame.Continue=false)));
         Dispatcher.PushFrame(frame);
     }
     static void Check(bool ok,string name)
@@ -35,7 +35,7 @@ static class PointerWorkflow
     {
         if(!SetCursorPos((int)Math.Round(p.X),(int)Math.Round(p.Y)))
             throw new Exception("No interactive desktop: "+Marshal.GetLastWin32Error());
-        Pump(30);
+        Pump(65);
     }
     static void Drag(Dashboard window,FrameworkElement handle,int dx=0,int dy=0)
     {
@@ -69,6 +69,8 @@ static class PointerWorkflow
                     MoveTo(start+(end-start)*(i/6d));
                     if(i==3)Check(ghost.IsVisible && Bounds(ghost)!=first && Bounds(slot!)==original,"live ghost moves with pointer before release");
                 }
+                Pump(120);
+                window.UpdateLayout();
                 bool blocked=window.LayoutStatus.Text.StartsWith("Occupied");
                 expected=blocked?original:Bounds(ghost);
                 Check(ghost.IsVisible && ghost.Child!=null && !ghost.IsHitTestVisible,"visible non-intercepting preview");
@@ -76,7 +78,8 @@ static class PointerWorkflow
             }
         }
         finally{mouse_event(4,0,0,0,0);Pump(80);}
-        if(expected.HasValue)Check(Bounds(slot!)==expected.Value,"drop matches visible preview or rejects occupied placement");
+        window.UpdateLayout();
+        if(expected.HasValue)Check(Bounds(slot!)==expected.Value,$"drop {Bounds(slot!)} matches visible preview or rejects occupied placement {expected.Value}");
         Check(!handle.IsMouseCaptured,"pointer released");
     }
     public static void Run(Application app)
