@@ -2,6 +2,9 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Windows.Input;
+using System.Windows.Controls.Primitives;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -77,6 +80,46 @@ static class CompareDashboard
                 w.AppsNav.IsChecked=true;
                 Snapshot("apps");
             }
+            w.HomeNav.IsChecked=true;
+            Paint();
+            w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Paint();
+            var chart=w.WidgetGrid.Children.OfType<Grid>().Single(g=>(int)g.Tag==4);
+            var grip=chart.Children.OfType<Thumb>().FirstOrDefault(t=>t.Cursor==Cursors.SizeNS);
+            var handle=grip==null?chart.Children.OfType<Button>().Single(b=>b.Cursor==Cursors.SizeNWSE):null;
+            // Move the WPF coordinate system under the stationary cursor. Both versions
+            // receive a synthetic 24-pixel resize without injecting OS input.
+            var translation=new TranslateTransform();
+            w.WidgetGrid.RenderTransform=translation;
+            var origin=Mouse.GetPosition(w.WidgetScroll);
+            w.WidgetScroll.RenderTransform=new TranslateTransform(origin.X-100,origin.Y-100);
+            Paint();
+            double height=chart.ActualHeight;
+            if(grip!=null)
+                grip.RaiseEvent(new DragStartedEventArgs(0,0){RoutedEvent=Thumb.DragStartedEvent});
+            else
+                handle!.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Left)
+                    {RoutedEvent=UIElement.PreviewMouseLeftButtonDownEvent});
+            clock.Restart();
+            for(int i=1;i<=24;i++)
+            {
+                translation.Y=grip==null?i:-i;
+                if(grip!=null)
+                    grip.RaiseEvent(new DragDeltaEventArgs(0,-1){RoutedEvent=Thumb.DragDeltaEvent});
+                else
+                    handle!.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice,Environment.TickCount){RoutedEvent=UIElement.MouseMoveEvent});
+                Paint();
+            }
+            double drag=clock.Elapsed.TotalMilliseconds/24;
+            if(grip!=null)
+                grip.RaiseEvent(new DragCompletedEventArgs(0,-24,false){RoutedEvent=Thumb.DragCompletedEvent});
+            else
+                handle!.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Left)
+                    {RoutedEvent=UIElement.PreviewMouseLeftButtonUpEvent});
+            w.WidgetGrid.RenderTransform=Transform.Identity;
+            Paint();
+            Console.WriteLine($"Synthetic vertical drag {drag:F2} ms per update, chart {height:F0} to {chart.ActualHeight:F0}, pointer {origin}");
+            if(Math.Abs(chart.ActualHeight-height)<1) throw new InvalidOperationException("Resize did not change chart height");
             Console.WriteLine(FormattableString.Invariant($"Dashboard startup {startup:F1} ms, idle CPU {idle:F2}% of one core, private {memory:F1} MiB, navigation {navigation:F1} ms, resize {resize:F1} ms"));
         }
         finally{w.Shutdown();w.Close();app.Shutdown();dir.Delete(true);}

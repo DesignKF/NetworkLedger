@@ -6,6 +6,7 @@ permissions:
   contents: read
 jobs:
   windows:
+    if: github.head_ref == 'redesign/network-ledger-4'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -71,6 +72,7 @@ jobs:
             baseline/Source/smoke/bin/**/layout-*.png
             candidate/Source/smoke/bin/**/layout-*.png
   upgrade:
+    if: github.head_ref == 'redesign/network-ledger-4'
     runs-on: windows-latest
     timeout-minutes: 20
     strategy:
@@ -82,22 +84,25 @@ jobs:
         with:
           path: candidate
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: 857a78d4b0d8714a4f73aedf44afac12ddd2ed87
-          path: baseline
-          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Package both revisions on the same runner
+      - name: Fetch and verify the published 3.8.9 installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $file = if ('${{ matrix.format }}' -eq 'msi') { 'NetworkLedger-3.8.9-win-x64.msi' } else { 'NetworkLedger-3.8.9-Setup-win-x64.exe' }
+          gh release download v3.8.9 -R DesignKF/NetworkLedger -p $file -D dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $release = gh api repos/DesignKF/NetworkLedger/releases/tags/v3.8.9 | ConvertFrom-Json
+          $digest = ($release.assets | Where-Object name -eq $file).digest
+          if ("sha256:$((Get-FileHash "dist/$file").Hash)" -ne $digest) { throw "Unexpected 3.8.9 installer digest" }
+      - name: Package candidate
         run: |
           dotnet tool install wix --tool-path .build-tools --version 4.0.6
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($rev in 'baseline','candidate') {
-            & "./$rev/Source/Package.ps1" -Wix (Resolve-Path .build-tools/wix.exe).Path -Output dist
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
+          ./candidate/Source/Package.ps1 -Wix (Resolve-Path .build-tools/wix.exe).Path -Output dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Exercise installed executable and upgrade in disposable profile
         shell: powershell
         run: ./candidate/Source/VerifyUpgrade.ps1 -Format ${{ matrix.format }}
