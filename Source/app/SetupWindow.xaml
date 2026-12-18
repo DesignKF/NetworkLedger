@@ -75,7 +75,7 @@
    <DockPanel Margin="0,0,0,18">
     <Border DockPanel.Dock="Right" Background="{DynamicResource NavSelected}" BorderBrush="{DynamicResource Accent}"
             BorderThickness="1" CornerRadius="8" Padding="10,4" VerticalAlignment="Center">
-     <TextBlock x:Name="SetupVersionBadge" Text="v4.0.1" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
+     <TextBlock x:Name="SetupVersionBadge" Text="v4.0.2" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
     </Border>
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
      <Image Source="Ledger.ico" Width="40" Height="40" RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,12,0"/>
@@ -126,7 +126,7 @@
      <DockPanel>
       <Button DockPanel.Dock="Right" x:Name="UpgradeActionBtn" Content="Upgrade now" Click="UpgradeNowClick" Style="{StaticResource PrimaryButton}"/>
       <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-       <TextBlock x:Name="UpgradeCardTitle" Text="Upgrade to 4.0.1" FontWeight="SemiBold"/>
+       <TextBlock x:Name="UpgradeCardTitle" Text="Upgrade to 4.0.2" FontWeight="SemiBold"/>
        <TextBlock Text="Replaces binaries smoothly while keeping all traffic history, rules, and settings." FontSize="12.5" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
       </StackPanel>
      </DockPanel>

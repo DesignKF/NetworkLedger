@@ -72,7 +72,7 @@ jobs:
             baseline/Source/smoke/bin/**/layout-*.png
             candidate/Source/smoke/bin/**/layout-*.png
   upgrade:
-    if: github.head_ref == 'fix/dashboard-pointer-401'
+    if: github.head_ref == 'feature/ai-access-402'
     runs-on: windows-latest
     timeout-minutes: 20
     strategy:
@@ -87,16 +87,16 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Fetch and verify the published 4.0.0 installer
+      - name: Fetch and verify the published 4.0.1 installer
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $file = if ('${{ matrix.format }}' -eq 'msi') { 'NetworkLedger-4.0.0-win-x64.msi' } else { 'NetworkLedger-4.0.0-Setup-win-x64.exe' }
-          gh release download v4.0.0 -R DesignKF/NetworkLedger -p $file -D dist
+          $file = if ('${{ matrix.format }}' -eq 'msi') { 'NetworkLedger-4.0.1-win-x64.msi' } else { 'NetworkLedger-4.0.1-Setup-win-x64.exe' }
+          gh release download v4.0.1 -R DesignKF/NetworkLedger -p $file -D dist
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $release = gh api repos/DesignKF/NetworkLedger/releases/tags/v4.0.0 | ConvertFrom-Json
+          $release = gh api repos/DesignKF/NetworkLedger/releases/tags/v4.0.1 | ConvertFrom-Json
           $digest = ($release.assets | Where-Object name -eq $file).digest
-          if ("sha256:$((Get-FileHash "dist/$file").Hash)" -ne $digest) { throw "Unexpected 4.0.0 installer digest" }
+          if ("sha256:$((Get-FileHash "dist/$file").Hash)" -ne $digest) { throw "Unexpected 4.0.1 installer digest" }
       - name: Package candidate
         run: |
           dotnet tool install wix --tool-path .build-tools --version 4.0.6
@@ -106,3 +106,21 @@ jobs:
       - name: Exercise installed executable and upgrade in disposable profile
         shell: powershell
         run: ./candidate/Source/VerifyUpgrade.ps1 -Format ${{ matrix.format }}
+      - name: Verify packaged stdio helpers in a disposable Windows profile
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Requires a disposable runner' }
+          $fixture = Join-Path $env:LOCALAPPDATA NetworkLedger
+          $saved = Join-Path $env:RUNNER_TEMP ledger-upgraded-fixture
+          Move-Item -LiteralPath $fixture -Destination $saved -ErrorAction Stop
+          try {
+            $folder = Join-Path $env:RUNNER_TEMP 'Test & Tools (Zoë 研究)'
+            Expand-Archive -LiteralPath dist/NetworkLedger-4.0.2-portable-win-x64.zip -DestinationPath $folder
+            foreach ($base in $env:ProgramFiles,$folder) {
+              $helper = Join-Path $base 'Network Ledger/MCP/NetworkLedger.Mcp.exe'
+              python candidate/Source/mcp/test_stdio.py $helper
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            }
+          } finally {
+            if (!(Test-Path $fixture)) { Move-Item -LiteralPath $saved -Destination $fixture }
+          }
+        working-directory: .

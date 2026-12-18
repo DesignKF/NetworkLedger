@@ -365,7 +365,7 @@ partial class Dashboard
         SidebarDock.Margin=new Thickness(10,0,10,0);
         SidebarDock.Tag=collapsed?"Collapsed":"Expanded";
         SidebarToggle.ToolTip=collapsed?"Expand menu (Ctrl+B)":"Collapse menu (Ctrl+B)";
-        foreach(var nav in new[]{HomeNav,ActivityNav,FlowNav,DevicesNav,ToolsNav,AppsNav,LimitsNav,HistoryNav,RulesNav,AlertNav,SettingsNav})
+        foreach(var nav in new[]{HomeNav,ActivityNav,FlowNav,DevicesNav,ToolsNav,AppsNav,LimitsNav,HistoryNav,RulesNav,AlertNav,AiNav,SettingsNav})
         {
             nav.HorizontalContentAlignment=collapsed?HorizontalAlignment.Center:HorizontalAlignment.Left;
             nav.ToolTip=collapsed?nav.Content:null;

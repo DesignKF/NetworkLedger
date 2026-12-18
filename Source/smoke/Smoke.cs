@@ -240,12 +240,47 @@ static class Smoke
             Console.WriteLine("PASS: Top applications fills the resized dashboard with sidebar expanded and collapsed");
             if(w.Frequency.SelectedIndex!=1) throw new Exception("Expected weekly update checks by default");
             w.SettingsNav.IsChecked=true;
+            w.OpenAiAccess.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            w.UpdateLayout();
             var grant=Path.Combine(tmp.FullName,"mcp.enabled");
-            if(w.McpConsent.IsChecked!=false || File.Exists(grant) ||
-               !w.McpCommand.Text.EndsWith("NetworkLedger.Mcp.exe")) throw new Exception("MCP default");
+            if(w.McpConsent.IsChecked!=false || File.Exists(grant) || !w.AiPage.IsVisible ||
+               w.Preferences.IsVisible || w.ClientSetup.IsVisible || w.GrantState.Text!="Off") throw new Exception("MCP default");
+            w.MoveNavigation(w.AiNav,1);
+            if(w.NavItems.Children[0]!=w.HomeNav || w.NavItems.Children[1]!=w.AiNav) throw new Exception("AI navigation order");
+            string awkward=@"C:\Test & Tools\Zoë (研究)\Network Ledger\MCP\NetworkLedger.Mcp.exe";
+            foreach(int client in new[]{0,1})
+            {
+                using var json=System.Text.Json.JsonDocument.Parse(Dashboard.ClientConfig(client,awkward));
+                var server=json.RootElement.GetProperty(client==0?"mcpServers":"servers").GetProperty("NetworkLedger");
+                if(server.GetProperty("command").GetString()!=awkward || server.GetProperty("args").GetArrayLength()!=0 ||
+                   client==1 && server.GetProperty("type").GetString()!="stdio") throw new Exception("MCP JSON");
+            }
+            if(Dashboard.ClientConfig(2,awkward)!=awkward)throw new Exception("MCP manual path");
             w.McpConsent.IsChecked=true;
             w.McpConsent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(new FileInfo(grant).Length!=32) throw new Exception("MCP enable");
+            if(!w.ClientSetup.IsVisible || w.GrantState.Text!="Enabled" || !w.LastRead.Text.StartsWith("No successful"))
+                throw new Exception("Permission alone is not a report read");
+            foreach(int client in new[]{1,2,0})
+            {
+                w.McpClient.SelectedIndex=client;
+                if(w.McpCommand.Text!=Dashboard.ClientConfig(client,Path.Combine(AppContext.BaseDirectory,"MCP","NetworkLedger.Mcp.exe")))
+                    throw new Exception("MCP client selection");
+                if(Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted")
+                {
+                    w.CopyConfig.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if(Clipboard.GetText()!=w.McpCommand.Text)throw new Exception("MCP clipboard");
+                }
+            }
+            var audit=Path.Combine(tmp.FullName,"mcp.activity");
+            File.WriteAllText(audit,$"{DateTime.UtcNow:O} usage failed\nPRIVATE\n");
+            w.HomeNav.IsChecked=true;
+            w.AiNav.IsChecked=true;
+            if(!w.LastRead.Text.StartsWith("No successful") || w.McpActivity.Text.Contains("PRIVATE"))throw new Exception("MCP failed read");
+            File.AppendAllText(audit,$"{DateTime.UtcNow:O} usage read\n");
+            w.HomeNav.IsChecked=true;
+            w.AiNav.IsChecked=true;
+            if(!w.LastRead.Text.Contains("usage"))throw new Exception("MCP successful read");
             var yesterday=today.AddDays(-1);
             var samplePath=data.Read(yesterday,yesterday).Keys.First();
             w.AppAlias.Text=ReportAlias.For(File.ReadAllBytes(grant),"app",samplePath);
@@ -254,7 +289,9 @@ static class Smoke
             w.McpConsent.IsChecked=false;
             w.McpConsent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(File.Exists(grant)) throw new Exception("MCP revoke");
-            Console.WriteLine("PASS: Settings MCP off, opt in and revoke");
+            if(w.ClientSetup.IsVisible || w.GrantState.Text!="Off")throw new Exception("MCP revoke UI");
+            w.SettingsNav.IsChecked=true;
+            Console.WriteLine("PASS: AI Access navigation, JSON paths, activity, opt in and revoke");
             w.Frequency.SelectedIndex=4;
             ((Button)w.Presets.Children[3]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var panel=Appearance.Brush("PanelFill");

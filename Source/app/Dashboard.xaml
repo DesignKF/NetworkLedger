@@ -210,6 +210,7 @@
      <RadioButton Style="{StaticResource Nav}" x:Name="HistoryNav" Tag="&#xE81C;" Content="History" GroupName="Pages" Checked="Navigate"/>
      <RadioButton Style="{StaticResource Nav}" x:Name="RulesNav" Tag="&#xEA18;" Content="Firewall" GroupName="Pages" Checked="Navigate"/>
      <RadioButton Style="{StaticResource Nav}" x:Name="AlertNav" Tag="&#xEA8F;" Content="Notifications" GroupName="Pages" Checked="Navigate"/>
+     <RadioButton Style="{StaticResource Nav}" x:Name="AiNav" Tag="&#xE945;" Content="AI Access" GroupName="Pages" Checked="Navigate"/>
      <RadioButton Style="{StaticResource Nav}" x:Name="SettingsNav" Tag="&#xE713;" Content="Settings" GroupName="Pages" Checked="Navigate"/>
     </StackPanel></ScrollViewer>
    </DockPanel>
@@ -1000,6 +1001,61 @@
      </Border>
     </Grid>
    </DockPanel>
+   <ScrollViewer Style="{DynamicResource PageScroll}" Grid.Row="2" Grid.RowSpan="4" x:Name="AiPage" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+    <StackPanel MaxWidth="860" HorizontalAlignment="Left">
+     <Border Style="{StaticResource Panel}" Padding="20,16" Margin="0,0,0,14">
+      <StackPanel>
+       <DockPanel>
+        <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" x:Name="GrantState" FontWeight="SemiBold"/>
+        <TextBlock Style="{StaticResource Heading}" Text="Local reports (MCP)"/>
+       </DockPanel>
+       <TextBlock Margin="0,8" TextWrapping="Wrap" Text="Access is off by default. When enabled, any local client running as you can read yesterday’s app usage, device events, saved bandwidth limits and access rules. Clients cannot change rules or settings."/>
+       <TextBlock TextWrapping="Wrap" Text="Reports hide names, paths and addresses. Times and totals can still reveal activity. Your AI client may send results to its provider."/>
+       <CheckBox Margin="0,14,0,6" x:Name="McpConsent" Content="Allow local clients to read reports" Click="ChangeMcp"/>
+       <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Text="Uncheck to revoke future reads, then disconnect in the client. Previously shared results stay with the client."/>
+      </StackPanel>
+     </Border>
+     <Border Style="{StaticResource Panel}" Padding="20,16" Margin="0,0,0,14">
+      <StackPanel>
+       <TextBlock Style="{StaticResource Heading}" Text="Set up a desktop client"/>
+       <TextBlock Margin="0,6,0,10" TextWrapping="Wrap" Text="Choose a local MCP client that supports standard input and output (stdio). Browser-only chats cannot launch this helper."/>
+       <ComboBox x:Name="McpClient" SelectedIndex="0" HorizontalAlignment="Left" MinWidth="240" AutomationProperties.Name="Client configuration format">
+        <ComboBoxItem Content="Claude Desktop · JSON"/>
+        <ComboBoxItem Content="VS Code · JSON"/>
+        <ComboBoxItem Content="Manual · command and arguments"/>
+       </ComboBox>
+       <TextBlock x:Name="SetupHint" Margin="0,12,0,0" TextWrapping="Wrap" Text="Enable access above to see the launcher configuration."/>
+       <StackPanel x:Name="ClientSetup" Visibility="Collapsed">
+        <TextBlock Margin="0,12,0,6" x:Name="ClientDirections" TextWrapping="Wrap"/>
+        <TextBlock Margin="0,0,0,10" TextWrapping="Wrap" Text="The client runs this helper to request reports. Keep the executable and arguments separate. Do not paste the configuration into chat or run the command yourself."/>
+        <TextBox x:Name="McpCommand" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" Padding="10,8" AutomationProperties.Name="Local MCP configuration"/>
+        <WrapPanel Margin="0,8,0,0">
+         <Button x:Name="CopyConfig" Click="CopyMcpConfig" Content="Copy configuration"/>
+         <TextBlock x:Name="CopyStatus" VerticalAlignment="Center" Margin="12,0,0,0" AutomationProperties.LiveSetting="Polite"/>
+        </WrapPanel>
+        <TextBlock Style="{StaticResource Heading}" Margin="0,18,0,6" Text="Verify a report"/>
+        <TextBlock TextWrapping="Wrap" Text="Save and reload the client, then ask this question and approve the read if prompted."/>
+        <TextBox Margin="0,8" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="Test question" Text="Use NetworkLedger’s usage tool. How many apps appear in yesterday’s report? Return only the count."/>
+        <TextBlock TextWrapping="Wrap" Text="Refresh activity below and look for a new usage read. If missing, check the path, restart the client and try again. If you moved the portable folder, copy the new path."/>
+       </StackPanel>
+      </StackPanel>
+     </Border>
+     <Border Style="{StaticResource Panel}" Padding="20,16" Margin="0,0,0,14">
+      <StackPanel>
+       <TextBlock Style="{StaticResource Heading}" Text="Local activity"/>
+       <TextBlock Margin="0,6" TextWrapping="Wrap" Text="Permission alone does not confirm a connection. History covers all local clients and may include earlier sessions."/>
+       <TextBlock x:Name="LastRead" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+       <Button HorizontalAlignment="Left" Margin="0,10" Content="Refresh activity (UTC)" Click="ShowMcpLog"/>
+       <TextBlock x:Name="McpActivity" TextWrapping="Wrap"/>
+       <DockPanel Margin="0,8,0,0" x:Name="AliasLookup">
+        <Button DockPanel.Dock="Right" Content="Identify app locally" x:Name="IdentifyApp" Click="IdentifyMcpApp" Margin="8,0,0,0"/>
+        <TextBox x:Name="AppAlias" MaxLength="16" AutomationProperties.Name="App alias from MCP report" ToolTip="Paste an app alias from a report"/>
+       </DockPanel>
+       <TextBlock x:Name="AliasResult" TextWrapping="Wrap"/>
+      </StackPanel>
+     </Border>
+    </StackPanel>
+   </ScrollViewer>
    <ScrollViewer Style="{DynamicResource PageScroll}" Grid.Row="2" Grid.RowSpan="4" x:Name="Preferences" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
     <StackPanel>
      <DockPanel Margin="0,0,0,16">
@@ -1060,22 +1116,13 @@
       </DockPanel>
      </Border>
      <Border Style="{StaticResource Panel}" Padding="18,14" Margin="0,0,0,16">
-      <StackPanel>
-       <TextBlock Text="Local AI access (MCP)" Style="{StaticResource Heading}"/>
-       <TextBlock Margin="0,6" TextWrapping="Wrap" Text="Any local client running as you can request read-only usage totals, device events, bandwidth limits and saved access decisions. Names, paths and addresses are hidden. Your client may send results to its provider."/>
-       <CheckBox x:Name="McpConsent" Content="Allow local clients to read reports" Click="ChangeMcp"/>
-       <StackPanel x:Name="ClientSetup" Visibility="Collapsed">
-       <TextBlock Margin="0,6" TextWrapping="Wrap" Text="Use this stdio command without arguments. Uncheck to revoke future reads, then disconnect in your client. Previously shared results stay with the client."/>
-       <TextBox x:Name="McpCommand" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="Local MCP command"/>
+      <DockPanel>
+       <Button DockPanel.Dock="Right" x:Name="OpenAiAccess" Click="OpenAiPage" Content="Open AI Access" VerticalAlignment="Center" Margin="16,0,0,0"/>
+       <StackPanel>
+        <TextBlock Text="Local AI access (MCP)" Style="{StaticResource Heading}"/>
+        <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" Text="Set up read-only reports, review activity or revoke access."/>
        </StackPanel>
-       <DockPanel Margin="0,8,0,0" x:Name="AliasLookup">
-        <Button DockPanel.Dock="Right" Content="Identify app locally" x:Name="IdentifyApp" Click="IdentifyMcpApp" Margin="8,0,0,0"/>
-        <TextBox x:Name="AppAlias" MaxLength="16" AutomationProperties.Name="App alias from MCP report" ToolTip="Paste an app alias from a report"/>
-       </DockPanel>
-       <TextBlock x:Name="AliasResult" TextWrapping="Wrap"/>
-       <Button HorizontalAlignment="Left" Margin="0,8,0,0" Content="Show latest activity (UTC)" Click="ShowMcpLog"/>
-       <TextBlock x:Name="McpActivity" TextWrapping="Wrap"/>
-      </StackPanel>
+      </DockPanel>
      </Border>
      <Border Style="{StaticResource Panel}" Padding="18,14" Margin="0,0,0,16">
       <StackPanel>
