@@ -108,6 +108,34 @@ partial class Dashboard
         FitChart();
     }
 
+    readonly Border previewTint=new(){Opacity=.16};
+    readonly TextBlock previewLabel=new(){FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis};
+
+    void PreviewDropArea(Placement result,bool valid,bool limited)
+    {
+        if(preview.Child==null)
+        {
+            var layer=new Grid();
+            layer.Children.Add(previewTint);
+            var badge=new Border{Child=previewLabel,CornerRadius=new CornerRadius(4),
+                HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,
+                Margin=new Thickness(6),Padding=new Thickness(8,4,8,4)};
+            badge.SetResourceReference(Border.BackgroundProperty,"PanelFill");
+            layer.Children.Add(badge);
+            preview.Child=layer;
+        }
+        var stroke=Appearance.Brush(valid?"Accent":"BadInk");
+        previewTint.Background=preview.BorderBrush=stroke;
+        previewLabel.Foreground=Appearance.Brush(valid?"Ink":"BadInk");
+        previewLabel.Text=!valid?"Blocked · will revert":limited?"Edge reached":"Place here";
+        Canvas.SetLeft(preview,result.X);Canvas.SetTop(preview,result.Y);
+        preview.Width=result.Width;preview.Height=result.Height;
+        preview.Visibility=Visibility.Visible;
+        // Extend only when needed. The viewport minimum also tracks inspector changes.
+        if(result.Right>WidgetGrid.ActualWidth && result.Right<=8192) WidgetGrid.Width=result.Right+96;
+        if(result.Bottom>WidgetGrid.ActualHeight && result.Bottom<=16384) WidgetGrid.Height=result.Bottom+96;
+    }
+
     const string EditHint="Drag a handle or use arrows, then Enter. Esc cancels editing.";
     void AddMoveControl(Grid slot,int id)
     {
@@ -159,10 +187,7 @@ partial class Dashboard
                 }
                 bool valid=result.Fits(id,draft);
                 candidate=valid?result:null;
-                Canvas.SetLeft(preview,result.X);Canvas.SetTop(preview,result.Y);
-                preview.Width=result.Width;preview.Height=result.Height;
-                preview.BorderBrush=Appearance.Brush(valid?"Accent":"BadInk");
-                preview.Visibility=Visibility.Visible;
+                PreviewDropArea(result,valid,limited);
                 string dimensions=$"{result.X:0}, {result.Y:0}   ·   {result.Width:0} × {result.Height:0}";
                 LayoutStatus.Text=!valid?"Occupied area. Release to undo.":
                     limited?"Edge limited by another card. "+dimensions:dimensions;
@@ -174,9 +199,9 @@ partial class Dashboard
                 {
                     draft[id]=area;
                     Position(slot,area);
-                    UpdateExtent(draft);
                     handle.BringIntoView();
                 }
+                if(draft!=null && preview.IsVisible)UpdateExtent(draft);
                 x=y=0;
                 candidate=null;
                 preview.Visibility=Visibility.Collapsed;
@@ -202,15 +227,9 @@ partial class Dashboard
                 if(cursorPosition.Y<0) WidgetScroll.LineUp();
                 else if(cursorPosition.Y>WidgetScroll.ViewportHeight) WidgetScroll.LineDown();
             };
-            handle.DragCompleted+=(_,e)=>
-            {
-                if(!e.Canceled)
-                {
-                    var delta=Mouse.GetPosition(WidgetGrid)-start;
-                    Show(delta.X,delta.Y,true);
-                }
-                Complete(!e.Canceled);
-            };
+            // Commit the same rectangle shown by the last input event, even if the
+            // ScrollViewer changed its offsets between the final move and mouse-up.
+            handle.DragCompleted+=(_,e)=>Complete(!e.Canceled);
             handle.LostKeyboardFocus+=(_,_)=>{if(!handle.IsDragging)Complete(false);};
             handle.PreviewKeyDown+=(_,e)=>
             {
