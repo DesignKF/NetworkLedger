@@ -50,6 +50,7 @@ partial class Dashboard
     Placement[]? draft;
     readonly Border bars=new();
     readonly StackPanel rankings=new();
+    readonly (string? Key,long Total,UnitMode Units)[] shownBars=new (string?,long,UnitMode)[8];
     readonly Border preview=new(){BorderThickness=new Thickness(3),IsHitTestVisible=false,Visibility=Visibility.Collapsed};
     double CanvasWidth=>Math.Max(680,Board.ActualWidth-22);
 
@@ -201,7 +202,7 @@ partial class Dashboard
         var heading=new TextBlock{Text="Usage by application",Style=(Style)FindResource("Heading"),Margin=new Thickness(0,0,0,8)};
         DockPanel.SetDock(heading,Dock.Top);
         panel.Children.Add(heading);
-        panel.Children.Add(new ScrollViewer{Content=rankings,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        panel.Children.Add(new ScrollViewer{Content=rankings,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Padding=new Thickness(0,0,12,0)});
         bars.Child=panel;
         for(int i=0;i<8;i++)
         {
@@ -229,8 +230,15 @@ partial class Dashboard
             row.Visibility=ShowIf(i==0 || i<count);
             if(i>0 && i>=count)continue;
             var app=i<count?top[i]:null;
-            ((TextBlock)row.Children[0]).Text=app?.Name??"No usage yet";
-            ((TextBlock)row.Children[1]).Text=app==null?"":Usage.Size(app.Bytes.Total);
+            var previous=shownBars[i];
+            long bytes=app?.Bytes.Total??0;
+            if(previous.Key!=app?.Key || previous.Total!=bytes || previous.Units!=Usage.Units || row.Tag==null)
+            {
+                ((TextBlock)row.Children[0]).Text=app?.Name??"No usage yet";
+                ((TextBlock)row.Children[1]).Text=app==null?"":Usage.Size(bytes);
+                shownBars[i]=(app?.Key,bytes,Usage.Units);
+                row.Tag=true;
+            }
             var scale=(ScaleTransform)row.Children[2].RenderTransform;
             double ratio=app==null?0:(double)app.Bytes.Total/top[0].Bytes.Total;
             if(scale.ScaleX!=ratio)scale.ScaleX=ratio;

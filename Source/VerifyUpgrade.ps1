@@ -22,8 +22,13 @@ function Invoke-SetupControl($Element) {
 function Install-PackageFixture([string]$Version) {
     $prefix="dist/NetworkLedger-$Version"
     if ($Format -eq 'msi') {
-        $p=Start-Process msiexec.exe -ArgumentList @('/i',"$prefix-win-x64.msi",'/qn','/norestart') -Wait -PassThru
-        if ($p.ExitCode -ne 0) { throw "Installer returned $($p.ExitCode)" }
+        $msi=(Resolve-Path -LiteralPath "${prefix}-win-x64.msi").ProviderPath
+        $log=Join-Path $env:RUNNER_TEMP "ledger-$Version.log"
+        $p=Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart /L*v `"$log`"" -Wait -PassThru
+        if ($p.ExitCode -ne 0) {
+            if (Test-Path $log) { Select-String -Path $log -Pattern 'Return value 3' -Context 8,2 }
+            throw "Installer returned $($p.ExitCode)"
+        }
     } else {
         $setup=Start-Process "$prefix-Setup-win-x64.exe" -PassThru
         if ($Version -eq '3.8.9') {
@@ -62,11 +67,11 @@ function Measure-InstalledApp($Version) {
         if ($p.HasExited -or $timer.Elapsed.TotalSeconds -gt 45) { throw 'Application did not open' }
     } until ($p.MainWindowHandle -ne 0 -and $p.Responding)
     $startup=$timer.ElapsedMilliseconds
-    Start-Sleep -Seconds 5
+    Start-Sleep -Seconds 10
     $p.Refresh()
     $cpu=$p.TotalProcessorTime
     $timer.Restart()
-    Start-Sleep -Seconds 12
+    Start-Sleep -Seconds 20
     $p.Refresh()
     $idle=($p.TotalProcessorTime-$cpu).TotalMilliseconds*100/$timer.Elapsed.TotalMilliseconds
     Write-Host ("$Version $Format startup {0} ms CPU {1:N2}% of one core private {2:N1} MiB" -f $startup,$idle,($p.PrivateMemorySize64/1MB))

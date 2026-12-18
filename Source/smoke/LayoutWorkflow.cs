@@ -175,6 +175,17 @@ static class LayoutWorkflow
             Check(Placement.Valid(draft) && draft[5].Width==Math.Floor(draft[4].Width*.66)+1,"collision restores prior width");
             w.LayoutButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Paint(w,"grid");
+            var savedLayout=view.Placements!.ToArray();
+            foreach(double scale in new[]{1d,1.25,1.5})
+            {
+                w.Workspace.LayoutTransform=new ScaleTransform(scale,scale);
+                Paint(w);
+                Check(w.WidgetScroll.IsVisible && w.ChartPanel.ActualWidth>300 &&
+                    Math.Abs(w.ChartPanel.ActualWidth-savedLayout[4].Width)<2 &&
+                    savedLayout.SequenceEqual(view.Placements!),$"layout preserved at {scale:P0} workspace scale");
+            }
+            w.Workspace.LayoutTransform=Transform.Identity;
+            Paint(w);
             Check(w.WidgetGrid.Children.Count==7 && w.ChartPanel.Parent==w.WidgetGrid.Children[0],"custom grid position");
             Check(w.DetachChart.TranslatePoint(new Point(w.DetachChart.ActualWidth,0),w.ChartPanel).X<w.ChartPanel.ActualWidth &&
                 w.DetachTable.TranslatePoint(new Point(w.DetachTable.ActualWidth,0),w.TablePanel).X<w.TablePanel.ActualWidth,
